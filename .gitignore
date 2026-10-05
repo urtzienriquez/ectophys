@@ -1,0 +1,3 @@
+bin/
+.rcpp_cache/
+*.o
