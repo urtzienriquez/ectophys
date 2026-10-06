@@ -6,55 +6,70 @@
 #include "air_properties.h"
 #include "constants.h"
 
-namespace frog {
+namespace ectophys {
 
-double brunt_sky_radiation(double air_temperature_C, double vapour_pressure_Pa) {
+double brunt_sky_radiation(double temperature_air_C, double vapour_pressure_Pa) {
+  // Brunt (1932), as used by Tracy (1976):
+  //   R_sky = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb
   const double vapour_pressure_mb = vapour_pressure_Pa / 100.0;
   const double sky_emissivity = 0.52 + 0.065 * std::sqrt(vapour_pressure_mb);
   return sky_emissivity * stefan_boltzmann_constant *
-         std::pow(celsius_to_kelvin(air_temperature_C), 4);
+         std::pow(celsius_to_kelvin(temperature_air_C), 4);
 }
 
 AbsorbedRadiation absorbed_radiation(const Parameters& p, const ModelOptions& o,
                                      const BodyGeometry& g, const Conditions& c,
                                      const AirState& air) {
   AbsorbedRadiation q{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-  if (!std::isnan(c.absorbed_radiation_W_m2)) {
-    q.total = c.absorbed_radiation_W_m2 * p.view_factor * g.exposed_area;
+  if (!std::isnan(c.radiation_absorbed_W_m2)) {
+    // Tracy's tables give Q_abs per unit area q: Q_abs = q F A_s
+    q.total = c.radiation_absorbed_W_m2 * p.view_factor * g.exposed_area;
     return q;
   }
+  // fraction of the sunlight that reaches the animal through a cover of fraction c and
+  // transmissivity t: f_sun = 1 - c + c t
   const double cover = std::min(std::max(c.cover_fraction, 0.0), 1.0);
-  const double sun_reaching = (1.0 - cover) + cover * c.canopy_transmissivity;
-  const double direct = std::max(c.direct_solar_W_m2, 0.0);
-  const double scattered = std::max(c.scattered_solar_W_m2, 0.0);
-  const double zenith = c.zenith_angle_deg;
+  const double sun_reaching = (1.0 - cover) + cover * c.cover_transmissivity;
+  const double direct = std::max(c.solar_direct_W_m2, 0.0);        // S
+  const double scattered = std::max(c.solar_scattered_W_m2, 0.0);  // s
+  const double zenith = c.zenith_deg;                               // z
   const double sun_up = zenith < 90.0 ? 1.0 : 0.0;
   const double cos_zenith = std::cos(std::min(zenith, 90.0) * pi / 180.0);
 
-  q.direct_solar =
+  // Eq. 5, direct beam on the silhouette (Eq. 11): a A_sil S f_sun
+  q.solar_direct =
       p.solar_absorptivity * silhouette_area(p, o, g, zenith) * direct * sun_up * sun_reaching;
-  q.scattered_solar = p.solar_absorptivity * p.view_factor * g.upper_half_area * scattered *
+  // Eq. 5, scattered skylight on the upper half: a F A_upper s f_sun
+  q.solar_scattered = p.solar_absorptivity * p.view_factor * g.upper_half_area * scattered *
                       sun_reaching;
-  q.reflected_solar = p.solar_absorptivity * p.view_factor * g.lower_half_area *
+  // Eq. 5, sunlight reflected by the ground onto the lower half:
+  //   a F A_lower r (S cos z + s) f_sun   (Tracy: r (S + s); S cos z is the beam on level ground)
+  q.solar_reflected = p.solar_absorptivity * p.view_factor * g.lower_half_area *
                       c.ground_reflectivity * (direct * cos_zenith * sun_up + scattered) *
                       sun_reaching;
 
-  const double sky = std::isnan(c.sky_longwave_W_m2)
-                         ? brunt_sky_radiation(c.air_temperature_C, air.vapour_pressure)
-                         : c.sky_longwave_W_m2;
+  // R_sky: given, or Brunt's clear sky; the cover radiates as a black body at air
+  // temperature, sigma T_a^4; R_g: given, or a black body at the substrate temperature
+  const double sky = std::isnan(c.longwave_sky_W_m2)
+                         ? brunt_sky_radiation(c.temperature_air_C, air.vapour_pressure)
+                         : c.longwave_sky_W_m2;
   const double cover_radiation =
-      stefan_boltzmann_constant * std::pow(celsius_to_kelvin(c.air_temperature_C), 4);
-  const double ground = std::isnan(c.ground_longwave_W_m2)
+      stefan_boltzmann_constant * std::pow(celsius_to_kelvin(c.temperature_air_C), 4);
+  const double ground = std::isnan(c.longwave_ground_W_m2)
                             ? stefan_boltzmann_constant *
-                                  std::pow(celsius_to_kelvin(c.substrate_temperature_C), 4)
-                            : c.ground_longwave_W_m2;
-  q.thermal_from_sky = p.longwave_absorptivity * p.view_factor * g.upper_half_area *
-                       ((1.0 - cover) * sky + cover * cover_radiation);
-  q.thermal_from_ground = p.longwave_absorptivity * p.view_factor * g.lower_half_area * ground;
+                                  std::pow(celsius_to_kelvin(c.temperature_substrate_C), 4)
+                            : c.longwave_ground_W_m2;
+  // Eq. 5, thermal radiation from the sky (and cover) on the upper half:
+  //   alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
+  q.longwave_sky = p.longwave_absorptivity * p.view_factor * g.upper_half_area *
+                   ((1.0 - cover) * sky + cover * cover_radiation);
+  // Eq. 5, thermal radiation from the ground on the lower half: alpha F A_lower R_g
+  q.longwave_ground = p.longwave_absorptivity * p.view_factor * g.lower_half_area * ground;
 
-  q.total = q.direct_solar + q.scattered_solar + q.reflected_solar + q.thermal_from_sky +
-            q.thermal_from_ground;
+  // Q_abs, the sum of the terms of Eq. 5
+  q.total = q.solar_direct + q.solar_scattered + q.solar_reflected + q.longwave_sky +
+            q.longwave_ground;
   return q;
 }
 
-}  // namespace frog
+}  // namespace ectophys

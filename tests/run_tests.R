@@ -6,7 +6,7 @@
 # reported against the reference.
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
-source(file.path(test_dir, "..", "R", "tracy_model.R"))
+source(file.path(test_dir, "..", "R", "ectophys.R"))
 source(file.path(test_dir, "cases.R"))
 reference <- readRDS(file.path(test_dir, "reference", "outputs.rds"))
 cases <- test_cases()
@@ -41,7 +41,7 @@ still <- as.data.frame(run_case(still_case))
 plain_case <- still_case
 plain_case$values$thermoregulation <- FALSE
 plain_case$environment <- as.data.frame(
-  .tracy_model$microhabitat_environment_cpp(still_case$microclimate, "surface", 0, 0)$columns)
+  .ectophys$microhabitat_environment_cpp(still_case$microclimate, "surface", 0, 0)$columns)
 plain_case$microclimate <- NULL
 plain <- as.data.frame(run_case(plain_case))
 common <- intersect(names(plain), names(still))

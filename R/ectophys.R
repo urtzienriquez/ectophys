@@ -1,10 +1,10 @@
 # R interface to the ectophys model.
 #
 #   library(NicheMapR)
-#   source("path/to/ectophys/R/tracy_model.R")   # compiles the model once
+#   source("path/to/ectophys/R/ectophys.R")   # compiles the model once
 #   micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, runmoist = 1, runshade = 1)
 #   out <- run_model(micro, animal = "newt", shade = 50, standard_mass_g = 8)
-#   plot(out$core_temperature_C, type = "l")
+#   plot(out$temperature_core_C, type = "l")
 #
 #   model_parameter_table()       # every parameter: group, default, description
 #
@@ -14,44 +14,44 @@
 # the value of the chosen animal preset ("frog", "newt" or "lizard"), otherwise the
 # built-in default (Tracy's 1976 leopard frog).
 
-.tracy_model <- new.env()
+.ectophys <- new.env()
 
 # The project directory: found from the location of this file when it is sourced.
-.tracy_model$dir <- local({
+.ectophys$dir <- local({
   found <- NULL
   for (i in rev(seq_len(sys.nframe()))) {
     file <- sys.frame(i)$ofile
-    if (!is.null(file) && basename(file) == "tracy_model.R") {
+    if (!is.null(file) && basename(file) == "ectophys.R") {
       found <- dirname(dirname(normalizePath(file)))
       break
     }
   }
   if (is.null(found)) {
     candidates <- c(".", "ectophys", "..")
-    hit <- candidates[file.exists(file.path(candidates, "R", "tracy_model.R"))]
+    hit <- candidates[file.exists(file.path(candidates, "R", "ectophys.R"))]
     found <- if (length(hit)) normalizePath(hit[1]) else getwd()
   }
   found
 })
 
-tracy_model_dir <- function(dir = NULL) {
+ectophys_dir <- function(dir = NULL) {
   if (!is.null(dir)) {
-    .tracy_model$dir <- normalizePath(dir)
-    .tracy_model$table <- NULL
-    load_tracy_model()
+    .ectophys$dir <- normalizePath(dir)
+    .ectophys$table <- NULL
+    load_ectophys()
   }
-  .tracy_model$dir
+  .ectophys$dir
 }
 
 # Compiles (only when the C++ sources changed) and loads the model into R.
-load_tracy_model <- function(force = FALSE) {
+load_ectophys <- function(force = FALSE) {
   if (!requireNamespace("Rcpp", quietly = TRUE)) stop("the R interface needs the Rcpp package")
-  source_dir <- file.path(.tracy_model$dir, "src")
+  source_dir <- file.path(.ectophys$dir, "src")
   # every module under src/ except the command-line program
   sources <- list.files(source_dir, pattern = "\\.(cpp|h)$", full.names = TRUE, recursive = TRUE)
   sources <- sources[sub(".*/src/", "", sources) != "apps/main.cpp"]
   hash <- paste(sub(".*/src/", "", sources), tools::md5sum(sources), collapse = ";")
-  cache_dir <- file.path(.tracy_model$dir, ".rcpp_cache")
+  cache_dir <- file.path(.ectophys$dir, ".rcpp_cache")
   dir.create(cache_dir, showWarnings = FALSE)
   stamp <- file.path(cache_dir, "source_hash.txt")
   rebuild <- force || !file.exists(stamp) || !identical(readLines(stamp, warn = FALSE), hash)
@@ -60,10 +60,10 @@ load_tracy_model <- function(force = FALSE) {
     unlink(object_files(source_dir))
   }
   Rcpp::sourceCpp(file.path(source_dir, "apps", "r_interface.cpp"), cacheDir = cache_dir,
-                  rebuild = rebuild, env = .tracy_model, showOutput = FALSE)
+                  rebuild = rebuild, env = .ectophys, showOutput = FALSE)
   unlink(object_files(source_dir))  # objects left in src/ by the build
   if (rebuild) writeLines(hash, stamp)
-  .tracy_model$table <- NULL
+  .ectophys$table <- NULL
   invisible(TRUE)
 }
 
@@ -76,7 +76,7 @@ object_files <- function(source_dir) list.files(source_dir, pattern = "\\.o$", f
 # of the options, in the order they were considered, with their predicted temperature and
 # hydration at the end of the hour and their shortfalls; `chosen` marks the choice.
 explain_behaviour <- function(micro, animal = c("frog", "newt", "lizard"), doy, hour,
-                              core_temperature_C, hydration_level = 1,
+                              temperature_core_C, hydration = 1,
                               current_microhabitat = "surface", current_shade = 0,
                               time_since_contact_s = 3600, microhabitat = "surface", shade = 0, ...,
                               parameters = NULL, diffuse_fraction = 0.15) {
@@ -95,21 +95,21 @@ explain_behaviour <- function(micro, animal = c("frog", "newt", "lizard"), doy, 
     if (is.numeric(value)) value <- format(value, digits = 15, scientific = FALSE, trim = TRUE)
     paste(value, collapse = ",")
   }, character(1))
-  mass_kg <- hydration_level * parameters$standard_mass_g / 1000
-  result <- .tracy_model$explain_behaviour_cpp(text, microclimate_for_model(micro, diffuse_fraction), row - 1,
-                                               core_temperature_C, mass_kg, current_microhabitat, current_shade,
-                                               time_since_contact_s)
+  mass_kg <- hydration * parameters$standard_mass_g / 1000
+  result <- .ectophys$explain_behaviour_cpp(text, microclimate_from_micro(micro, diffuse_fraction), row - 1,
+                                            temperature_core_C, mass_kg, current_microhabitat, current_shade,
+                                            time_since_contact_s)
   options <- as.data.frame(result$options)
   options$chosen <- seq_len(nrow(options)) == result$chosen
   options
 }
 
 # The command-line program (bin/ectophys), for use outside R.
-tracy_model_executable <- function() file.path(tracy_model_dir(), "bin", "ectophys")
-build_tracy_model <- function() {
-  status <- system2("make", c("-C", shQuote(tracy_model_dir())), stdout = TRUE, stderr = TRUE)
-  if (!file.exists(tracy_model_executable())) stop("build failed:\n", paste(status, collapse = "\n"))
-  invisible(tracy_model_executable())
+ectophys_executable <- function() file.path(ectophys_dir(), "bin", "ectophys")
+build_ectophys <- function() {
+  status <- system2("make", c("-C", shQuote(ectophys_dir())), stdout = TRUE, stderr = TRUE)
+  if (!file.exists(ectophys_executable())) stop("build failed:\n", paste(status, collapse = "\n"))
+  invisible(ectophys_executable())
 }
 
 # ---------------------------------------------------------------------------
@@ -118,8 +118,8 @@ build_tracy_model <- function() {
 
 # Table of every parameter: name, group, default (as text) and description.
 model_parameter_table <- function() {
-  if (is.null(.tracy_model$table)) .tracy_model$table <- .tracy_model$model_parameter_table_cpp()
-  .tracy_model$table
+  if (is.null(.ectophys$table)) .ectophys$table <- .ectophys$model_parameter_table_cpp()
+  .ectophys$table
 }
 
 # Converts a default written by the program into an R value (logical, numeric vector
@@ -149,46 +149,47 @@ preset_parameters <- function(preset = c("frog", "newt", "lizard")) {
     newt = list(
       standard_mass_g = 5,
       shape = "lizard",
-      contact_area_fraction = 0.2,        # ASSUMED: belly on the ground
-      sun_posture = "average",
-      convection = "nichemapr",
-      internal_conduction = "uniform_heat_generation",
-      tissue_conductivity_W_m_K = 0.5,    # NicheMapR k_flesh
+      area_contact_fraction = 0.2,        # ASSUMED: belly on the ground
+      orientation = "average",
+      convection = "mixed",
+      conduction = "uniform_heat_generation",
+      tissue_conductivity_W_m_K = 0.5,
       substrate_conductivity_W_m_K = 0.5,
       solar_absorptivity = 0.86,          # ASSUMED: as Tracy's frog
       skin_wet_fraction = 1,
-      skin_vapour_resistance_s_m = 0,
-      water_potential_model = "polynomial"),
-    # the NicheMapR ectotherm defaults (NicheMapR argument names in comments)
+      skin_resistance_s_m = 0,
+      water_potential = "polynomial"),
+    # a 40 g lizard: the default animal of NicheMapR's ectotherm model (Kearney and
+    # Porter 2020), a skink
     lizard = list(
-      standard_mass_g = 40,               # Ww_g
-      shape = "lizard",                   # shape = 3
-      contact_area_fraction = 0.1,        # pct_cond = 10
-      sun_posture = "average",            # a live NicheMapR animal: mean of normal and parallel (postur applies only to live = 0)
-      view_factor = 0.76 / 0.9,           # fatosk = fatosb = 0.4: emitting area 0.4 A + 0.4 (A - A_v)
-      body_density_kg_m3 = 1000,          # rho_body
-      convection = "nichemapr",
-      internal_conduction = "uniform_heat_generation",
-      tissue_conductivity_W_m_K = 0.5,    # k_flesh
+      standard_mass_g = 40,
+      shape = "lizard",
+      area_contact_fraction = 0.1,
+      orientation = "average",            # mean of the silhouettes normal and parallel to the sun
+      view_factor = 0.76 / 0.9,           # sky and ground view factors 0.4: emitting area 0.4 A + 0.4 (A - A_v)
+      body_density_kg_m3 = 1000,
+      convection = "mixed",
+      conduction = "uniform_heat_generation",
+      tissue_conductivity_W_m_K = 0.5,
       substrate_conductivity_W_m_K = 0.5,
-      specific_heat_J_kg_K = 3073,        # c_body
-      solar_absorptivity = 0.85,          # alpha_max
-      longwave_absorptivity = 0.95,       # epsilon
+      specific_heat_J_kg_K = 3073,
+      solar_absorptivity = 0.85,
+      longwave_absorptivity = 0.95,
       longwave_emissivity = 0.95,
-      skin_wet_fraction = 0.001,          # pct_wet = 0.1
-      skin_vapour_resistance_s_m = 0,
-      eye_area_fraction = 0.0003,         # pct_eyes = 0.03
-      eyes_open_min_temperature_C = 17.5, # T_B_min
-      eyes_open_max_temperature_C = 34,   # T_F_max
-      water_potential_model = "specific_hydration",
-      water_potential_full_hydration_J_kg = -707,  # psi_body
-      specific_hydration_per_J_kg = 0.000304,      # spec_hyd_body
-      hydraulic_conductance_warm = 0,     # no liquid uptake through the skin
-      hydraulic_conductance_cold = 0,
-      lethal_hydration_level = 0.65,
-      # behaviour (used only with thermoregulation or hydroregulation): NicheMapR's
-      # T_pref = 30, T_F_min = 24, T_F_max = 34, pct_H_R = 15 and retreats at nodes 2-10
-      # are the defaults; a lizard regulates its temperature first
+      skin_wet_fraction = 0.001,          # 0.1% of the skin wet
+      skin_resistance_s_m = 0,
+      eyes_area_fraction = 0.0003,
+      eyes_open_min_C = 17.5,             # eyes open from the basking minimum
+      eyes_open_max_C = 34,               # to the voluntary maximum
+      water_potential = "specific_hydration",
+      water_potential_full_J_kg = -707,
+      specific_hydration_per_J_kg = 0.000304,
+      uptake_conductance_warm = 0,        # no liquid uptake through the skin
+      uptake_conductance_cold = 0,
+      hydration_lethal = 0.65,
+      # behaviour (used only with thermoregulation or hydroregulation): the default
+      # temperatures and hydration limits are those of this lizard; it regulates its
+      # temperature first
       regulation_priority = "temperature"))
 }
 
@@ -200,7 +201,7 @@ model_parameters <- function(preset = c("frog", "newt", "lizard"), ...) {
   parameters <- set_parameters(parameters, preset_parameters(preset))
   parameters <- set_parameters(parameters, list(...))
   attr(parameters, "preset") <- preset
-  class(parameters) <- "tracy_parameters"
+  class(parameters) <- "ectophys_parameters"
   parameters
 }
 
@@ -234,7 +235,7 @@ set_parameters <- function(parameters, values) {
   parameters
 }
 
-print.tracy_parameters <- function(x, ...) {
+print.ectophys_parameters <- function(x, ...) {
   table <- model_parameter_table()
   defaults <- model_defaults()
   changed <- vapply(names(x), function(name) !identical(x[[name]], defaults[[name]]), logical(1))
@@ -253,9 +254,9 @@ print.tracy_parameters <- function(x, ...) {
 # Runs the model on an environment data frame (columns documented in src/io/environment.h)
 # and returns the results as a data frame. `parameters` is a list from
 # model_parameters(); `mode` and further named arguments change single parameters.
-run_tracy_model <- function(environment = NULL, mode = NULL, ...,
-                            parameters = model_parameters(), microclimate = NULL) {
-  if (!inherits(parameters, "tracy_parameters")) stop("parameters must come from model_parameters()")
+run_ectophys <- function(environment = NULL, mode = NULL, ...,
+                         parameters = model_parameters(), microclimate = NULL) {
+  if (!inherits(parameters, "ectophys_parameters")) stop("parameters must come from model_parameters()")
   extra <- list(...)
   if (!is.null(mode)) extra$mode <- mode
   parameters <- set_parameters(parameters, extra)
@@ -266,7 +267,7 @@ run_tracy_model <- function(environment = NULL, mode = NULL, ...,
     paste(value, collapse = ",")
   }, character(1))
   columns <- if (is.null(environment)) NULL else as.list(as.data.frame(environment))
-  result <- .tracy_model$model_run_cpp(values, columns, microclimate)
+  result <- .ectophys$model_run_cpp(values, columns, microclimate)
   output <- as.data.frame(result$output)
   attr(output, "info") <- result$info
   attr(output, "parameters") <- parameters
@@ -295,8 +296,8 @@ run_tracy_model <- function(environment = NULL, mode = NULL, ...,
 environment_from_micro <- function(micro, shade = 0, soil_node = 1, diffuse_fraction = 0.15,
                                    microhabitat = "surface") {
   if (!is.list(micro) || is.null(micro$metout)) stop("micro must be the output of a NicheMapR micro_* function")
-  climate <- microclimate_for_model(micro, diffuse_fraction)
-  result <- .tracy_model$microhabitat_environment_cpp(climate, microhabitat, shade, soil_node - 1)
+  climate <- microclimate_from_micro(micro, diffuse_fraction)
+  result <- .ectophys$microhabitat_environment_cpp(climate, microhabitat, shade, soil_node - 1)
   met <- as.data.frame(micro$metout)
   environment <- data.frame(doy = met$DOY, hour = met$TIME / 60, result$columns)
   if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(environment)) {
@@ -311,7 +312,7 @@ environment_from_micro <- function(micro, shade = 0, soil_node = 1, diffuse_frac
 soil_parameters_from_micro <- function(micro, node) {
   if (is.null(micro$KS)) return(NULL)
   list(soil_hydraulics = "campbell",
-       soil_air_entry_potential_J_kg = -abs(micro$PE[node]),
+       soil_air_entry_J_kg = -abs(micro$PE[node]),
        soil_campbell_b = micro$BB[node],
        soil_saturated_conductivity_kg_s_m3 = micro$KS[node],
        soil_bulk_density_Mg_m3 = micro$BD[node],
@@ -320,7 +321,7 @@ soil_parameters_from_micro <- function(micro, node) {
 
 # The microclimate of a NicheMapR micro_* output as the C++ code reads it (the names
 # of src/microhabitats/microhabitats.h; soil profiles as hour x node matrices).
-microclimate_for_model <- function(micro, diffuse_fraction = 0.15) {
+microclimate_from_micro <- function(micro, diffuse_fraction = 0.15) {
   met <- as.data.frame(micro$metout)
   hours <- nrow(met)
   day <- rep(seq_len(ceiling(hours / 24)), each = 24)[seq_len(hours)]
@@ -335,25 +336,27 @@ microclimate_for_model <- function(micro, diffuse_fraction = 0.15) {
   weather <- function(table) {
     if (is.null(table)) return(NULL)
     table <- as.data.frame(table)
-    list(air_temperature_C = table$TALOC, relative_humidity_percent = table$RHLOC,
-         wind_speed_m_s = table$VLOC, sky_temperature_C = table$TSKYC)
+    list(temperature_air_C = table$TALOC, humidity_air_percent = table$RHLOC,
+         wind_speed_m_s = table$VLOC, temperature_sky_C = table$TSKYC)
   }
   side <- function(prefix, met_table, soil, humid, pot, tcond) {
     values <- c(weather(met_table),
                 list(soil_temperature_C = nodes(soil),
-                     soil_air_relative_humidity_percent = nodes(humid, 100),  # fraction in NicheMapR
+                     soil_air_humidity_percent = nodes(humid, 100),  # fraction in NicheMapR
                      soil_water_potential_J_kg = nodes(pot),
                      soil_thermal_conductivity_W_m_K = nodes(tcond)))
     values <- values[!vapply(values, is.null, logical(1))]
     stats::setNames(values, paste0(prefix, names(values)))
   }
-  c(list(minimum_shade_percent = per_hour(micro$minshade, 0),
-         maximum_shade_percent = per_hour(micro$maxshade, 0),
-         global_solar_W_m2 = met$SOLR, zenith_angle_deg = met$ZEN,
+  c(list(shade_min_percent = per_hour(micro$minshade, 0),
+         shade_max_percent = per_hour(micro$maxshade, 0),
+         solar_global_W_m2 = met$SOLR, zenith_deg = met$ZEN,
          elevation_m = if (is.null(micro$elev)) 0 else micro$elev,
          ground_reflectivity = if (is.null(micro$REFL)) 0.2 else micro$REFL,
          diffuse_fraction = diffuse_fraction,
-         depths_cm = if (is.null(micro$DEP)) numeric(0) else micro$DEP),
+         depths_cm = if (is.null(micro$DEP)) numeric(0) else micro$DEP,
+         # an optional hourly water temperature (C) added to micro, for the microhabitat "water"
+         temperature_water_C = if (is.null(micro$temperature_water_C)) numeric(0) else micro$temperature_water_C),
     side("open_", micro$metout, "soil", "humid", "soilpot", "tcond"),
     side("shaded_", micro$shadmet, "shadsoil", "shadhumid", "shadpot", "shadtcond"))
 }
@@ -369,7 +372,8 @@ microclimate_for_model <- function(micro, diffuse_fraction = 0.15) {
 #   parameters: a full parameter list from model_parameters() instead of animal and ...
 # The soil hydraulic properties of the micro site are used unless given in `...`.
 # The result has columns doy, hour (and date when micro has calendar dates), the
-# temperatures, every heat flux (W) and water flux (g/min) with cumulative totals.
+# temperatures, every heat flux (W) and water flux (g/min), and the water exchanged since the
+# start (g).
 run_model <- function(x, animal = c("frog", "newt", "lizard"), shade = 0, mode = "transient", ...,
                       parameters = NULL, soil_node = 1, diffuse_fraction = 0.15,
                       microhabitat = "surface") {
@@ -386,15 +390,15 @@ run_model <- function(x, animal = c("frog", "newt", "lizard"), shade = 0, mode =
     environment <- data.frame(doy = met$DOY, hour = met$TIME / 60, time_s = (seq_len(nrow(met)) - 1) * 3600)
     if (inherits(x$dates, "POSIXt") && length(x$dates) == nrow(met)) environment <- cbind(date = x$dates, environment)
     soil <- soil_parameters_from_micro(x, 1)
-    climate <- microclimate_for_model(x, diffuse_fraction)
+    climate <- microclimate_from_micro(x, diffuse_fraction)
   } else {
     environment <- if (is.data.frame(x)) x else environment_from_micro(x, shade, soil_node, diffuse_fraction, microhabitat)
     soil <- attr(environment, "soil_parameters")
     climate <- NULL
   }
   if (!is.null(soil)) parameters <- set_parameters(parameters, soil[setdiff(names(soil), names(values))])
-  output <- run_tracy_model(if (regulating) NULL else environment, mode = mode,
-                            parameters = set_parameters(parameters, values), microclimate = climate)
+  output <- run_ectophys(if (regulating) NULL else environment, mode = mode,
+                         parameters = set_parameters(parameters, values), microclimate = climate)
   # calendar columns of the input, matched by time (NA for a final row between input
   # times, e.g. the time of lethal dehydration)
   index <- match(output$time_s, environment$time_s)
@@ -402,9 +406,10 @@ run_model <- function(x, animal = c("frog", "newt", "lizard"), shade = 0, mode =
     output[[name]] <- environment[[name]][index]
   }
   if (regulating) {
-    output$microhabitat <- ifelse(is.na(output$retreat_depth_cm), "surface",
-                                  paste0("retreat_", ifelse(output$retreat_under_shade == 1, "shade", "open"), "_",
-                                         format(output$retreat_depth_cm, trim = TRUE, drop0trailing = TRUE), "cm"))
+    output$microhabitat <- ifelse(output$in_water == 1, "water",
+                           ifelse(is.na(output$retreat_depth_cm), "surface",
+                                  paste0("retreat_", ifelse(output$retreat_shaded == 1, "shade", "open"), "_",
+                                         format(output$retreat_depth_cm, trim = TRUE, drop0trailing = TRUE), "cm")))
     output$active <- output$active == 1
   }
   info <- attr(output, "info")
@@ -428,10 +433,10 @@ g_cm_min_mb_to_kg_s_m3 <- function(x) x * 1e-3 / (1e-2 * 60 * 0.1)
 cm2_min_to_m2_s <- function(x) x * 1e-4 / 60
 blackbody_W_m2 <- function(temperature_C) 5.670367e-8 * (temperature_C + 273.15)^4
 
-# Relative humidity (%) from dry- and wet-bulb temperatures (psychrometer equation of
-# NicheMapR WETAIR).
+# Relative humidity (%) from dry- and wet-bulb temperatures (psychrometer equation, as in
+# the air-property routines of NicheMapR).
 relative_humidity_from_wet_bulb <- function(dry_bulb_C, wet_bulb_C, pressure_Pa = 101325) {
-  saturation <- function(t) {   # NicheMapR VAPPRS, t > 0 C
+  saturation <- function(t) {   # Goff-Gratch, t > 0 C
     tk <- t + 273.16
     log_e <- -7.90298 * (373.16 / tk - 1) + 5.02808 * log10(373.16 / tk) -
       1.3816e-7 * (10^(11.344 * (1 - tk / 373.16)) - 1) +
@@ -444,4 +449,4 @@ relative_humidity_from_wet_bulb <- function(dry_bulb_C, wet_bulb_C, pressure_Pa 
 }
 
 # compile (first time only) and load the model
-load_tracy_model()
+load_ectophys()

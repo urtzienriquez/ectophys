@@ -1,22 +1,22 @@
 // Environmental conditions (Tracy's independent variables, Table 2), read from a CSV
 // file with one row per time (transient mode) or per case (steady-state modes).
 //
-// Columns (header names), SI units. Required: air_temperature_C,
-// relative_humidity_percent, wind_speed_m_s, and time_s in transient mode.
+// Columns (header names), SI units. Required: temperature_air_C,
+// humidity_air_percent, wind_speed_m_s, and time_s in transient mode.
 // Optional (default):
-//   substrate_temperature_C        T_v (air temperature)
+//   temperature_substrate_C        T_v (air temperature)
 //   pressure_Pa                    (101325)
-//   absorbed_radiation_W_m2        Q_abs per unit radiating area, as in Tracy's Tables
+//   radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables
 //                                  4, 5 and 7 (NA = compute Eq. 5 from the components)
-//   direct_solar_W_m2              S, beam on a surface normal to the sun (0)
-//   scattered_solar_W_m2           s, diffuse sky solar on a horizontal surface (0)
-//   zenith_angle_deg               z, for the silhouette area of Eq. 11 (90)
-//   sky_longwave_W_m2              R_s (NA = Brunt equation from air temperature and humidity)
-//   ground_longwave_W_m2           R_g (NA = black body at the substrate temperature)
+//   solar_direct_W_m2              S, beam on a surface normal to the sun (0)
+//   solar_scattered_W_m2           s, diffuse sky solar on a horizontal surface (0)
+//   zenith_deg                     z, for the silhouette area of Eq. 11 (90)
+//   longwave_sky_W_m2              R_s (NA = Brunt equation from air temperature and humidity)
+//   longwave_ground_W_m2           R_g (NA = black body at the substrate temperature)
 //   ground_reflectivity            r (0.2)
 //   cover_fraction                 fraction of the sky hidden by cover; the cover radiates
 //                                  as a black body at air temperature (0)
-//   canopy_transmissivity          t, fraction of S + s transmitted by the cover (0)
+//   cover_transmissivity           t, fraction of S + s transmitted by the cover (0)
 //   soil_water_potential_J_kg      Psi_soil (NA = no liquid exchange with the soil)
 //   soil_conductivity_kg_s_m3      k_soil (NA = from the soil_hydraulics parameters;
 //                                  Inf = soil never limits uptake)
@@ -26,10 +26,12 @@
 //                                  in steady_state mode the contact time is time_s minus
 //                                  this, or infinite when it is NA)
 //   substrate_conductivity_W_m_K   thermal conductivity of the substrate, used by
-//                                  internal_conduction = uniform_heat_generation (NA =
+//                                  conduction = uniform_heat_generation (NA =
 //                                  parameter substrate_conductivity_W_m_K)
-//   standard_mass_g, hydration_level, surface_temperature_C: per-row overrides used by
-//                                  the steady_state and core_from_surface modes (NA = unused)
+//   standard_mass_g, hydration, temperature_skin_C: per-row overrides used by
+//                                  the steady_state and core_from_skin modes (NA = unused)
+//   temperature_water_C            in water (microhabitat "water"): the water temperature
+//                                  (NA = out of water)
 
 #ifndef ECTOPHYS_IO_ENVIRONMENT_H
 #define ECTOPHYS_IO_ENVIRONMENT_H
@@ -39,32 +41,34 @@
 #include <utility>
 #include <vector>
 
-namespace frog {
+namespace ectophys {
 
 struct Conditions {
   double time_s;
-  double air_temperature_C;
-  double relative_humidity_percent;
+  double temperature_air_C;
+  double humidity_air_percent;
   double wind_speed_m_s;
-  double substrate_temperature_C;
+  double temperature_substrate_C;
   double pressure_Pa;
-  double absorbed_radiation_W_m2;
-  double direct_solar_W_m2;
-  double scattered_solar_W_m2;
-  double zenith_angle_deg;
-  double sky_longwave_W_m2;
-  double ground_longwave_W_m2;
+  double radiation_absorbed_W_m2;
+  double solar_direct_W_m2;
+  double solar_scattered_W_m2;
+  double zenith_deg;
+  double longwave_sky_W_m2;
+  double longwave_ground_W_m2;
   double ground_reflectivity;
   double cover_fraction;
-  double canopy_transmissivity;
+  double cover_transmissivity;
   double soil_water_potential_J_kg;
   double soil_conductivity_kg_s_m3;
   double soil_diffusivity_m2_s;
   double soil_contact_start_s;
   double substrate_conductivity_W_m_K;
   double standard_mass_g;
-  double hydration_level;
-  double surface_temperature_C;
+  double hydration;
+  double temperature_skin_C;
+  // in water (microhabitat "water"): the water temperature; missing (NaN) out of water
+  double temperature_water_C;
 };
 
 // Where a time falls in a list of increasing times: before or at the first (row 0), at or
@@ -102,6 +106,6 @@ class EnvironmentTable {
   std::vector<double> times_;  // time_s of every row, contiguous for the search in at()
 };
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

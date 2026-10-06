@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace frog {
+namespace ectophys {
 
 namespace {
 
@@ -29,48 +29,48 @@ ModelOptions resolve_options(const Parameters& p) {
                            {"lizard", Shape::lizard},
                            {"cylinder", Shape::cylinder},
                            {"ellipsoid", Shape::ellipsoid},
-                           {"custom_allometry", Shape::custom_allometry}},
-                          "shape must be tracy_frog, lizard, cylinder, ellipsoid or custom_allometry");
-  o.internal_conduction = choose<InternalConduction>(
-      p.internal_conduction,
-      {{"tracy_hemisphere", InternalConduction::tracy_hemisphere},
-       {"uniform_heat_generation", InternalConduction::uniform_heat_generation}},
-      "internal_conduction must be tracy_hemisphere or uniform_heat_generation");
+                           {"custom", Shape::custom}},
+                          "shape must be tracy_frog, lizard, cylinder, ellipsoid or custom");
+  o.conduction = choose<Conduction>(
+      p.conduction,
+      {{"tracy_hemisphere", Conduction::tracy_hemisphere},
+       {"uniform_heat_generation", Conduction::uniform_heat_generation}},
+      "conduction must be tracy_hemisphere or uniform_heat_generation");
   o.convection = choose<Convection>(p.convection,
                                     {{"tracy_frog", Convection::tracy_frog},
-                                     {"nichemapr", Convection::nichemapr}},
-                                    "convection must be tracy_frog or nichemapr");
-  o.sun_posture = choose<SunPosture>(p.sun_posture,
-                                     {{"normal_to_sun", SunPosture::normal_to_sun},
-                                      {"parallel_to_sun", SunPosture::parallel_to_sun},
-                                      {"average", SunPosture::average}},
-                                     "sun_posture must be normal_to_sun, parallel_to_sun or average");
-  o.frog_silhouette = choose<FrogSilhouette>(p.frog_silhouette,
-                                             {{"zenith", FrogSilhouette::zenith},
-                                              {"nichemapr", FrogSilhouette::nichemapr}},
-                                             "frog_silhouette must be zenith or nichemapr");
+                                     {"mixed", Convection::mixed}},
+                                    "convection must be tracy_frog or mixed");
+  o.orientation = choose<Orientation>(p.orientation,
+                                     {{"normal_to_sun", Orientation::normal_to_sun},
+                                      {"parallel_to_sun", Orientation::parallel_to_sun},
+                                      {"average", Orientation::average}},
+                                     "orientation must be normal_to_sun, parallel_to_sun or average");
+  o.silhouette = choose<Silhouette>(p.silhouette,
+                                             {{"zenith", Silhouette::zenith},
+                                              {"normal_parallel", Silhouette::normal_parallel}},
+                                             "silhouette must be zenith or normal_parallel");
   o.skin_humidity = choose<SkinHumidity>(p.skin_humidity,
                                          {{"saturated", SkinHumidity::saturated},
                                           {"water_potential", SkinHumidity::water_potential}},
                                          "skin_humidity must be saturated or water_potential");
-  o.skin_vapour_below_zero = choose<SkinVapourBelowZero>(
-      p.skin_vapour_below_zero,
-      {{"skin_temperature", SkinVapourBelowZero::skin_temperature},
-       {"at_zero_C", SkinVapourBelowZero::at_zero_C}},
-      "skin_vapour_below_zero must be skin_temperature or at_zero_C");
-  o.water_potential_model = choose<WaterPotentialModel>(
-      p.water_potential_model,
-      {{"polynomial", WaterPotentialModel::polynomial},
-       {"specific_hydration", WaterPotentialModel::specific_hydration}},
-      "water_potential_model must be polynomial or specific_hydration");
+  o.skin_below_zero = choose<SkinBelowZero>(
+      p.skin_below_zero,
+      {{"skin_temperature", SkinBelowZero::skin_temperature},
+       {"at_zero_C", SkinBelowZero::at_zero_C}},
+      "skin_below_zero must be skin_temperature or at_zero_C");
+  o.water_potential = choose<WaterPotential>(
+      p.water_potential,
+      {{"polynomial", WaterPotential::polynomial},
+       {"specific_hydration", WaterPotential::specific_hydration}},
+      "water_potential must be polynomial or specific_hydration");
   o.soil_hydraulics = choose<SoilHydraulicsModel>(p.soil_hydraulics,
                                                   {{"campbell", SoilHydraulicsModel::campbell},
                                                    {"skin_limited", SoilHydraulicsModel::skin_limited}},
                                                   "soil_hydraulics must be campbell or skin_limited");
-  o.soil_contact_radius = choose<SoilContactRadius>(p.soil_contact_radius,
-                                                    {{"disk", SoilContactRadius::disk},
-                                                     {"printed", SoilContactRadius::printed}},
-                                                    "soil_contact_radius must be disk or printed");
+  o.uptake_radius = choose<UptakeRadius>(p.uptake_radius,
+                                                    {{"disk", UptakeRadius::disk},
+                                                     {"printed", UptakeRadius::printed}},
+                                                    "uptake_radius must be disk or printed");
   o.regulation_priority = choose<RegulationPriority>(
       p.regulation_priority,
       {{"hydration", RegulationPriority::hydration}, {"temperature", RegulationPriority::temperature}},
@@ -81,10 +81,10 @@ ModelOptions resolve_options(const Parameters& p) {
                                             {"both", RetreatGround::both}},
                                            "retreat_ground must be open, shaded or both");
   o.behaviour_rules = choose<BehaviourRules>(p.behaviour_rules,
-                                             {{"ectophys", BehaviourRules::ectophys},
-                                              {"nichemapr", BehaviourRules::nichemapr}},
-                                             "behaviour_rules must be ectophys or nichemapr");
+                                             {{"target_range", BehaviourRules::target_range},
+                                              {"thresholds", BehaviourRules::thresholds}},
+                                             "behaviour_rules must be target_range or thresholds");
   return o;
 }
 
-}  // namespace frog
+}  // namespace ectophys

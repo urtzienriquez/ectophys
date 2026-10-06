@@ -4,7 +4,7 @@
 //
 //   transient          integrate T_c and body water through the environment time series
 //   steady_state       steady-state T_c, T_s and fluxes for every environment row
-//   core_from_surface  T_c from Eq. 7 given surface_temperature_C in every row
+//   core_from_skin     T_c from Eq. 7 given temperature_skin_C in every row
 //   geometry           areas and conductances (one row per environment row, or one row)
 
 #ifndef ECTOPHYS_CORE_SIMULATION_H
@@ -18,7 +18,7 @@
 #include "../io/parameters.h"
 #include "../microhabitats/microhabitats.h"
 
-namespace frog {
+namespace ectophys {
 
 struct SimulationResult {
   std::vector<std::string> columns;            // column names
@@ -35,6 +35,6 @@ SimulationResult run_simulation(const Parameters& parameters, const EnvironmentT
 // retreats) behaviour chooses every hour (behaviour/behaviour.h).
 SimulationResult run_simulation(const Parameters& parameters, const Microclimate& microclimate);
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

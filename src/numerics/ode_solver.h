@@ -1,4 +1,5 @@
-// Adaptive Dormand-Prince 5(4) Runge-Kutta integrator (the method of NicheMapR's DOPRI5),
+// Adaptive Dormand-Prince 5(4) Runge-Kutta integrator (Dormand and Prince 1980; Hairer,
+// Norsett and Wanner 1993),
 // driven by the caller: advance_to(t) integrates to time t, or stops earlier at an event,
 // the first point where the stop condition becomes negative (located within the step by
 // the Illinois method). The caller then decides what to do: stop, or change the state
@@ -18,7 +19,7 @@
 #include <functional>
 #include <vector>
 
-namespace frog {
+namespace ectophys {
 
 struct SolverOptions {
   double relative_tolerance = 1.0e-6;
@@ -77,6 +78,6 @@ class DormandPrince {
   std::vector<double> k1_, k2_, k3_, k4_, k5_, k6_, k7_, stage_, trial_, error_;
 };
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

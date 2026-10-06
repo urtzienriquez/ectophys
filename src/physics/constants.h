@@ -5,7 +5,7 @@
 #ifndef ECTOPHYS_PHYSICS_CONSTANTS_H
 #define ECTOPHYS_PHYSICS_CONSTANTS_H
 
-namespace frog {
+namespace ectophys {
 
 const double pi = 3.14159265358979323846;
 const double stefan_boltzmann_constant = 5.670367e-8;   // sigma, W / (m2 K4)
@@ -42,6 +42,6 @@ inline double from_g_per_cm2_min_millibar(double value) {
           joules_per_kilogram_per_millibar);
 }
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

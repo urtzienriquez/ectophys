@@ -8,7 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace frog {
+namespace ectophys {
 
 namespace {
 
@@ -61,28 +61,29 @@ struct Column {
 const std::map<std::string, Column>& columns() {
   static const std::map<std::string, Column> table = {
       {"time_s", {&Conditions::time_s, 0.0, false}},
-      {"air_temperature_C", {&Conditions::air_temperature_C, missing, true}},
-      {"relative_humidity_percent", {&Conditions::relative_humidity_percent, missing, true}},
+      {"temperature_air_C", {&Conditions::temperature_air_C, missing, true}},
+      {"humidity_air_percent", {&Conditions::humidity_air_percent, missing, true}},
       {"wind_speed_m_s", {&Conditions::wind_speed_m_s, missing, true}},
-      {"substrate_temperature_C", {&Conditions::substrate_temperature_C, missing, false}},
+      {"temperature_substrate_C", {&Conditions::temperature_substrate_C, missing, false}},
       {"pressure_Pa", {&Conditions::pressure_Pa, 101325.0, false}},
-      {"absorbed_radiation_W_m2", {&Conditions::absorbed_radiation_W_m2, missing, false}},
-      {"direct_solar_W_m2", {&Conditions::direct_solar_W_m2, 0.0, false}},
-      {"scattered_solar_W_m2", {&Conditions::scattered_solar_W_m2, 0.0, false}},
-      {"zenith_angle_deg", {&Conditions::zenith_angle_deg, 90.0, false}},
-      {"sky_longwave_W_m2", {&Conditions::sky_longwave_W_m2, missing, false}},
-      {"ground_longwave_W_m2", {&Conditions::ground_longwave_W_m2, missing, false}},
+      {"radiation_absorbed_W_m2", {&Conditions::radiation_absorbed_W_m2, missing, false}},
+      {"solar_direct_W_m2", {&Conditions::solar_direct_W_m2, 0.0, false}},
+      {"solar_scattered_W_m2", {&Conditions::solar_scattered_W_m2, 0.0, false}},
+      {"zenith_deg", {&Conditions::zenith_deg, 90.0, false}},
+      {"longwave_sky_W_m2", {&Conditions::longwave_sky_W_m2, missing, false}},
+      {"longwave_ground_W_m2", {&Conditions::longwave_ground_W_m2, missing, false}},
       {"ground_reflectivity", {&Conditions::ground_reflectivity, 0.2, false}},
       {"cover_fraction", {&Conditions::cover_fraction, 0.0, false}},
-      {"canopy_transmissivity", {&Conditions::canopy_transmissivity, 0.0, false}},
+      {"cover_transmissivity", {&Conditions::cover_transmissivity, 0.0, false}},
       {"soil_water_potential_J_kg", {&Conditions::soil_water_potential_J_kg, missing, false}},
       {"soil_conductivity_kg_s_m3", {&Conditions::soil_conductivity_kg_s_m3, missing, false}},
       {"soil_diffusivity_m2_s", {&Conditions::soil_diffusivity_m2_s, missing, false}},
       {"soil_contact_start_s", {&Conditions::soil_contact_start_s, missing, false}},
       {"substrate_conductivity_W_m_K", {&Conditions::substrate_conductivity_W_m_K, missing, false}},
       {"standard_mass_g", {&Conditions::standard_mass_g, missing, false}},
-      {"hydration_level", {&Conditions::hydration_level, missing, false}},
-      {"surface_temperature_C", {&Conditions::surface_temperature_C, missing, false}}};
+      {"hydration", {&Conditions::hydration, missing, false}},
+      {"temperature_skin_C", {&Conditions::temperature_skin_C, missing, false}},
+      {"temperature_water_C", {&Conditions::temperature_water_C, missing, false}}};
   return table;
 }
 
@@ -168,8 +169,8 @@ void EnvironmentTable::build(const std::map<std::string, std::vector<double>>& d
     }
   }
   for (Conditions& conditions : rows_) {
-    if (std::isnan(conditions.substrate_temperature_C)) {
-      conditions.substrate_temperature_C = conditions.air_temperature_C;
+    if (std::isnan(conditions.temperature_substrate_C)) {
+      conditions.temperature_substrate_C = conditions.temperature_air_C;
     }
   }
   times_.clear();
@@ -194,6 +195,8 @@ TimeInterval find_time_interval(const std::vector<double>& times, double time_s)
 }
 
 Conditions interpolate_conditions(const Conditions& a, const Conditions& b, double time_s) {
+  // linear interpolation between the rows at t_a and t_b:
+  //   x(t) = x_a + w (x_b - x_a),  w = (t - t_a) / (t_b - t_a)
   const double weight = (time_s - a.time_s) / (b.time_s - a.time_s);
   Conditions result;
   for (double Conditions::*member : members()) {
@@ -221,8 +224,8 @@ Conditions conditions_from_row(const std::vector<std::pair<const char*, double>>
     if (found == columns().end()) throw std::invalid_argument(std::string("unknown environment column ") + value.first);
     if (!std::isnan(value.second)) conditions.*(found->second.member) = value.second;
   }
-  if (std::isnan(conditions.substrate_temperature_C)) {
-    conditions.substrate_temperature_C = conditions.air_temperature_C;
+  if (std::isnan(conditions.temperature_substrate_C)) {
+    conditions.temperature_substrate_C = conditions.temperature_air_C;
   }
   return conditions;
 }
@@ -233,4 +236,4 @@ Conditions EnvironmentTable::at(double time_s) const {
   return interpolate_conditions(rows_[interval.upper - 1], rows_[interval.upper], time_s);
 }
 
-}  // namespace frog
+}  // namespace ectophys

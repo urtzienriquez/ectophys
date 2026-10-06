@@ -6,20 +6,23 @@
 #include "air_properties.h"
 #include "constants.h"
 
-namespace frog {
+namespace ectophys {
 
 namespace {
 
-const double dry_air_specific_heat = 1005.7;  // J / (kg K), as in NicheMapR
+const double dry_air_specific_heat = 1005.7;  // J / (kg K)
 
-// NicheMapR CONV.f free-convection Nusselt number by shape
+// free-convection Nusselt number by shape
 double free_convection_nusselt(bool sphere, double grashof, double prandtl,
                                double cube_root_prandtl) {
   if (sphere) {
-    // sphere, Bird, Stewart and Lightfoot (1960) p. 413
+    // sphere, Bird, Stewart and Lightfoot (1960) p. 413:
+    //   Nu_free = 2 + 0.60 Gr^(1/4) Pr^(1/3)
     return 2.0 + 0.60 * std::sqrt(std::sqrt(grashof)) * cube_root_prandtl;
   }
-  // horizontal cylinder, McAdams (1954) via Kreith (1965) p. 334
+  // horizontal cylinder, McAdams (1954) via Kreith (1965) p. 334, in Ra = Gr Pr:
+  //   Nu_free = 0.4 (Ra < 1e-5), 0.976 Ra^0.0784 (< 0.1), 1.1173 Ra^0.1344 (<= 100),
+  //             0.7455 Ra^0.2167 (< 1e4), 0.5168 Ra^0.2501 (above)
   const double rayleigh = grashof * prandtl;
   if (rayleigh < 1.0e-5) return 0.4;
   if (rayleigh < 0.1) return 0.976 * std::pow(rayleigh, 0.0784);
@@ -28,16 +31,20 @@ double free_convection_nusselt(bool sphere, double grashof, double prandtl,
   return 0.5168 * std::pow(rayleigh, 0.2501);
 }
 
-// NicheMapR CONV.f forced-convection Nusselt number by shape
+// forced-convection Nusselt number by shape
 double forced_convection_nusselt(Shape shape, double reynolds) {
-  if (shape == Shape::cylinder) {  // McAdams (1954) p. 260
+  if (shape == Shape::cylinder) {
+    // cylinder in cross flow, McAdams (1954) p. 260:
+    //   Nu_forced = 0.891 Re^0.33 (Re < 4), 0.821 Re^0.385 (< 40), 0.615 Re^0.466 (< 4000),
+    //               0.174 Re^0.618 (< 40000), 0.0239 Re^0.805 (above)
     if (reynolds < 4.0) return 0.891 * std::pow(reynolds, 0.33);
     if (reynolds < 40.0) return 0.821 * std::pow(reynolds, 0.385);
     if (reynolds < 4000.0) return 0.615 * std::pow(reynolds, 0.466);
     if (reynolds < 40000.0) return 0.174 * std::pow(reynolds, 0.618);
     return 0.0239 * std::pow(reynolds, 0.805);
   }
-  return 0.35 * std::pow(reynolds, 0.6);  // McAdams (1954) p. 532, all other animal shapes
+  // all other animal shapes, McAdams (1954) p. 532: Nu_forced = 0.35 Re^0.6
+  return 0.35 * std::pow(reynolds, 0.6);
 }
 
 }  // namespace
@@ -46,15 +53,19 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
                                     const BodyGeometry& g, const Conditions& c,
                                     const AirState& air_now) {
   ConvectionInputs in;
-  in.air_temperature_C = c.air_temperature_C;
+  in.temperature_air_C = c.temperature_air_C;
   const DryAirProperties& air = air_now.dry;
   in.length = g.characteristic_length;
   const double speed = std::max(c.wind_speed_m_s, 1.0e-4);
+  // Reynolds number: Re = v L / nu
   in.reynolds = speed * in.length / air.kinematic_viscosity;
+  // Prandtl number: Pr = c_p mu / k_a
   in.prandtl = dry_air_specific_heat * air.dynamic_viscosity / air.thermal_conductivity;
   in.cube_root_prandtl = std::cbrt(in.prandtl);
+  // Schmidt number: Sc = nu / D_a; Colburn analogy factor (Sc / Pr)^(1/3)
   const double schmidt = air.kinematic_viscosity / air.water_vapour_diffusivity;
   in.colburn = std::cbrt(schmidt / in.prandtl);
+  // Grashof number per kelvin of skin-air difference: Gr / |T_s - T_a| = g beta L^3 / nu^2
   in.grashof_per_kelvin = gravitational_acceleration * air.thermal_expansion_coefficient *
                           std::pow(in.length, 3) /
                           (air.kinematic_viscosity * air.kinematic_viscosity);
@@ -62,7 +73,10 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
   in.water_vapour_diffusivity = air.water_vapour_diffusivity;
 
   if (o.convection == Convection::tracy_frog) {
-    // Tracy Eqs. 14, 15 (Fig. 10)
+    // Tracy Eqs. 14 and 15 (Fig. 10), measured on wet plaster models:
+    //   Sh = h_D L_sv / D_a = a Re^b,  Nu = h_c L_sv / k_a = c Re^d,
+    //   with a, b, c, d = 0.760, 0.500, 0.880, 0.500 below Re = 2000 and
+    //   0.216, 0.667, 0.258, 0.667 above
     in.mixed = false;
     if (in.reynolds < p.reynolds_transition) {
       in.forced_sherwood = p.sherwood_a_low * std::pow(in.reynolds, p.sherwood_b_low);
@@ -73,45 +87,83 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
     }
     in.forced_nusselt *= p.convection_enhancement;
     in.forced_sherwood *= p.convection_enhancement;
-    // NicheMapR: free convection from a sphere as a lower bound (still air)
-    in.free_convection_floor = p.free_convection_floor;
+    // free convection from a sphere as a lower bound (still air)
+    in.convection_floor = p.convection_floor;
     in.free_convection_sphere = true;
-  } else {  // Convection::nichemapr
-    // NicheMapR CONV.f: mixed convection, Bird, Stewart and Lightfoot (2002) p. 445
+  } else {  // Convection::mixed
+    // mixed convection, Bird, Stewart and Lightfoot (2002) p. 445
     in.mixed = true;
     in.forced_nusselt = p.convection_enhancement * forced_convection_nusselt(o.shape, in.reynolds);
     in.forced_sherwood = 0.0;  // from the mixed Nusselt number
-    in.free_convection_floor = false;
+    in.convection_floor = false;
     in.free_convection_sphere = o.shape == Shape::tracy_frog || o.shape == Shape::ellipsoid;
   }
   return in;
 }
 
 ConvectionCoefficients convection_coefficients(const ConvectionInputs& in,
-                                               double surface_temperature_C) {
-  double temperature_difference = surface_temperature_C - in.air_temperature_C;
+                                               double temperature_skin_C) {
+  double temperature_difference = temperature_skin_C - in.temperature_air_C;
   if (temperature_difference == 0.0) temperature_difference = 0.01;
+  // Gr = g beta L^3 |T_s - T_a| / nu^2
   const double grashof = std::fabs(in.grashof_per_kelvin * temperature_difference);
 
   double nusselt = in.forced_nusselt, sherwood = in.forced_sherwood;
   if (in.mixed) {
+    // mixed convection (Bird, Stewart and Lightfoot 2002 p. 445):
+    //   Nu = (Nu_free^3 + Nu_forced^3)^(1/3)
+    // and the Colburn analogy (heat and mass transfer alike): Sh = Nu (Sc / Pr)^(1/3)
     const double nusselt_free = free_convection_nusselt(in.free_convection_sphere, grashof, in.prandtl, in.cube_root_prandtl);
     nusselt = std::cbrt(nusselt_free * nusselt_free * nusselt_free +
                         in.forced_nusselt * in.forced_nusselt * in.forced_nusselt);
     sherwood = nusselt * in.colburn;
-  } else if (in.free_convection_floor) {
+  } else if (in.convection_floor) {
+    // Tracy's correlations bounded below by free convection from a sphere:
+    //   Nu = max(Nu_forced, Nu_free),  Sh = max(Sh_forced, Nu_free (Sc / Pr)^(1/3))
     const double nusselt_free = free_convection_nusselt(true, grashof, in.prandtl, in.cube_root_prandtl);
     nusselt = std::max(nusselt, nusselt_free);
     sherwood = std::max(sherwood, nusselt_free * in.colburn);
   }
 
   ConvectionCoefficients result;
-  result.reynolds_number = in.reynolds;
-  result.nusselt_number = nusselt;
-  result.sherwood_number = sherwood;
+  result.reynolds = in.reynolds;
+  result.nusselt = nusselt;
+  result.sherwood = sherwood;
+  // h_c = Nu k_a / L  (Eq. 15),  h_D = Sh D_a / L  (Eq. 14)
   result.heat_transfer_coefficient = nusselt * in.thermal_conductivity / in.length;
   result.mass_transfer_coefficient = sherwood * in.water_vapour_diffusivity / in.length;
   return result;
 }
 
-}  // namespace frog
+double water_heat_transfer_coefficient(double length_m, double temperature_skin_C,
+                                       double temperature_water_C, double water_speed_m_s) {
+  // properties of liquid water at the film temperature T_f = (T_s + T_w) / 2 (0-40 C,
+  // fits to standard tables): conductivity k_w, kinematic viscosity nu_w, thermal
+  // diffusivity kappa_w and expansion coefficient beta_w
+  const double t = std::min(std::max(0.5 * (temperature_skin_C + temperature_water_C), 0.0), 40.0);
+  const double conductivity = 0.5694 + 1.876e-3 * t - 7.97e-6 * t * t;            // W / (m K)
+  const double viscosity = 1.792e-6 / (1.0 + 0.03368 * t + 2.21e-4 * t * t);       // kinematic, m2 / s
+  const double diffusivity = 1.33e-7 * (1.0 + 2.6e-3 * t);                          // thermal, m2 / s
+  const double expansion = std::max((-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);  // 1 / K
+  // Pr = nu_w / kappa_w
+  const double prandtl = viscosity / diffusivity;
+  const double gravity = 9.80665;
+  const double difference = std::max(std::fabs(temperature_skin_C - temperature_water_C), 1.0e-3);
+  // Ra = g beta_w |T_s - T_w| L^3 / (nu_w kappa_w)
+  const double rayleigh = gravity * expansion * difference * length_m * length_m * length_m /
+                          (viscosity * diffusivity);
+  // free convection from a sphere, Churchill (1983):
+  //   Nu_free = 2 + 0.589 Ra^(1/4) / [1 + (0.469 / Pr)^(9/16)]^(4/9)
+  const double free = 2.0 + 0.589 * std::pow(rayleigh, 0.25) /
+                                std::pow(1.0 + std::pow(0.469 / prandtl, 9.0 / 16.0), 4.0 / 9.0);
+  // forced convection past a sphere, Whitaker (1972), without the viscosity ratio:
+  //   Re = v_w L / nu_w,  Nu_forced = 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Pr^0.4
+  const double reynolds = std::max(water_speed_m_s, 0.0) * length_m / viscosity;
+  const double forced = 2.0 + (0.4 * std::sqrt(reynolds) + 0.06 * std::pow(reynolds, 2.0 / 3.0)) *
+                                  std::pow(prandtl, 0.4);
+  // mixed convection: Nu = (Nu_free^3 + Nu_forced^3)^(1/3);  h_w = Nu k_w / L
+  const double nusselt = std::cbrt(free * free * free + forced * forced * forced);
+  return nusselt * conductivity / length_m;
+}
+
+}  // namespace ectophys

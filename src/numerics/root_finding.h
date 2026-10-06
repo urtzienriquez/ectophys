@@ -1,4 +1,4 @@
-// Root finding for the scalar balances (surface energy balance, steady state).
+// Root finding for the scalar balances (skin energy balance, steady state).
 
 #ifndef ECTOPHYS_NUMERICS_ROOT_FINDING_H
 #define ECTOPHYS_NUMERICS_ROOT_FINDING_H
@@ -8,13 +8,16 @@
 #include <stdexcept>
 #include <string>
 
-namespace frog {
+namespace ectophys {
 
 // Root finders for a scalar function. They are templates, defined here, so that the
-// function is inlined into the solver loop: the surface balance is solved at every
+// function is inlined into the solver loop: the skin balance is solved at every
 // evaluation of the derivatives, and is the inner loop of the model.
 
-// Brent's method from a bracket [a, b] with function values fa, fb of opposite sign.
+// Brent's method from a bracket [a, b] with function values fa, fb of opposite sign
+// (Brent 1973; as zbrent in Press et al. 1992): inverse quadratic interpolation through
+// the last three points, or the secant step when only two differ, falling back on
+// bisection, b + (c - b) / 2, when the interpolated step is not good enough.
 template <class Function>
 double brent_root(const Function& function, double a, double fa, double b, double fb,
                   double tolerance) {
@@ -117,6 +120,6 @@ double find_root_near(const Function& function, double guess, double step, doubl
   return brent_root(function, a, fa, b, fb, tolerance);
 }
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

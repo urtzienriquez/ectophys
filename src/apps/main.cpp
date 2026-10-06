@@ -1,7 +1,8 @@
 // ectophys: the water and energy model of Tracy (1976) for a terrestrial
-// amphibian, with NicheMapR formulations where Tracy gives none. Other body shapes
-// (lizard, cylinder, ellipsoid, custom allometry), NicheMapR convection and internal
-// conduction, and NicheMapR water relations can be selected through the parameters,
+// amphibian, with formulations taken from NicheMapR (Kearney and Porter 2020) where Tracy
+// gives none. Other body shapes (lizard, cylinder, ellipsoid, custom allometry), other
+// formulations of convection, internal conduction and water relations can be selected
+// through the parameters,
 // so the same program simulates frogs, newts and lizards.
 //
 // Usage:
@@ -11,7 +12,7 @@
 // key=value arguments override it. The mode parameter selects the calculation:
 //   transient          integrate T_c and body water through the environment time series
 //   steady_state       steady-state T_c, T_s and fluxes for every environment row
-//   core_from_surface  T_c from Eq. 7 given surface_temperature_C in every row
+//   core_from_skin     T_c from Eq. 7 given temperature_skin_C in every row
 //   geometry           areas and conductances (one row per environment row)
 // A second file OUTPUT_CSV.info records the parameters used and how the run ended.
 
@@ -29,7 +30,7 @@
 #include "../io/parameters.h"
 #include "../physics/constants.h"
 
-using namespace frog;
+using namespace ectophys;
 
 namespace {
 

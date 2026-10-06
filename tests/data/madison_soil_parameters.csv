@@ -1,6 +1,6 @@
 "name","value"
 "soil_hydraulics","campbell"
-"soil_air_entry_potential_J_kg","-1.1"
+"soil_air_entry_J_kg","-1.1"
 "soil_campbell_b","4.5"
 "soil_saturated_conductivity_kg_s_m3","0.00037"
 "soil_bulk_density_Mg_m3","1.3"

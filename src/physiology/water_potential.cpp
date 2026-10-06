@@ -5,16 +5,19 @@
 
 #include "../physics/constants.h"
 
-namespace frog {
+namespace ectophys {
 
-double water_potential(const Parameters& p, const ModelOptions& o, double hydration_level) {
-  if (o.water_potential_model == WaterPotentialModel::specific_hydration) {
-    // NicheMapR: d(psi) = d(m) / (s m), integrated from full hydration
-    const double potential = p.water_potential_full_hydration_J_kg +
-                             std::log(std::max(hydration_level, 1e-6)) / p.specific_hydration_per_J_kg;
+double water_potential(const Parameters& p, const ModelOptions& o, double hydration) {
+  if (o.water_potential == WaterPotential::specific_hydration) {
+    // NicheMapR: d(Psi) = d(m) / (s m), integrated from full hydration (theta = 1):
+    //   Psi = Psi_full + ln(theta) / s
+    const double potential = p.water_potential_full_J_kg +
+                             std::log(std::max(hydration, 1e-6)) / p.specific_hydration_per_J_kg;
     return std::min(potential, 0.0);
   }
-  const double percent = std::min(hydration_level * 100.0, 100.0);
+  // Tracy Eq. 19 (constant corrected, see parameters.h), Theta = 100 min(theta, 1):
+  //   -Psi (bar) = c0 + c1 Theta + c2 Theta^2 + c3 Theta^3;  1 bar = 100 J/kg
+  const double percent = std::min(hydration * 100.0, 100.0);
   double suction_bars = 0.0;
   double power = 1.0;
   for (double coefficient : p.water_potential_polynomial) {
@@ -24,4 +27,4 @@ double water_potential(const Parameters& p, const ModelOptions& o, double hydrat
   return -std::max(suction_bars, 0.0) * joules_per_kilogram_per_bar;
 }
 
-}  // namespace frog
+}  // namespace ectophys

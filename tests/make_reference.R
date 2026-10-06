@@ -4,7 +4,7 @@
 # (needs NicheMapR only to create the environments in data/ the first time)
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
-source(file.path(test_dir, "..", "R", "tracy_model.R"))
+source(file.path(test_dir, "..", "R", "ectophys.R"))
 if (!file.exists(file.path(test_dir, "data", "madison_year_open.csv"))) {
   suppressPackageStartupMessages(library(NicheMapR))
   micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, nyears = 1, runmoist = 1,
@@ -32,7 +32,7 @@ if (!file.exists(file.path(test_dir, "data", "madison_microclimate.rds"))) {
   suppressPackageStartupMessages(library(NicheMapR))
   micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, nyears = 1, runmoist = 1,
                         runshade = 1, minshade = 0, maxshade = 90)
-  climate <- microclimate_for_model(micro)
+  climate <- microclimate_from_micro(micro)
   saveRDS(climate, file.path(test_dir, "data", "madison_microclimate.rds"), compress = "xz")
 }
 source(file.path(test_dir, "cases.R"))

@@ -1,11 +1,12 @@
 // Properties of dry and moist air.
-// Ported from NicheMapR DRYAIR.f, WETAIR.f and VAPPRS.f, which follow
-// Tracy, Welch, Pinshow, Kearney and Porter (2016) "Properties of air".
+// Ported from the air-property routines of NicheMapR (Kearney and Porter 2017), which
+// follow Tracy, Welch, Pinshow, Kearney and Porter (2016) "Properties of air" and, for the
+// saturation vapour pressure, Goff and Gratch.
 
 #ifndef ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 
-namespace frog {
+namespace ectophys {
 
 struct DryAirProperties {
   double density;                      // kg / m3
@@ -17,7 +18,7 @@ struct DryAirProperties {
   double thermal_expansion_coefficient;// 1 / K
 };
 
-// Gas fractions are percentages, as in NicheMapR (20.95, 79.02, 0.03).
+// Gas fractions are percentages (20.95, 79.02, 0.03).
 DryAirProperties dry_air_properties(double air_temperature, double pressure,
                                     double oxygen_percent = 20.95,
                                     double nitrogen_percent = 79.02,
@@ -32,13 +33,13 @@ struct AirState {
   double vapour_density;              // kg / m3
   double moist_specific_heat;         // J / (kg K)
 };
-AirState air_state(double air_temperature, double relative_humidity_percent, double pressure);
+AirState air_state(double air_temperature, double humidity_percent, double pressure);
 
 // Saturation vapour pressure over water (or ice below 0 deg C), Pa.
 double saturation_vapour_pressure(double temperature);
 
 // Water vapour density (kg / m3) at a given temperature and relative humidity (%).
-double vapour_density(double temperature, double relative_humidity_percent);
+double vapour_density(double temperature, double humidity_percent);
 
 // Water vapour density (kg / m3) at a given vapour pressure (Pa) and temperature.
 double vapour_density_from_pressure(double vapour_pressure, double temperature);
@@ -52,6 +53,6 @@ double latent_heat_of_vaporisation(double temperature);
 // Standard-atmosphere pressure (Pa) at an elevation (m).
 double pressure_at_elevation(double elevation);
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

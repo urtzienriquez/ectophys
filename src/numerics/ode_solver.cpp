@@ -7,11 +7,14 @@
 #include <string>
 #include <utility>
 
-namespace frog {
+namespace ectophys {
 
 namespace {
 
-// Scaled RMS norm of an error estimate (infinite if not finite, so the step is rejected).
+// Scaled RMS norm of an error estimate (infinite if not finite, so the step is rejected),
+// Hairer, Norsett and Wanner (1993) Eq. II.4.11:
+//   err = sqrt( (1/n) sum_i (e_i / sc_i)^2 ),  sc_i = atol_i + rtol max(|y_i|, |y_new,i|)
+// a step is accepted when err <= 1
 double error_norm(const std::vector<double>& error, const std::vector<double>& y,
                   const std::vector<double>& y_new, const SolverOptions& options) {
   double sum = 0.0;
@@ -24,7 +27,10 @@ double error_norm(const std::vector<double>& error, const std::vector<double>& y
   return std::isfinite(norm) ? norm : std::numeric_limits<double>::infinity();
 }
 
-// Dormand-Prince 5(4) coefficients
+// Dormand-Prince 5(4) coefficients (Dormand and Prince 1980; Hairer et al. 1993 Table
+// II.5.2): stages k_j = f(t + c_j h, y + h sum_l a_jl k_l); the 5th-order solution is
+// y_new = y + h sum_j b_j k_j (b_j = a7j, so k7 is the first stage of the next step), and
+// the error estimate e = h sum_j (b_j - b*_j) k_j with the 4th-order weights b*_j
 const double c2 = 1.0 / 5.0, c3 = 3.0 / 10.0, c4 = 4.0 / 5.0, c5 = 8.0 / 9.0;
 const double a21 = 1.0 / 5.0;
 const double a31 = 3.0 / 40.0, a32 = 9.0 / 40.0;
@@ -119,6 +125,7 @@ DormandPrince::Outcome DormandPrince::advance_to(double target) {
     if (!(norm <= 1.0)) {
       --accepted_steps_;
       ++rejected_steps_;
+      // rejected: h_new = h max(0.2, 0.9 err^(-1/5))
       h = step_size * std::max(0.2, 0.9 * std::pow(norm, exponent));
       if (h < options_.minimum_step) {
         throw std::runtime_error("integration step size fell below the minimum" +
@@ -132,6 +139,7 @@ DormandPrince::Outcome DormandPrince::advance_to(double target) {
       // locate the crossing in (0, step_size) by the Illinois method (regula falsi
       // that halves the weight of a retained end); the stop function is smooth in the
       // step length, so a few trial steps suffice. `high` stays on the stopped side.
+      // Each trial: h_trial = h_high - g_high (h_high - h_low) / (g_high - g_low).
       double low = 0.0, high = step_size;
       double low_value = stop_condition_(state_), high_value = stop_value;
       std::vector<double> inside = trial_;
@@ -165,6 +173,7 @@ DormandPrince::Outcome DormandPrince::advance_to(double target) {
     state_ = trial_;
     base_time_ = time_;
     k1_.swap(k7_);  // first same as last
+    // accepted: h_new = h min(5, max(0.2, 0.9 err^(-1/5)))
     const double factor = norm > 0.0 ? std::min(5.0, std::max(0.2, 0.9 * std::pow(norm, exponent))) : 5.0;
     // after a shortened step, grow from the step the error control asked for
     h = shortened ? std::max(h, step_size * factor) : step_size * factor;
@@ -173,4 +182,4 @@ DormandPrince::Outcome DormandPrince::advance_to(double target) {
   return Outcome::reached_target;
 }
 
-}  // namespace frog
+}  // namespace ectophys

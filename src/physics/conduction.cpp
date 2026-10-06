@@ -5,50 +5,58 @@
 
 #include "constants.h"
 
-namespace frog {
+namespace ectophys {
 
 namespace {
 
-// Tracy's shape factor (m) for conduction between two areas (Fig. 2):
-// [2 pi A_inner A_outer / (A_outer - A_inner)]^(1/2)
+// Tracy's shape factor (m) for conduction between two areas, a hollow hemisphere (Fig. 2):
+//   S = [2 pi A_inner A_outer / (A_outer - A_inner)]^(1/2)
 double hemisphere_shape_factor(double inner_area, double outer_area) {
   if (!(inner_area > 0.0 && outer_area > inner_area)) {
     throw std::invalid_argument(
-        "tracy_hemisphere conduction needs 0 < A_v < A_c < A_s; check core_area_coefficient "
-        "or use internal_conduction = uniform_heat_generation");
+        "tracy_hemisphere conduction needs 0 < A_v < A_c < A_s; check area_core_coefficient "
+        "or use conduction = uniform_heat_generation");
   }
   return std::sqrt(2.0 * pi * inner_area * outer_area / (outer_area - inner_area));
 }
 
 }  // namespace
 
-double core_to_surface_conductance(const Parameters& p, const ModelOptions& o, const BodyGeometry& g) {
+double core_to_skin_conductance(const Parameters& p, const ModelOptions& o, const BodyGeometry& g) {
   const double k = p.tissue_conductivity_W_m_K;
-  if (o.internal_conduction == InternalConduction::tracy_hemisphere) {
-    const double j = p.surface_to_volume_correction;
+  if (o.conduction == Conduction::tracy_hemisphere) {
+    // Tracy Eqs. 6 and 7: K_cs = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t
+    const double j = p.conduction_correction;
     return j * hemisphere_shape_factor(g.core_area, g.exposed_area) * k;
   }
-  // InternalConduction::uniform_heat_generation
-  // NicheMapR FUN.f: T_core - T_skin = G R^2 / (n k) with G = heat / volume
+  // Conduction::uniform_heat_generation (Bird, Stewart and Lightfoot 1960; NicheMapR):
+  // with uniform heat generation G (W/m3) the profile is parabolic,
+  //   T_c - T_s = G R^2 / (n k_t),  n = 4 (cylinder), 6 (sphere),
+  // and all the heat, G V, crosses the skin, so K_cs = G V / (T_c - T_s) = n k_t V / R^2;
+  // for the ellipsoid T_c - T_s = G S2 / (2 k_t), so K_cs = 2 k_t V / S2,
+  //   S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
   const double r = g.conduction_radius;
   if (o.shape == Shape::ellipsoid) return 2.0 * k * g.volume / g.ellipsoid_shape_term;
-  if (o.shape == Shape::tracy_frog) return 6.0 * k * g.volume / (r * r);
-  return 4.0 * k * g.volume / (r * r);
+  if (o.shape == Shape::tracy_frog) return 6.0 * k * g.volume / (r * r);  // as a sphere
+  return 4.0 * k * g.volume / (r * r);                                     // as a cylinder
 }
 
 double substrate_to_core_hemisphere_conductance(const Parameters& p, const ModelOptions& o,
                                                 const BodyGeometry& g) {
-  if (o.internal_conduction != InternalConduction::tracy_hemisphere) return 0.0;
+  if (o.conduction != Conduction::tracy_hemisphere) return 0.0;
   const double k = p.tissue_conductivity_W_m_K;
-  const double j = p.surface_to_volume_correction;
+  const double j = p.conduction_correction;
+  // Tracy Eq. 7: K_vc = (J / 2) [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t; the 1/2 because
+  // half of the contact area is taken at the substrate temperature and half at the core
   return 0.5 * j * hemisphere_shape_factor(g.contact_area, g.core_area) * k;
 }
 
 double substrate_to_core_conductance(const Parameters& p, const ModelOptions& o, const BodyGeometry& g,
                                      double substrate_conductivity_W_m_K) {
-  if (o.internal_conduction == InternalConduction::tracy_hemisphere) return g.substrate_to_core_hemisphere;
-  // NicheMapR COND.f: conduction to 2.5 cm into the substrate through the contact area
-  return g.contact_area * substrate_conductivity_W_m_K / p.substrate_conduction_depth_m;
+  if (o.conduction == Conduction::tracy_hemisphere) return g.substrate_to_core_hemisphere;
+  // conduction through the contact area into a layer of substrate of depth d (NicheMapR):
+  //   K_vc = A_v k_sub / d
+  return g.contact_area * substrate_conductivity_W_m_K / p.substrate_depth_m;
 }
 
-}  // namespace frog
+}  // namespace ectophys

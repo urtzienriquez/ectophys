@@ -2,10 +2,13 @@
 // parameter (all shapes in geometry.cpp). The internal conductances stored here are
 // computed by physics/conduction.cpp.
 //   tracy_frog        Tracy (1976) Eqs. 8-13, functions of the standard weight W
-//   lizard            NicheMapR shape 3 (desert iguana allometry, Porter et al. 1973)
-//   cylinder          NicheMapR shape 1
-//   ellipsoid         NicheMapR shape 2
-//   custom_allometry  NicheMapR shape 5
+//   lizard            desert iguana allometry (Porter et al. 1973), silhouettes normal
+//                     and parallel to the sun (Porter and Tracy 1984)
+//   cylinder          from mass, density and the length/radius ratio
+//   ellipsoid         from mass, density and the axis ratios
+//   custom            allometries given as parameters
+// (the lizard, cylinder, ellipsoid and custom shapes are taken from NicheMapR, Kearney
+// and Porter 2020)
 // Areas are computed once from the standard (fully hydrated) mass, as in Tracy, for each
 // posture the animal can take (Posture).
 
@@ -15,18 +18,18 @@
 #include "../core/options.h"
 #include "../io/parameters.h"
 
-namespace frog {
+namespace ectophys {
 
 // A posture: the orientation to the sun (which silhouette receives the direct beam) and
 // whether the animal takes the water-conserving posture.
 struct Posture {
-  SunPosture orientation = SunPosture::average;
+  Orientation orientation = Orientation::average;
   bool water_conserving = false;
-  // pressed against the ground: contact area x 1.2 (NicheMapR, THERMO.f, for a cold animal
-  // on warmer ground; nichemapr behaviour rules)
+  // pressed against the ground: contact area x 1.2, for a cold animal on warmer ground (the
+  // threshold behaviour rules, taken from NicheMapR)
   bool pressed_to_ground = false;
 };
-// The posture of the parameters (sun_posture, water_conserving_posture).
+// The posture of the parameters (orientation, water_conserving).
 Posture default_posture(const Parameters& parameters, const ModelOptions& options);
 
 struct BodyGeometry {
@@ -44,9 +47,9 @@ struct BodyGeometry {
   double lower_half_area;        // (A_s + A_v) / 2 - A_v: receives ground radiation, m2
   double conduction_radius;      // R of the uniform-heat-generation profile, m
   double ellipsoid_shape_term;   // a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2), m2 (ellipsoid only)
-  // internal conductances (W/K), from physics/conduction.h: core to exposed surface, and
+  // internal conductances (W/K), from physics/conduction.h: core to exposed skin, and
   // substrate to core for tracy_hemisphere (see substrate_to_core_conductance())
-  double core_to_surface_conductance;
+  double core_to_skin_conductance;
   double substrate_to_core_hemisphere;
 };
 
@@ -62,8 +65,8 @@ BodyGeometry compute_body_geometry(const Parameters& parameters, const ModelOpti
 // Silhouette area receiving the direct beam, m2: Tracy's Eq. 11 for tracy_frog,
 // otherwise the area for the orientation of the posture.
 double silhouette_area(const Parameters& parameters, const ModelOptions& options,
-                       const BodyGeometry& geometry, double zenith_angle_deg);
+                       const BodyGeometry& geometry, double zenith_deg);
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif

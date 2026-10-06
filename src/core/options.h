@@ -10,33 +10,33 @@
 
 #include "../io/parameters.h"
 
-namespace frog {
+namespace ectophys {
 
-enum class Shape { tracy_frog, lizard, cylinder, ellipsoid, custom_allometry };
-enum class InternalConduction { tracy_hemisphere, uniform_heat_generation };
-enum class Convection { tracy_frog, nichemapr };
-enum class SunPosture { normal_to_sun, parallel_to_sun, average };
-enum class FrogSilhouette { zenith, nichemapr };
+enum class Shape { tracy_frog, lizard, cylinder, ellipsoid, custom };
+enum class Conduction { tracy_hemisphere, uniform_heat_generation };
+enum class Convection { tracy_frog, mixed };
+enum class Orientation { normal_to_sun, parallel_to_sun, average };
+enum class Silhouette { zenith, normal_parallel };
 enum class SkinHumidity { saturated, water_potential };
-enum class SkinVapourBelowZero { skin_temperature, at_zero_C };
-enum class WaterPotentialModel { polynomial, specific_hydration };
+enum class SkinBelowZero { skin_temperature, at_zero_C };
+enum class WaterPotential { polynomial, specific_hydration };
 enum class SoilHydraulicsModel { campbell, skin_limited };
-enum class SoilContactRadius { disk, printed };
+enum class UptakeRadius { disk, printed };
 enum class RegulationPriority { hydration, temperature };
 enum class RetreatGround { open, shaded, both };
-enum class BehaviourRules { ectophys, nichemapr };
+enum class BehaviourRules { target_range, thresholds };
 
 struct ModelOptions {
   Shape shape;
-  InternalConduction internal_conduction;
+  Conduction conduction;
   Convection convection;
-  SunPosture sun_posture;
-  FrogSilhouette frog_silhouette;
+  Orientation orientation;
+  Silhouette silhouette;
   SkinHumidity skin_humidity;
-  SkinVapourBelowZero skin_vapour_below_zero;
-  WaterPotentialModel water_potential_model;
+  SkinBelowZero skin_below_zero;
+  WaterPotential water_potential;
   SoilHydraulicsModel soil_hydraulics;
-  SoilContactRadius soil_contact_radius;
+  UptakeRadius uptake_radius;
   RegulationPriority regulation_priority;
   RetreatGround retreat_ground;
   BehaviourRules behaviour_rules;
@@ -47,11 +47,11 @@ struct ModelOptions {
 ModelOptions resolve_options(const Parameters& parameters);
 
 // Whether the orientation to the sun changes the silhouette (all shapes but tracy_frog
-// with frog_silhouette = zenith).
+// with silhouette = zenith).
 inline bool orientation_matters(const ModelOptions& o) {
-  return o.shape != Shape::tracy_frog || o.frog_silhouette == FrogSilhouette::nichemapr;
+  return o.shape != Shape::tracy_frog || o.silhouette == Silhouette::normal_parallel;
 }
 
-}  // namespace frog
+}  // namespace ectophys
 
 #endif
