@@ -1,5 +1,7 @@
 #include "options.h"
 
+#include <cmath>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -9,8 +11,7 @@ namespace ectophys {
 
 namespace {
 
-// value of `text` in `names`, or an error listing the allowed values (as the modules
-// reported them before the options were resolved in one place)
+// value of `text` in `names`, or an error listing the allowed values
 template <class Enum>
 Enum choose(const std::string& text, const std::vector<std::pair<const char*, Enum>>& names,
             const std::string& message) {
@@ -20,17 +21,113 @@ Enum choose(const std::string& text, const std::vector<std::pair<const char*, En
   throw std::invalid_argument(message);
 }
 
+// the values of a list of names, in their order, or an error naming the parameter and its
+// allowed values (an unknown name, or one given twice)
+template <class Enum>
+std::vector<Enum> choose_list(const std::string& parameter, const std::vector<std::string>& texts,
+                              const std::vector<std::pair<const char*, Enum>>& names, const std::string& allowed) {
+  std::vector<Enum> list;
+  for (const std::string& text : texts) {
+    const Enum value = choose<Enum>(text, names, parameter + ": " + text + " is not one of " + allowed);
+    if (has(list, value)) throw std::invalid_argument(parameter + ": " + text + " given more than once");
+    list.push_back(value);
+  }
+  return list;
+}
+
+// a number of a body state field, or an error naming it
+double body_state_number(const std::string& state, const std::string& field, const std::string& value) {
+  size_t used = 0;
+  double number = 0.0;
+  try {
+    number = std::stod(value, &used);
+  } catch (const std::exception&) {
+    used = 0;
+  }
+  if (used == 0 || used != value.size() || !std::isfinite(number)) {
+    throw std::invalid_argument("body_states: " + state + ": " + field + " must be a number, not " + value);
+  }
+  return number;
+}
+
 }  // namespace
+
+bool BodyState::unchanged() const {
+  return std::isnan(exposed) && contact == 1.0 && std::isnan(silhouette) && std::isnan(solar_absorptivity) &&
+         std::isnan(skin_resistance_s_m) && std::isnan(skin_wet_fraction);
+}
+
+BodyState parse_body_state(const std::string& text) {
+  std::istringstream words(text);
+  BodyState state;
+  if (!(words >> state.name)) throw std::invalid_argument("body_states: a body state without a name");
+  if (state.name.find('=') != std::string::npos) {
+    throw std::invalid_argument("body_states: " + text + " must start with the name of the state");
+  }
+  std::string word;
+  while (words >> word) {
+    const size_t equals = word.find('=');
+    if (equals == std::string::npos || equals == 0 || equals + 1 == word.size()) {
+      throw std::invalid_argument("body_states: " + state.name + ": " + word + " is not field=value");
+    }
+    const std::string field = word.substr(0, equals), value = word.substr(equals + 1);
+    if (field == "exposed") {
+      state.exposed = body_state_number(state.name, field, value);
+      if (!(state.exposed > 0.0)) throw std::invalid_argument("body_states: " + state.name + ": exposed must be positive");
+    } else if (field == "contact") {
+      state.contact = body_state_number(state.name, field, value);
+      if (!(state.contact >= 0.0)) throw std::invalid_argument("body_states: " + state.name + ": contact must be at least 0");
+    } else if (field == "silhouette") {
+      state.silhouette = body_state_number(state.name, field, value);
+      if (!(state.silhouette > 0.0)) throw std::invalid_argument("body_states: " + state.name + ": silhouette must be positive");
+    } else if (field == "solar_absorptivity") {
+      state.solar_absorptivity = body_state_number(state.name, field, value);
+      if (!(state.solar_absorptivity >= 0.0 && state.solar_absorptivity <= 1.0)) {
+        throw std::invalid_argument("body_states: " + state.name + ": solar_absorptivity must be between 0 and 1");
+      }
+    } else if (field == "skin_resistance_s_m") {
+      state.skin_resistance_s_m = body_state_number(state.name, field, value);
+      if (!(state.skin_resistance_s_m >= 0.0)) {
+        throw std::invalid_argument("body_states: " + state.name + ": skin_resistance_s_m must be at least 0");
+      }
+    } else if (field == "skin_wet_fraction") {
+      state.skin_wet_fraction = body_state_number(state.name, field, value);
+      if (!(state.skin_wet_fraction >= 0.0 && state.skin_wet_fraction <= 1.0)) {
+        throw std::invalid_argument("body_states: " + state.name + ": skin_wet_fraction must be between 0 and 1");
+      }
+    } else if (field == "when") {
+      std::stringstream needs(value);
+      std::string need;
+      while (std::getline(needs, need, '+')) {
+        if (need == "hot") {
+          state.when_hot = true;
+        } else if (need == "cold") {
+          state.when_cold = true;
+        } else if (need == "dry") {
+          state.when_dry = true;
+        } else {
+          throw std::invalid_argument("body_states: " + state.name + ": when must be hot, cold and/or dry joined by +, not " + value);
+        }
+      }
+    } else {
+      throw std::invalid_argument("body_states: " + state.name + ": " + field +
+                                  " is not one of exposed, contact, silhouette, solar_absorptivity, "
+                                  "skin_resistance_s_m, skin_wet_fraction and when");
+    }
+  }
+  return state;
+}
 
 ModelOptions resolve_options(const Parameters& p) {
   ModelOptions o;
   o.shape = choose<Shape>(p.shape,
-                          {{"tracy_frog", Shape::tracy_frog},
-                           {"lizard", Shape::lizard},
+                          {{"allometric", Shape::allometric},
                            {"cylinder", Shape::cylinder},
-                           {"ellipsoid", Shape::ellipsoid},
-                           {"custom", Shape::custom}},
-                          "shape must be tracy_frog, lizard, cylinder, ellipsoid or custom");
+                           {"ellipsoid", Shape::ellipsoid}},
+                          "shape must be allometric, cylinder or ellipsoid");
+  o.shape_solid = choose<ShapeSolid>(p.shape_solid,
+                                     {{"sphere", ShapeSolid::sphere}, {"cylinder", ShapeSolid::cylinder}},
+                                     "shape_solid must be sphere or cylinder");
   o.conduction = choose<Conduction>(
       p.conduction,
       {{"tracy_hemisphere", Conduction::tracy_hemisphere},
@@ -47,8 +144,9 @@ ModelOptions resolve_options(const Parameters& p) {
                                      "orientation must be normal_to_sun, parallel_to_sun or average");
   o.silhouette = choose<Silhouette>(p.silhouette,
                                              {{"zenith", Silhouette::zenith},
-                                              {"normal_parallel", Silhouette::normal_parallel}},
-                                             "silhouette must be zenith or normal_parallel");
+                                              {"normal_parallel", Silhouette::normal_parallel},
+                                              {"allometric", Silhouette::allometric}},
+                                             "silhouette must be zenith, normal_parallel or allometric");
   o.skin_humidity = choose<SkinHumidity>(p.skin_humidity,
                                          {{"saturated", SkinHumidity::saturated},
                                           {"water_potential", SkinHumidity::water_potential}},
@@ -75,15 +173,98 @@ ModelOptions resolve_options(const Parameters& p) {
       p.regulation_priority,
       {{"hydration", RegulationPriority::hydration}, {"temperature", RegulationPriority::temperature}},
       "regulation_priority must be hydration or temperature");
-  o.retreat_ground = choose<RetreatGround>(p.retreat_ground,
-                                           {{"open", RetreatGround::open},
-                                            {"shaded", RetreatGround::shaded},
-                                            {"both", RetreatGround::both}},
-                                           "retreat_ground must be open, shaded or both");
-  o.behaviour_rules = choose<BehaviourRules>(p.behaviour_rules,
-                                             {{"target_range", BehaviourRules::target_range},
-                                              {"thresholds", BehaviourRules::thresholds}},
-                                             "behaviour_rules must be target_range or thresholds");
+  o.retreat_ground = choose_list<RetreatGround>("retreat_ground", p.retreat_ground,
+                                                {{"open", RetreatGround::open}, {"shaded", RetreatGround::shaded}},
+                                                "open and/or shaded");
+  if (o.retreat_ground.empty()) throw std::invalid_argument("retreat_ground must name a ground: open and/or shaded");
+  // "auto": the metabolic heat of the energy budget when it runs, else the allometry
+  o.metabolism = p.metabolism == "auto" ? (p.deb ? Metabolism::deb : Metabolism::allometric)
+                                        : choose<Metabolism>(p.metabolism,
+                                                             {{"allometric", Metabolism::allometric},
+                                                              {"deb", Metabolism::deb},
+                                                              {"none", Metabolism::none}},
+                                                             "metabolism must be auto, allometric, deb or none");
+  if (o.metabolism == Metabolism::deb && !p.deb) {
+    throw std::invalid_argument("metabolism = deb needs the energy budget (deb = std or romoli)");
+  }
+  if (o.metabolism == Metabolism::allometric && p.deb) {
+    throw std::invalid_argument("with the energy budget the metabolic heat is that of the budget: metabolism = auto, deb or none");
+  }
+  o.behaviour_active = choose<BehaviourActive>(p.behaviour_active,
+                                               {{"target_range", BehaviourActive::target_range},
+                                                {"thresholds", BehaviourActive::thresholds}},
+                                               "behaviour_active must be target_range or thresholds");
+  o.behaviour_shelter = choose<BehaviourShelter>(p.behaviour_shelter,
+                                                 {{"first_in_range", BehaviourShelter::first_in_range},
+                                                  {"wettest", BehaviourShelter::wettest},
+                                                  {"thresholds", BehaviourShelter::thresholds}},
+                                                 "behaviour_shelter must be first_in_range, wettest or thresholds");
+  o.refuges = choose_list<Refuge>("refuges", p.refuges, {{"soil", Refuge::soil}, {"water", Refuge::water}},
+                                  "soil and/or water");
+  o.active_periods = choose_list<ActivePeriod>(
+      "active_periods", p.active_periods,
+      {{"day", ActivePeriod::day}, {"twilight", ActivePeriod::twilight}, {"night", ActivePeriod::night}},
+      "day, twilight and/or night");
+  o.foraging_places = choose_list<PlaceKind>(
+      "foraging_places", p.foraging_places,
+      {{"surface", PlaceKind::surface}, {"retreat", PlaceKind::retreat}, {"water", PlaceKind::water}},
+      "surface, retreat and/or water");
+  o.spawning_places = choose_list<PlaceKind>(
+      "spawning_places", p.spawning_places,
+      {{"surface", PlaceKind::surface}, {"retreat", PlaceKind::retreat}, {"water", PlaceKind::water}},
+      "surface, retreat and/or water");
+  o.active_places = choose_list<ActivePlace>("active_places", p.active_places,
+                                             {{"surface", ActivePlace::surface}, {"water", ActivePlace::water}},
+                                             "surface and/or water");
+  o.water_profile = choose<WaterProfile>(p.water_profile,
+                                         {{"linear", WaterProfile::linear}, {"mixed", WaterProfile::mixed}},
+                                         "water_profile must be linear or mixed");
+  o.on_dry_pond = choose<OnDryPond>(p.on_dry_pond, {{"stop", OnDryPond::stop}, {"surface", OnDryPond::surface}},
+                                    "on_dry_pond must be stop or surface");
+  o.drinking = choose<Drinking>(p.drinking,
+                                {{"none", Drinking::none}, {"rate", Drinking::rate}, {"refill", Drinking::refill}},
+                                "drinking must be none, rate or refill");
+  o.drinking_water = choose_list<DrinkingWater>("drinking_water", p.drinking_water,
+                                                {{"always", DrinkingWater::always},
+                                                 {"rain", DrinkingWater::rain},
+                                                 {"dew", DrinkingWater::dew},
+                                                 {"hours", DrinkingWater::hours},
+                                                 {"given", DrinkingWater::given}},
+                                                "always, rain, dew, hours and/or given");
+  if (o.drinking != Drinking::none && !(p.drinking_rate > 0.0)) throw std::invalid_argument("drinking_rate must be positive");
+
+  // the body states: usual, those of the parameter, and pressed (NicheMapR's contact x 1.2,
+  // THERMO.f: PTCOND = PTCOND_ORIG * 1.2) unless the parameter defines it
+  BodyState usual;
+  usual.name = "usual";
+  o.body_states.push_back(usual);
+  for (const std::string& text : p.body_states) {
+    const BodyState state = parse_body_state(text);
+    if (state.name == "usual") throw std::invalid_argument("body_states: usual is the body without changes, and cannot be defined");
+    for (const BodyState& other : o.body_states) {
+      if (other.name == state.name) throw std::invalid_argument("body_states: " + state.name + " is defined twice");
+    }
+    o.body_states.push_back(state);
+  }
+  o.pressed_state = o.body_states.size();
+  for (size_t i = 0; i < o.body_states.size(); ++i) {
+    if (o.body_states[i].name == "pressed") o.pressed_state = i;
+  }
+  if (o.pressed_state == o.body_states.size()) {
+    BodyState pressed;
+    pressed.name = "pressed";
+    pressed.contact = 1.2;
+    o.body_states.push_back(pressed);
+  }
+  o.body_state = o.body_states.size();
+  std::string names;
+  for (size_t i = 0; i < o.body_states.size(); ++i) {
+    if (o.body_states[i].name == p.body_state) o.body_state = i;
+    names += (i ? ", " : "") + o.body_states[i].name;
+  }
+  if (o.body_state == o.body_states.size()) {
+    throw std::invalid_argument("body_state: " + p.body_state + " is not one of the body states (" + names + ")");
+  }
   return o;
 }
 

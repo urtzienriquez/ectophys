@@ -36,14 +36,14 @@ AbsorbedRadiation absorbed_radiation(const Parameters& p, const ModelOptions& o,
   const double sun_up = zenith < 90.0 ? 1.0 : 0.0;
   const double cos_zenith = std::cos(std::min(zenith, 90.0) * pi / 180.0);
 
-  // Eq. 5, direct beam on the silhouette (Eq. 11): a A_sil S f_sun
+  // Eq. 5, direct beam: printed a1 A1 S; here a A_sil S f_sun, A1 the silhouette (Eq. 11)
   q.solar_direct =
       p.solar_absorptivity * silhouette_area(p, o, g, zenith) * direct * sun_up * sun_reaching;
-  // Eq. 5, scattered skylight on the upper half: a F A_upper s f_sun
+  // Eq. 5, scattered skylight: printed a2 A2 s; here a F A_upper s f_sun
   q.solar_scattered = p.solar_absorptivity * p.view_factor * g.upper_half_area * scattered *
                       sun_reaching;
-  // Eq. 5, sunlight reflected by the ground onto the lower half:
-  //   a F A_lower r (S cos z + s) f_sun   (Tracy: r (S + s); S cos z is the beam on level ground)
+  // Eq. 5, sunlight reflected by the ground onto the lower half: printed a3 r A3 (S + s);
+  // here a F A_lower r (S cos z + s) f_sun (S cos z is the beam on level ground)
   q.solar_reflected = p.solar_absorptivity * p.view_factor * g.lower_half_area *
                       c.ground_reflectivity * (direct * cos_zenith * sun_up + scattered) *
                       sun_reaching;
@@ -59,14 +59,15 @@ AbsorbedRadiation absorbed_radiation(const Parameters& p, const ModelOptions& o,
                             ? stefan_boltzmann_constant *
                                   std::pow(celsius_to_kelvin(c.temperature_substrate_C), 4)
                             : c.longwave_ground_W_m2;
-  // Eq. 5, thermal radiation from the sky (and cover) on the upper half:
-  //   alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
+  // Eq. 5, thermal radiation from the sky (and cover) on the upper half: printed
+  // alpha sigma A6 R_s; here alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
   q.longwave_sky = p.longwave_absorptivity * p.view_factor * g.upper_half_area *
                    ((1.0 - cover) * sky + cover * cover_radiation);
-  // Eq. 5, thermal radiation from the ground on the lower half: alpha F A_lower R_g
+  // Eq. 5, thermal radiation from the ground on the lower half: printed alpha sigma A5 R_g;
+  // here alpha F A_lower R_g
   q.longwave_ground = p.longwave_absorptivity * p.view_factor * g.lower_half_area * ground;
 
-  // Q_abs, the sum of the terms of Eq. 5
+  // Q_abs, the sum of the terms of Eq. 5 (the printed a4 t A4 (S + s) is in f_sun, radiation.h)
   q.total = q.solar_direct + q.solar_scattered + q.solar_reflected + q.longwave_sky +
             q.longwave_ground;
   return q;

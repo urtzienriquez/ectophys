@@ -6,23 +6,40 @@
 //   body mass m (kg); the hydration level is theta = m / W, W the standard mass
 //   cumulative water exchanged by each pathway (kg)
 //
-// Core energy balance, Eq. 7:
+// Core energy balance, Tracy Eq. 7, as printed (p. 298):
 //   1/2 J [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t (T_v - T_c) + M(T_c, W)
 //     = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (T_c - T_s) + L V (rho_l - rho_a)
-//       + W c_p dT_c/dt
+//       + [W c_p (dT_c/dt)]
+// evaluated (animal.cpp) solved for the storage term:
+//   m c_p dT_c/dt = K_vc (T_v - T_c) + M(T_c, m) - K_cs (T_c - T_s) - L V (rho_l - rho_a)
 // with T_s from the energy balance of the exposed skin, Eq. 6 (solved at every
-// evaluation, physics/skin_balance.h). W c_p uses the current body mass.
+// evaluation, physics/skin_balance.h). Differences from the printed form: the heat
+// capacity uses the current body mass m, not the standard mass W; K_cs and K_vc can also
+// be those of uniform_heat_generation (physics/conduction.h); Tracy gives no formulation
+// of M and L V (rho_l - rho_a) (he neglects both), so those of NicheMapR are used
+// (physiology/metabolism_respiration.h); c_p, which Tracy does not give, is NicheMapR's.
 //
-// Water balance, Eq. 1: m_st = m_s - m_a - m_u - m_o (storage = change of body mass);
-// m_o includes respiratory and ocular water loss.
+// Water balance, Tracy Eq. 1, as printed (p. 294):
+//   m_s = m_a + m_u + m_o + m_st
+// and the storage, Eq. 4 (p. 295):
+//   m_st = W (d theta_frog / d Psi_frog) (d Psi_frog / dt)
+// evaluated with Eq. 1 solved for the storage, integrated as the change of body mass:
+//   dm/dt = m_st = m_s - m_a - m_u - m_o (+ m_d)
+// so Eq. 4 is not needed: the hydration theta = m / W, and the water potential from it
+// (Eq. 19), follow from the integrated mass. m_o includes respiratory and ocular water
+// loss. With the DEB model m_s also includes the water of food and metabolism less that
+// of faeces and urine, and while the animal drinks (drinking = "rate",
+// physiology/drinking.h) the water it drinks, m_d.
 
 #ifndef ECTOPHYS_CORE_ANIMAL_H
 #define ECTOPHYS_CORE_ANIMAL_H
 
+#include <array>
 #include <limits>
 #include <vector>
 
 #include "../body/geometry.h"
+#include "../deb/energy_budget.h"
 #include "../io/environment.h"
 #include "../io/parameters.h"
 #include "../physics/skin_balance.h"
@@ -38,7 +55,10 @@ enum State {
   respiration_state,           // cumulative m_o (respiratory), kg
   uptake_state,                // cumulative m_s, kg
   urination_state,             // cumulative m_u, kg
-  number_of_states
+  number_of_states,
+  // with the DEB model (deb), one more state: the physiological time since the last
+  // update of the energy budget, d tau / dt = c_T(T_c) (days at T_ref per day)
+  deb_time_state = number_of_states
 };
 
 // Everything the model computes at one moment; the output columns are these quantities
@@ -59,12 +79,15 @@ struct Fluxes {
   double eyes_kg_s;                  // eyes
   double respiration_kg_s;           // m_o (respiratory)
   double uptake_kg_s;                // m_s
+  double food_water_kg_s;            // DEB: food and metabolic water less that of faeces and urine (0 without)
+  double drinking_kg_s;              // m_d, the water drunk (0 when not drinking)
   double uptake_equilibrium_kg_s;    // m_eq
   double soil_conductivity_kg_s_m3;  // k_soil used
   double soil_diffusivity_m2_s;      // D used
   double urination_kg_s;             // m_u
   double storage_kg_s;               // m_st = dm/dt
   double time_constant_s;            // tau = m c_p / (core-to-environment conductance), NaN if skipped
+  double temperature_correction;     // c_T(T_c) of the DEB model, NaN without it
 };
 
 class Animal {
@@ -76,6 +99,12 @@ class Animal {
   const Posture& default_posture() const { return default_posture_; }
   const BodyGeometry& geometry() const { return geometry(default_posture_); }
   const BodyGeometry& geometry(const Posture& posture) const;
+  // the parameters in a posture: those of the animal, with the physiological values of
+  // its body state (solar_absorptivity, skin_resistance_s_m, skin_wet_fraction)
+  const Parameters& parameters(const Posture& posture) const;
+  // the posture of this animal closest to one of another animal (of a life cycle): the
+  // same orientation, and the body state of the same name, or its usual one
+  Posture posture_like(const Posture& posture, const Animal& other) const;
 
   // with_time_constant = false skips the time constant (not needed to integrate)
   // temperature_skin_guess_C: where to start solving Eq. 6 for T_s (NaN: no guess)
@@ -98,17 +127,46 @@ class Animal {
   double core_from_skin(const Conditions& conditions, double temperature_skin_C,
                         double hydration, const Posture& posture) const;
 
+  // The DEB model (deb): the body grows (the geometry of every posture is recomputed for
+  // the new standard mass), and the metabolic heat and oxygen consumption are those of
+  // the energy budget at T_ref, multiplied at each core temperature by its c_T:
+  //   M = heat_ref c_T(T_c);  the respiration supplies O2 = oxygen_ref c_T(T_c)
+  // (oxygen as the equivalent metabolic heat, 20.1 J/ml O2, which respiration() uses).
+  void use_energy_budget(const EnergyBudget* budget) { budget_ = budget; }
+  void set_standard_mass(double standard_mass_g);
+  // Drinking (drinking = "rate"): whether the animal drinks in the coming hour (it is
+  // thirsty, physiology/drinking.h), and the index of the state of the cumulative water
+  // drunk (-1: none)
+  void set_drinking(bool drinking) { drinking_ = drinking; }
+  bool drinking() const { return drinking_; }
+  void set_drinking_state(long index) { drinking_state_ = index; }
+  // and the water gained with food and metabolism, less that lost with faeces and
+  // urine, water_ref c_T(T_c) (kg/s), which enters Eq. 1; the respiration exhales the CO2
+  // of the budget (its respiratory quotient, mol CO2 / mol O2)
+  void set_energy_budget_metabolism(double heat_reference_W, double oxygen_reference_W,
+                                    double water_reference_kg_s, double respiratory_quotient) {
+    heat_reference_W_ = heat_reference_W;
+    oxygen_reference_W_ = oxygen_reference_W;
+    water_reference_kg_s_ = water_reference_kg_s;
+    respiratory_quotient_ = respiratory_quotient;
+  }
+
  private:
   double substrate_conductance_at(const Conditions& conditions, const BodyGeometry& geometry) const;  // W/K
+  void compute_geometries(double standard_mass_g);
 
+  const EnergyBudget* budget_ = nullptr;
+  double heat_reference_W_ = 0.0, oxygen_reference_W_ = 0.0, water_reference_kg_s_ = 0.0;
+  double respiratory_quotient_ = 0.8;
   Parameters parameters_;
   ModelOptions options_;  // the formulations chosen by the text parameters
   Posture default_posture_;
-  // geometry in every posture: [orientation][water_conserving][pressed_to_ground]; the
-  // water-conserving ones only when the posture can be taken (water_conserving or
-  // hydroregulation)
-  BodyGeometry geometries_[3][2][2];
-  bool has_water_conserving_ = false;
+  // per body state (options_.body_states): the parameters, and the geometry in each
+  // orientation, [state][orientation]
+  std::vector<Parameters> state_parameters_;
+  std::vector<std::array<BodyGeometry, 3>> geometries_;
+  bool drinking_ = false;
+  long drinking_state_ = -1;
   double standard_mass_kg_;
 };
 

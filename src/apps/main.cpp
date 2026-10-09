@@ -1,20 +1,22 @@
 // ectophys: the water and energy model of Tracy (1976) for a terrestrial
 // amphibian, with formulations taken from NicheMapR (Kearney and Porter 2020) where Tracy
-// gives none. Other body shapes (lizard, cylinder, ellipsoid, custom allometry), other
-// formulations of convection, internal conduction and water relations can be selected
-// through the parameters,
-// so the same program simulates frogs, newts and lizards.
+// gives none. Other body shapes (allometric with any species's coefficients, cylinder,
+// ellipsoid) and other formulations of convection, internal conduction and water
+// relations can be selected through the parameters, so the same program simulates frogs,
+// newts and lizards.
 //
 // Usage:
-//   ectophys PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [key=value ...]
+//   ectophys PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [key=value ...]   a run
+//   ectophys geometry PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [...]    body geometry
+//   ectophys core_from_skin PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [...]
 //
 // PARAMETER_FILE is a "key = value" file ("-" = built-in Rana pipiens defaults);
-// key=value arguments override it. The mode parameter selects the calculation:
-//   transient          integrate T_c and body water through the environment time series
-//   steady_state       steady-state T_c, T_s and fluxes for every environment row
-//   core_from_skin     T_c from Eq. 7 given temperature_skin_C in every row
-//   geometry           areas and conductances (one row per environment row)
-// A second file OUTPUT_CSV.info records the parameters used and how the run ended.
+// key=value arguments override it. In a run, the parameter mode says how the body
+// temperature is found (transient, steady_state or given) and deb switches the energy
+// budget on (core/simulation.h). geometry gives the body geometry for each standard_mass_g
+// of the environment ('-': for the parameter); core_from_skin, T_c from the measured
+// temperature_skin_C of every row. A second file OUTPUT_CSV.info records the parameters
+// used and how the run ended.
 
 #include <charconv>
 #include <cmath>
@@ -92,32 +94,58 @@ int main(int argc, char** argv) {
     std::cout << parameter_table(Parameters());
     return 0;
   }
-  if (argc < 4) {
-    std::cerr << "usage: ectophys PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [key=value ...]\n"
-                 "       ectophys --defaults   (table of all parameters and defaults)\n"
-                 "  PARAMETER_FILE '-' uses the built-in Rana pipiens defaults\n"
-                 "  ENVIRONMENT_CSV '-' is allowed in geometry mode\n";
+  // a calculation other than a run, named before the files
+  const std::string calculation = argc > 1 ? argv[1] : "";
+  const bool other = calculation == "geometry" || calculation == "core_from_skin";
+  const int first = other ? 2 : 1;
+  if (argc < first + 3) {
+    std::cerr << "usage: ectophys [geometry | core_from_skin] PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV\n"
+                 "                [SETTINGS_FILE] [key=value ...]\n"
+                 "       ectophys --defaults   (table of all parameters, settings and environment\n"
+                 "                              conditions, with their kind and default)\n"
+                 "  PARAMETER_FILE: the parameters of the animal (e.g. presets/newt.txt); '-' uses the\n"
+                 "    built-in defaults, Tracy's Rana pipiens\n"
+                 "  SETTINGS_FILE: the settings of the run (mode, processes, solver, ...)\n"
+                 "  key=value: any parameter, setting or environment condition\n"
+                 "  ENVIRONMENT_CSV '-' is allowed for geometry (the standard_mass_g of the parameters)\n";
     return 2;
   }
   try {
     Parameters parameters;
-    const std::string parameter_path = argv[1];
-    const std::string environment_path = argv[2];
-    const std::string output_path = argv[3];
-    if (parameter_path != "-") read_parameter_file(parameter_path, parameters);
-    for (int i = 4; i < argc; ++i) {
+    const std::string parameter_path = argv[first];
+    const std::string environment_path = argv[first + 1];
+    const std::string output_path = argv[first + 2];
+    if (parameter_path != "-") read_parameter_file(parameter_path, parameters, "parameters");
+    for (int i = first + 3; i < argc; ++i) {
       const std::string argument = argv[i];
       const size_t equals = argument.find('=');
-      if (equals == std::string::npos) throw std::invalid_argument("expected key=value: " + argument);
-      set_parameter(parameters, argument.substr(0, equals), argument.substr(equals + 1));
+      if (equals == std::string::npos) {
+        if (i != first + 3) throw std::invalid_argument("expected key=value: " + argument);
+        read_parameter_file(argument, parameters, "settings");
+      } else {
+        set_parameter(parameters, argument.substr(0, equals), argument.substr(equals + 1));
+      }
     }
 
-    const bool needs_time = parameters.mode == "transient";
-    if (environment_path == "-") {
-      if (parameters.mode != "geometry") throw std::invalid_argument("an environment file is needed");
-      write_result(output_path, parameters, run_simulation(parameters, nullptr));
+    if (calculation == "geometry") {
+      std::vector<double> masses{parameters.standard_mass_g};
+      if (environment_path != "-") {
+        const EnvironmentTable table(environment_path, false, false);
+        masses.clear();
+        for (size_t i = 0; i < table.rows(); ++i) {
+          const double mass = table.row(i).standard_mass_g;
+          masses.push_back(std::isnan(mass) ? parameters.standard_mass_g : mass);
+        }
+      }
+      write_result(output_path, parameters, body_geometry(parameters, masses));
+    } else if (environment_path == "-") {
+      throw std::invalid_argument("an environment file is needed");
+    } else if (calculation == "core_from_skin") {
+      write_result(output_path, parameters, core_from_skin(parameters, EnvironmentTable(environment_path, false)));
     } else {
-      const EnvironmentTable environment(environment_path, needs_time);
+      // time is needed by a transient run and mode given; the weather is optional in mode given
+      const bool needs_time = parameters.mode == "transient" || parameters.mode == "given";
+      const EnvironmentTable environment(environment_path, needs_time, parameters.mode != "given");
       write_result(output_path, parameters, run_simulation(parameters, &environment));
     }
   } catch (const std::exception& error) {

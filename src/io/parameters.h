@@ -7,6 +7,7 @@
 #ifndef ECTOPHYS_IO_PARAMETERS_H
 #define ECTOPHYS_IO_PARAMETERS_H
 
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,7 @@ namespace ectophys {
 
 struct Parameters {
   // ---------------- run control ----------------
-  std::string mode = "transient";         // transient, steady_state, core_from_skin, geometry
+  std::string mode = "transient";         // how T_c is found: transient, steady_state or given
   double output_interval_s = 0.0;         // 0 = output at the environment times
   double temperature_initial_C = -999.0;  // initial T_c; -999 = first air temperature
   double hydration_initial = 1.0;         // initial body mass / standard mass
@@ -22,63 +23,100 @@ struct Parameters {
   // "stop" the run, or "rehydrate" (reset to full hydration, count the event, carry on;
   // useful for long runs without behaviour)
   std::string on_lethal_dehydration = "stop";
+  // what happens to an animal in the water when the pond dries (water_depth_cm of the
+  // microclimate reaches 0): "stop" the run (an aquatic stage dies), or "surface" (it is on
+  // the dry bed, the surface, until the water returns)
+  std::string on_dry_pond = "stop";
+  // the water temperature between the surface and the bottom of a pond (environment):
+  // "linear" (in the depth) or "mixed" (linear, but uniform at the mean when the surface
+  // water is denser than the bottom water, as a pond overturns)
+  std::string water_profile = "linear";
+  // environment values read by the R interface when it builds the environment from a
+  // NicheMapR micro output: the soil node of the substrate at the surface (1 = surface), the
+  // diffuse fraction of the solar radiation, and a pond, per hour (the water temperature at
+  // its surface and bottom, C, and its depth, cm; empty = no pond)
+  double substrate_soil_node = 1.0;
+  double solar_diffuse_fraction = 0.15;
+  std::vector<double> temperature_water_surface_C, temperature_water_bottom_C, water_depth_cm;
 
   // ---------------- size (Tracy: standard weight W, g) ----------------
   double standard_mass_g = 60.0;
 
   // ---------------- body shape and posture ----------------
-  // "tracy_frog": Tracy's sitting frog (Eqs. 8-11, coefficients below)
-  // "lizard": desert iguana allometry (Porter et al. 1973; silhouettes Porter and Tracy
-  //           1984), also used for newts and salamanders
-  // "cylinder", "ellipsoid": from mass, density and axis ratios
-  // "custom": area_cm2 = a W^b for total, contact, normal and parallel silhouette areas
-  //           (area_custom_coefficients, 8 values)
-  // (the lizard, cylinder, ellipsoid and custom shapes are those of NicheMapR)
-  std::string shape = "tracy_frog";
+  // How the areas, silhouettes and lengths of the body are computed (body/geometry.cpp):
+  // "allometric": as power functions of the standard mass, a W^b (W in g, areas in cm2,
+  //   lengths in cm), with the coefficients below. The defaults are Tracy's (1976) leopard
+  //   frog; the presets give other species (presets/lizard.txt: the desert iguana of
+  //   NicheMapR). A species without measured values can borrow another's, marked ASSUMED
+  //   in its preset.
+  // "cylinder", "ellipsoid": a geometric solid from the mass, the body density and the
+  //   axis ratios (as NicheMapR's)
+  std::string shape = "allometric";
   double body_density_kg_m3 = 1000.0;
   double shape_ratio_b = 3.0;          // cylinder length/radius ratio; ellipsoid b/a
   double shape_ratio_c = 2.0 / 3.0;    // ellipsoid c/a
-  std::vector<double> area_custom_coefficients = {10.4713, 0.688, 0.425, 0.85, 3.798, 0.683, 0.694, 0.743};
-  double area_contact_fraction = 0.1;  // A_v / total area for all shapes but tracy_frog
-  // orientation to the sun, which sets the silhouette (all shapes but tracy_frog with
+  double area_contact_fraction = 0.1;  // cylinder and ellipsoid: A_v / total area
+  // orientation to the sun, which sets the silhouette (all shapes but allometric with
   // silhouette = zenith): normal_to_sun, parallel_to_sun or average
   std::string orientation = "average";
-  // water-conserving posture (amphibians): part of the exposed skin is folded against the
-  // body and the contact with the substrate can change; 1 = no change
-  // (the values are to be set from the literature)
-  bool water_conserving = false;
-  double water_conserving_exposed = 1.0;  // exposed area / that of the normal posture
-  double water_conserving_contact = 1.0;  // contact area / that of the normal posture
+  // body states: named changes of the body that the animal can take, each a name and
+  // fields, e.g. "water_conserving exposed=0.764 when=dry" (core/options.h, BodyState):
+  // factors on the exposed and contact areas and the silhouettes, values replacing the
+  // solar absorptivity, skin resistance and wet fraction, and the needs (hot, cold, dry)
+  // for which behaviour tries them. "usual" (no change) and "pressed" (contact x 1.2,
+  // NicheMapR's, for the threshold rules) are built in; body_states can redefine pressed.
+  std::vector<std::string> body_states;
+  std::string body_state = "usual";  // the usual body state of the animal
   double convection_length_m = 0.0;       // > 0 overrides the shape's convection length
 
-  // ---------------- functional allometry of tracy_frog (Tracy Eqs. 8-11; W in g, areas in cm2) ----------------
-  double area_total_coefficient = 12.39;    // Eq. 9: A_s + A_v = 12.39 W^0.559
+  // ---------------- the allometric shape (W in g, areas in cm2, lengths in cm) ----------------
+  // defaults: Tracy (1976) Eqs. 8-11, the leopard frog in the sitting posture
+  double area_total_coefficient = 12.39;    // Eq. 9: (A_s + A_v) = 12.39 W^0.559
   double area_total_exponent = 0.559;
   double area_contact_coefficient = 0.425;  // Eq. 8: A_v = 0.425 W^0.85
   double area_contact_exponent = 0.85;
+  // the convection length with convection = tracy_frog, as Tracy's correlations were fitted
+  // (with convection = mixed it is the cube root of the volume, as NicheMapR's)
   double snout_vent_coefficient = 2.68;     // Eq. 10: L_sv = 2.68 W^0.288 (cm)
   double snout_vent_exponent = 0.288;
+  // the silhouette receiving the direct beam:
+  // "zenith": Tracy's Eq. 11 at the zenith angle of the sun (the orientation is ignored);
+  // "normal_parallel": Eq. 11 at 0 deg normal to the sun and at 90 deg parallel to it, and
+  //   their mean in the average posture (orientation), as NicheMapR's leopard frog;
+  // "allometric": the silhouettes normal and parallel to the sun as power functions of the
+  //   mass (the coefficients below), as NicheMapR's lizard
+  std::string silhouette = "zenith";
   // Eq. 11: silhouette area as percent of (A_s + A_v), polynomial in z (deg):
   // c0 + c1 z + c2 z^2 + c3 z^3 + c4 z^4
   std::vector<double> silhouette_polynomial = {45.8228, -0.167912, 4.75761e-3, -1.93335e-4,
                                                1.38171e-6};
-  // "zenith": Eq. 11 at the zenith angle of the sun (the orientation to the sun is ignored);
-  // "normal_parallel": Eq. 11 at 0 deg normal to the sun and at 90 deg parallel to it, and
-  // their mean in the average posture (orientation), as NicheMapR's leopard frog shape
-  std::string silhouette = "zenith";
+  // silhouette = allometric: A_normal = a W^b, A_parallel = c W^d (cm2); no default (0)
+  double silhouette_normal_coefficient = 0.0;
+  double silhouette_normal_exponent = 0.0;
+  double silhouette_parallel_coefficient = 0.0;
+  double silhouette_parallel_exponent = 0.0;
+  // the solid the allometric body is taken as in internal conduction (conduction =
+  // uniform_heat_generation) and in free convection: "sphere" (as NicheMapR's frog) or
+  // "cylinder" of length 4 R (as NicheMapR's lizard)
+  std::string shape_solid = "sphere";
 
   // ---------------- conduction inside the body ----------------
   // "tracy_hemisphere": Tracy Eqs. 6, 7 and Fig. 2 (uses J, k_t and A_c below)
   // "uniform_heat_generation": temperature profile of a body with uniform heat generation
   //   (Bird, Stewart and Lightfoot 1960; the ellipsoid derived by W. Porter), as in
-  //   NicheMapR. Core to skin k_t V / R^2 times 4 (cylinder, lizard, custom), 6
-  //   (tracy_frog shape, treated as a sphere) or V / S2 times 2 (ellipsoid); substrate to
+  //   NicheMapR. Core to skin k_t V / R^2 times 4 (cylinder, and allometric with
+  //   shape_solid = cylinder), 6 (allometric with shape_solid = sphere) or V / S2 times 2
+  //   (ellipsoid); substrate to
   //   core A_v k_substrate / substrate_depth_m
   std::string conduction = "tracy_hemisphere";
   double substrate_conductivity_W_m_K = 0.5;  // environment column overrides (NicheMapR's default)
   double substrate_depth_m = 0.025;           // depth of the conduction into the substrate (NicheMapR's)
-  double tissue_conductivity_W_m_K = 0.48813; // k_t = 0.07 cal/(cm min K) (Chato 1966)
-  double conduction_correction = 2.4;         // Tracy's J, the surface to volume correction
+  double tissue_conductivity_W_m_K = 0.48813; // Tracy's k_t = 0.07 cal/(cm min K) (Chato 1966), x 4.184 / (0.01 x 60)
+  // Tracy's J, the surface to volume correction: Eqs. 12 and 13 as printed,
+  //   A_sphere = 5.15 V_sphere^0.667,  (A_s + A_v) = 12.39 W^0.559,
+  // and J = their ratio for the same volume, "roughly 2.4" (W^0.559 taken as V^0.667);
+  // evaluated as the constant 2.4
+  double conduction_correction = 2.4;
   // A_c, "surface area of an imaginary plane in the frog's core", is not given by
   // Tracy; A_c = 3.1 W^(2/3) cm2 reproduces his Table 3 predictions (rms 0.02 C).
   double area_core_coefficient = 3.1;
@@ -132,12 +170,14 @@ struct Parameters {
   // Andrews and Pough (1985), oxygen consumption (ml/h) = metabolic_coefficient
   // x mass_g^metabolic_mass_exponent x 10^(metabolic_temperature_coefficient x T), and
   // respiration from the oxygen demand.
-  bool metabolism = true;
+  // the metabolic heat: "auto" (that of the energy budget when it runs, else allometric),
+  // "allometric" (Andrews and Pough 1985, below), "deb" (that of the energy budget) or "none"
+  std::string metabolism = "auto";
   double metabolic_coefficient = 0.013;              // ml O2 per hour, 1 g at 0 C
   double metabolic_mass_exponent = 0.8;              // exponent of body mass
   double metabolic_temperature_coefficient = 0.038;  // log10 per C
   bool respiration = true;
-  double oxygen_extraction_percent = 20.0;           // oxygen extraction efficiency
+  double oxygen_extraction_percent = 20.0;           // oxygen extraction efficiency (NicheMapR's F_O2)
   double respiratory_quotient = 0.8;
 
   // ---------------- water balance (Tracy Eqs. 1, 2, 4, 19) ----------------
@@ -147,15 +187,18 @@ struct Parameters {
   std::string water_potential = "polynomial";
   double water_potential_full_J_kg = -707.0;      // psi_full, at full hydration
   double specific_hydration_per_J_kg = 0.000304;  // s
-  // Eq. 19 polynomial, water potential (bars of suction) vs hydration level (%):
-  // c3 theta^3 + c2 theta^2 + c1 theta + c0. The paper prints c0 = 0.0214809, a
+  // Eq. 19, as printed (p. 305), with Psi_frog the suction (bars, Fig. 15) and theta_frog
+  // the hydration level (%):
+  //   Psi_frog = -0.000284802 theta^3 + 0.0773427 theta^2 - 7.03223 theta + 0.0214809
+  // evaluated with the coefficients c0, c1, c2, c3 below (physiology/water_potential.cpp),
+  // in increasing powers, as a negative water potential. The printed c0 = 0.0214809 is a
   // misprint: only 214.809 reproduces Fig. 15 and the values quoted in the text
   // (97% -> 500 mb, 85% -> 1000 mb, 76% -> 2000 mb, 70% -> 4000 mb).
   std::vector<double> water_potential_polynomial = {214.809, -7.03223, 0.0773427, -0.000284802};
-  // uptake of liquid water through the skin: K_frog, 1.3e-5 g/(cm2 min mb) at core
-  // 12-28 C and 4.0e-6 at 6 C, linear in between
-  double uptake_conductance_warm = 2.16667e-5;  // kg / (m2 s (J/kg))
-  double uptake_conductance_cold = 6.66667e-6;
+  // uptake of liquid water through the skin: Tracy's K_frog at core 12-28 C and at 6 C,
+  // linear in between; kg / (m2 s (J/kg)) = Tracy's g / (cm2 min mb) x 1e-3 / (1e-4 x 60 x 0.1)
+  double uptake_conductance_warm = 2.16667e-5;  // Tracy: 1.3e-5 g / (cm2 min mb)
+  double uptake_conductance_cold = 6.66667e-6;  // Tracy: 4.0e-6 g / (cm2 min mb)
   double uptake_warm_C = 12.0;                  // core temperature of the warm K_frog and above
   double uptake_cold_C = 6.0;                   // core temperature of the cold K_frog and below
   // Radius r_0 of the hemisphere through which soil water reaches the frog.
@@ -181,10 +224,18 @@ struct Parameters {
   // Every hour the animal keeps its body temperature within a target range and its
   // hydration above a voluntary minimum by changing posture, moving into more or less
   // shade, or retreating underground (src/behaviour/behaviour.h).
-  // Where the animal is when it has no reason to move: "surface" (at shade_percent), the
-  // water ("water") or a retreat, "retreat_open_<d>cm" or "retreat_shade_<d>cm".
+  // Where the animal is when it has no reason to move (its usual place): "surface" (at
+  // shade_percent), the water ("water", at water_depth_fraction) or a retreat,
+  // "retreat_open_<d>cm" or "retreat_shade_<d>cm".
   std::string microhabitat = "surface";
   double shade_percent = 0.0;
+  double water_depth_fraction = 0.0;  // in water: 0 at the surface, 1 at the bottom
+  // the places the animal can be in when active: "surface" and/or "water", in the order tried
+  std::vector<std::string> active_places = {"surface"};
+  // in water, the depths (fractions, 0 surface to 1 bottom) the animal can reach: from
+  // the first to the second; a single depth (equal values) = no thermoregulation in water
+  std::vector<double> water_depth_range = {0.0, 1.0};
+  // behaviour: the setting regulation, any of "temperature" and "water", sets these two
   bool thermoregulation = false;
   // the default temperatures are those of NicheMapR's default lizard; set them for others
   double temperature_preferred_C = 30.0;      // T_pref
@@ -197,29 +248,184 @@ struct Parameters {
   double hydration_voluntary_min = 0.85;  // body mass / standard mass
   double hydration_resume = 0.95;         // after falling below the minimum, regulate until this
   std::string regulation_priority = "hydration";  // need satisfied first: hydration or temperature
-  std::vector<double> retreat_depths_cm = {2.5, 5, 10, 15, 20, 30, 50, 100, 200};  // empty: no retreats
-  std::string retreat_ground = "open";  // retreats under open or shaded ground, or both
-  // water (microhabitat "water", needs the water temperature in the microclimate): the
-  // animal can go into the water as a refuge (target_range rules), with this fraction of its
-  // area submerged, in water moving at this speed
-  bool water_refuge = false;
+  // drinking (physiology/drinking.h): "none", "rate" (a flux into the body, Eq. 1) or
+  // "refill" (the deficit drunk at once, as NicheMapR); the maximum rate, as a fraction of
+  // the standard mass per hour; the thirst threshold (drinks below it, until full)
+  std::string drinking = "none";
+  double drinking_rate = 0.5;
+  double drinking_hydration_start = 0.95;
+  // where there is water to drink at the surface (environment; in water always, in
+  // retreats never): any of "always", "rain", "dew", "hours", "given"; the rain of the last
+  // drinking_rain_hours hours that leaves water (mm); the hours dew stays after the last
+  // hour with dew; the hours of the day with water ("hours"); the water available, 0-1,
+  // when not given hourly ("given"; -1 = none)
+  std::vector<std::string> drinking_water = {"always"};
+  double drinking_rain_mm = 1.0;
+  double drinking_rain_hours = 24.0;
+  double drinking_dew_hours = 2.0;
+  std::vector<double> drinking_hours = {5, 6, 7, 8};
+  double drinking_water_available = -1.0;
+  // the soil depths (cm) of the retreats the animal can use, each a soil node of the
+  // microclimate (NicheMapR's DEP); empty (the default) = every node below the surface,
+  // 2.5 to 200 cm with NicheMapR's default DEP. No retreats: refuges without "soil".
+  std::vector<double> retreat_depths_cm;
+  // the ground over the retreats: "open" and/or "shaded", in the order tried at each depth
+  std::vector<std::string> retreat_ground = {"open"};
+  // the refuges the animal can use, in the order it tries them: "soil" (the retreats at
+  // retreat_depths_cm) and "water" (needs the water temperature in the microclimate);
+  // empty = no refuges
+  std::vector<std::string> refuges = {"soil"};
+  // in water at the surface: this fraction of the area submerged (deeper: all of it), in
+  // water moving at this speed
   double submerged_fraction = 1.0;
   double water_speed_m_s = 0.01;
-  // the rules of the hourly choice (behaviour/behaviour.h): "target_range" (the predicted
-  // body temperature and hydration kept in a target range) or "thresholds" (thresholds on
-  // the steady-state body temperature: the thermoregulation of NicheMapR's ectotherm model,
-  // Kearney and Porter 2020)
-  std::string behaviour_rules = "target_range";
-  // periods in which the animal can be at the surface; outside them it goes to a retreat
-  bool active_day = true;
-  bool active_twilight = true;  // sun below the horizon, sky still light
-  bool active_night = true;
-  // used by the threshold rules (defaults: NicheMapR's default lizard)
+  // the rules of the hourly choice (behaviour/behaviour.h), split in two:
+  // behaviour_active, in the active periods: "target_range" (the predicted body temperature
+  // and hydration kept in a target range) or "thresholds" (thresholds on the steady-state
+  // body temperature: the thermoregulation of NicheMapR's ectotherm model, Kearney and
+  // Porter 2020); it says whether the animal stays at the surface (and how) or shelters
+  std::string behaviour_active = "target_range";
+  // behaviour_shelter, which refuge when it shelters: "first_in_range" (the first refuge
+  // with the predicted temperature and hydration in their targets), "wettest" (the highest
+  // soil water potential, the water 0, between CT_min and CT_max) or "thresholds" (NicheMapR: the
+  // shallowest soil between CT_min and CT_max - (CT_max - VT_max) / 2)
+  std::string behaviour_shelter = "first_in_range";
+  // periods in which the animal can be at the surface; outside them it shelters
+  // "day", "twilight" (sun below the horizon, sky still light) and/or "night"; empty = never
+  std::vector<std::string> active_periods = {"day", "twilight", "night"};
+  // used by the threshold rules (defaults: NicheMapR's default lizard); the critical
+  // temperatures also by the wettest shelter
   double temperature_basking_min_C = 17.5;    // T_B_min: below it, leave the surface
   double temperature_emergence_min_C = 17.5;  // T_RB_min: leave a colder burrow only above it
   double temperature_critical_min_C = 6.0;    // CT_min
   double temperature_critical_max_C = 40.0;   // CT_max
   double shade_step_percent = 3.0;            // steps in which shade is added
+
+  // ---------------- dynamic energy budget (src/deb/) ----------------
+  // The standard DEB model (Kooijman 2010): reserve, structure, maturity and reproduction
+  // buffer, with an optional stomach and the ageing module. The parameters of the model are
+  // named deb_ + their symbol in Add-my-Pet and DEBtool (p_Am, kap, E_Hb, T_A, ...), in the
+  // units of Add-my-Pet: cm, J, d and K, rates at the reference temperature T_ref.
+  // Defaults: the lizard Eulamprus quoyii of Add-my-Pet (allStat, accepted 2017), the
+  // species of NicheMapR's DEB vignette.
+  // the setting deb names the model, "none" (no energy budget), "std" (the standard model)
+  // or "romoli" (the standard model with the metamorphosis climax and the
+  // temperature-dependent kappa of the tadpole, Romoli et al. 2025; deb_E_Hc, deb_E_Hj,
+  // deb_kap_V and deb_b_N), and sets these two
+  bool deb = false;
+  std::string deb_model = "std";
+  // the setting feeding: "direct" (assimilation while foraging) or "stomach" (food passes
+  // through a stomach, NicheMapR's gut model) sets this
+  bool deb_gut = false;
+  // initial state: "egg" (reserve E_0, no structure), "birth", "puberty" (the state
+  // reached at constant food f), or "given" (the values below)
+  std::string deb_start = "birth";
+  double deb_reserve_scaled_initial = 1.0;  // e = [E] / [E_m]
+  double deb_structure_initial_cm3 = 0.5;   // V
+  double deb_maturity_initial_J = 846.1;    // E_H
+  double deb_reproduction_initial_J = 0.0;  // E_R
+  double deb_stomach_initial_J = 0.0;       // E_s
+  // the parameters of the model
+  // the food: the animal assimilates (or, with a stomach, eats) at the scaled functional
+  // response f = deb_f X / (X + K), with X the food density of the place where it forages
+  // (an environment condition: deb_X_surface, deb_X_retreat or deb_X_water, or deb_X for
+  // a place not given; -1 = not given; constant or, from R, hourly) and K the animal's
+  // half-saturation coefficient deb_K, in the units of X; X infinite (the default): f = deb_f
+  double deb_f = 1.0;             // scaled functional response (a multiplier of X / (X + K))
+  double deb_X = std::numeric_limits<double>::infinity();  // food density
+  double deb_X_surface = -1.0, deb_X_retreat = -1.0, deb_X_water = -1.0;
+  double deb_K = 1.0;             // half-saturation coefficient, in the units of deb_X
+  double deb_p_Am = 168.6566;     // {p_Am}, maximum surface-specific assimilation rate, J/(cm2 d)
+  double deb_v = 0.028335;        // energy conductance, cm/d
+  double deb_kap = 0.85208;       // allocation fraction to soma
+  double deb_kap_R = 0.95;        // reproduction efficiency
+  double deb_kap_X = 0.85;        // digestion efficiency of food to reserve
+  double deb_kap_P = 0.1;         // faecation efficiency of food to faeces
+  double deb_p_M = 50.3024;       // [p_M], volume-specific somatic maintenance, J/(cm3 d)
+  double deb_p_T = 0.0;           // {p_T}, surface-specific somatic maintenance, J/(cm2 d)
+  double deb_k_J = 0.002;         // maturity maintenance rate coefficient, 1/d
+  double deb_E_G = 7827.881;      // [E_G], specific cost for structure, J/cm3
+  double deb_E_Hb = 846.1;        // maturity at birth, J
+  double deb_E_Hp = 14380.0;      // maturity at puberty, J
+  // maturity at metamorphosis (J; Add-my-Pet E_Hj, abj models); 0 = none. The stage
+  // "larva" of a life cycle uses it (birth to E_Hj); with deb = "std" the rates are
+  // those of the standard model, with "romoli" it is the end of the climax (Gosner stage 46).
+  double deb_E_Hj = 0.0;
+  // deb = "romoli" (Romoli et al. 2025): maturity at the start of the metamorphosis
+  // climax (Gosner stage 42, their E_H^GS42), J; the efficiency of the conversion of tadpole
+  // structure to reserve during the climax, kappa_V (not reported by Romoli et al.; 0.8 is
+  // the Add-my-Pet value of the hex model, Llandres et al. 2015); and the strength of the
+  // temperature effect on kappa from birth to the end of the climax, b_N (0 = none)
+  double deb_E_Hc = 0.0;
+  double deb_kap_V = 0.8;
+  double deb_b_N = 0.0;
+  double deb_h_a = 1.118e-8;      // Weibull ageing acceleration, 1/d2
+  double deb_s_G = 1.0e-4;        // Gompertz stress coefficient
+  double deb_E_0 = 0.0;           // initial reserve of an egg, J; 0 = computed (e at birth = f)
+  // the zoom factor of DEB's covariation rules (NicheMapR's z.mult): 1 = the species as its
+  // parameters give it; another value, a bigger or smaller version of it (deb/energy_budget.h)
+  double deb_zoom = 1.0;
+  // the zoom factor of the males (Add-my-Pet z_m, cm; 0 = not given): not used by the model,
+  // it is carried to build the males, deb_p_Am = deb_z_m [p_M] / kappa
+  double deb_z_m = 0.0;
+  double deb_del_M = 0.21957;     // shape coefficient: physical length = L / del_M
+  double deb_T_ref = 293.15;      // reference temperature, K (20 C)
+  double deb_T_A = 8817.0;        // Arrhenius temperature, K
+  double deb_T_L = 279.15;        // lower boundary of the tolerance range, K (6 C)
+  double deb_T_H = 306.15;        // upper boundary of the tolerance range, K (33 C)
+  double deb_T_AL = 20000.0;      // Arrhenius temperature for the decline below T_L, K (0 = none)
+  double deb_T_AH = 20000.0;      // Arrhenius temperature for the decline above T_H, K (0 = none)
+  // the temperature correction factor c_T: DEBtool's "tempcorr" (Lika and Kooijman 2019; the
+  // decline below T_L acts only under T_ref and that above T_H only over it; used for the
+  // Add-my-Pet parameters) or "tempcorr_old" (both declines at every temperature, Sharpe
+  // and DeMichele 1977; NicheMapR)
+  std::string deb_c_T = "tempcorr";
+  double deb_d_V = 0.3;           // specific density of structure, g dry/cm3
+  double deb_d_E = 0.3;           // specific density of reserve (and reproduction buffer), g dry/cm3
+  double deb_d_X = 0.3;           // specific density of food, g dry/cm3 (the rest of the food is water)
+  double deb_mu_X = 525000.0;     // chemical potential of food, J/C-mol
+  double deb_mu_E = 550000.0;     // chemical potential of reserve, J/C-mol
+  double deb_mu_V = 500000.0;     // chemical potential of structure, J/C-mol
+  double deb_mu_P = 480000.0;     // chemical potential of faeces, J/C-mol
+  // chemical indices of C, H, O and N of food, reserve, structure, faeces and the
+  // nitrogenous waste (as DEBtool's get_N_waste: ammonia 0, 3, 0, 1 (aquatic animals,
+  // amphibians in water), urea 1, 4, 1, 2 (amphibians, mammals), uric acid 1, 0.8, 0.6, 0.8
+  // (reptiles, birds, insects; the default)), and the molar enthalpy of the nitrogenous
+  // waste (0: that of ammonia, urea or uric acid, from the indices)
+  std::vector<double> deb_n_X = {1.0, 1.8, 0.5, 0.15};
+  std::vector<double> deb_n_E = {1.0, 1.8, 0.5, 0.15};
+  std::vector<double> deb_n_V = {1.0, 1.8, 0.5, 0.15};
+  std::vector<double> deb_n_P = {1.0, 1.8, 0.5, 0.15};
+  std::vector<double> deb_n_N = {1.0, 0.8, 0.6, 0.8};
+  double deb_h_N = 0.0;           // J/C-mol; 0 = from deb_n_N
+  // the H index of food, reserve, structure and faeces set from the chemical potential
+  // (NicheMapR's stoich_mode 0), so that the heat of the mass balance matches the potentials
+  bool deb_hydrogen_from_potential = true;
+  // stomach (feeding = "stomach", NicheMapR's gut model): {p_Xm}, maximum surface-specific ingestion
+  // rate, J/(cm2 d) (NicheMapR's 10 {p_Am} / kap_X), and [E_sm], maximum stomach energy per
+  // structural volume, J/cm3. A stomach at least deb_stomach_satiation full makes the
+  // animal satiated: it does not forage, and with the threshold rules it goes to its burrow
+  // unless its body temperature has reached T_pref and T_RB_min (NicheMapR's gutfill)
+  double deb_p_Xm = 1984.195;      // 10 x 168.6566 / 0.85
+  double deb_E_sm = 350.0;
+  double deb_stomach_satiation = 0.75;
+  double deb_clutch_size = 5.0;    // eggs per clutch
+  // how the reproduction buffer is emptied where and when the animal can spawn (adults):
+  // "clutches" (of deb_clutch_size eggs, when the buffer holds one; females) or
+  // "continuous" (all of it every hour, as reproductive output, not eggs; males)
+  std::string deb_reproduction = "clutches";
+  // where the animal can forage (with the DEB model): at the surface (as NicheMapR), in its
+  // retreats (e.g. amphibians feeding underground), in the water; in each it forages
+  // when within its voluntary temperatures and above its voluntary minimum hydration, and
+  // not satiated
+  std::vector<std::string> foraging_places = {"surface"};  // "surface", "retreat", "water"
+  // where the animal lays a clutch (when its buffer holds one and its body temperature is
+  // in the voluntary range), e.g. "water" for pond-breeding amphibians
+  std::vector<std::string> spawning_places = {"surface", "retreat", "water"};
+  // the water of faeces and urine (fractions of their wet mass); with the food water and
+  // the metabolic water they enter the water balance
+  double deb_faeces_water = 0.73;  // NicheMapR's pct_H_P = 73 (%)
+  double deb_urine_water = 0.0;    // NicheMapR's pct_H_N = 0 (%; uric acid: none)
 
   // ---------------- integrator ----------------
   double solver_tolerance = 1.0e-6;   // relative tolerance
@@ -227,14 +433,23 @@ struct Parameters {
   double solver_step_max_s = 3600.0;  // steps are also limited by accuracy and never cross an input time
 };
 
-// Reads "key = value" lines ("#" starts a comment) into the parameters.
-void read_parameter_file(const std::string& path, Parameters& parameters);
+// Reads "key = value" lines ("#" starts a comment) into the parameters; with a kind
+// ("parameters", "settings" or "environment"), every key must be of that kind.
+void read_parameter_file(const std::string& path, Parameters& parameters, const char* kind = nullptr);
 // Sets one parameter from text; throws on unknown keys or bad values.
 void set_parameter(Parameters& parameters, const std::string& key, const std::string& value);
 // Writes every parameter as "key = value" (used to document a run).
 std::string describe_parameters(const Parameters& parameters);
-// Tab-separated table: name, group, value, description (printed by --defaults).
+// The kind of a parameter: "parameters" (the modelled animal), "settings" (the modeller's
+// choices: mode, processes, formulations, starting state, solver) or "environment"
+// (conditions that a microclimate does not give: soil, substrate, water speed, food).
+const char* parameter_kind(const std::string& name);
+// Tab-separated table: name, kind, type, group, value, description (printed by --defaults).
 std::string parameter_table(const Parameters& parameters);
+
+// The first value (by name) that differs between a and b among those for which
+// `compared(name)` is true; "" if none does.
+std::string first_difference(const Parameters& a, const Parameters& b, bool (*compared)(const std::string& name));
 
 }  // namespace ectophys
 

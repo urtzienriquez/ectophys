@@ -83,7 +83,14 @@ const std::map<std::string, Column>& columns() {
       {"standard_mass_g", {&Conditions::standard_mass_g, missing, false}},
       {"hydration", {&Conditions::hydration, missing, false}},
       {"temperature_skin_C", {&Conditions::temperature_skin_C, missing, false}},
-      {"temperature_water_C", {&Conditions::temperature_water_C, missing, false}}};
+      {"temperature_water_C", {&Conditions::temperature_water_C, missing, false}},
+      {"water_depth_fraction", {&Conditions::water_depth_fraction, 0.0, false}},
+      {"deb_X", {&Conditions::deb_X, missing, false}},
+      {"rainfall_mm", {&Conditions::rainfall_mm, missing, false}},
+      {"dew_mm_h", {&Conditions::dew_mm_h, missing, false}},
+      {"drinking_water_available", {&Conditions::drinking_water_available, missing, false}},
+      {"temperature_core_C", {&Conditions::temperature_core_C, missing, false}},
+      {"foraging", {&Conditions::foraging, 1.0, false}}};
   return table;
 }
 
@@ -99,7 +106,7 @@ const std::vector<double Conditions::*>& members() {
 
 }  // namespace
 
-EnvironmentTable::EnvironmentTable(const std::string& csv_path, bool needs_time) {
+EnvironmentTable::EnvironmentTable(const std::string& csv_path, bool needs_time, bool needs_weather) {
   std::ifstream file(csv_path);
   if (!file) throw std::runtime_error("cannot open environment file: " + csv_path);
   std::string line;
@@ -124,23 +131,23 @@ EnvironmentTable::EnvironmentTable(const std::string& csv_path, bool needs_time)
       column_of_field[i]->push_back(value);
     }
   }
-  build(data, needs_time);
+  build(data, needs_time, needs_weather);
 }
 
 EnvironmentTable::EnvironmentTable(const std::map<std::string, std::vector<double>>& data,
-                                   bool needs_time) {
-  build(data, needs_time);
+                                   bool needs_time, bool needs_weather) {
+  build(data, needs_time, needs_weather);
 }
 
 void EnvironmentTable::build(const std::map<std::string, std::vector<double>>& data,
-                             bool needs_time) {
+                             bool needs_time, bool needs_weather) {
   // the number of rows is that of the known columns given; unknown columns are ignored
   size_t n = 0;
   bool first = true;
   for (const auto& column : columns()) {
     const auto found = data.find(column.first);
     if (found == data.end()) {
-      if (column.second.required || (needs_time && column.first == "time_s")) {
+      if ((column.second.required && needs_weather) || (needs_time && column.first == "time_s")) {
         throw std::runtime_error("environment is missing column: " + column.first);
       }
       continue;
@@ -160,7 +167,7 @@ void EnvironmentTable::build(const std::map<std::string, std::vector<double>>& d
       double value = column.second.default_value;
       if (found != data.end()) {
         value = found->second[i];
-        if (std::isnan(value) && column.second.required) {
+        if (std::isnan(value) && column.second.required && needs_weather) {
           throw std::runtime_error("missing value in required column " + column.first);
         }
         if (std::isnan(value)) value = column.second.default_value;
@@ -213,6 +220,8 @@ Conditions interpolate_conditions(const Conditions& a, const Conditions& b, doub
     result.*member = value;
   }
   result.time_s = time_s;
+  // the water to drink holds over the hour that starts at the row (not interpolated)
+  result.drinking_water_available = weight < 1.0 ? a.drinking_water_available : b.drinking_water_available;
   return result;
 }
 

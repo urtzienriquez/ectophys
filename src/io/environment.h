@@ -28,10 +28,24 @@
 //   substrate_conductivity_W_m_K   thermal conductivity of the substrate, used by
 //                                  conduction = uniform_heat_generation (NA =
 //                                  parameter substrate_conductivity_W_m_K)
-//   standard_mass_g, hydration, temperature_skin_C: per-row overrides used by
-//                                  the steady_state and core_from_skin modes (NA = unused)
+//   standard_mass_g, hydration: per-row values in mode steady_state (without the
+//                                  DEB model), mode given and core_from_skin() (NA = parameters)
+//   temperature_skin_C             core_from_skin(): the measured skin temperature
 //   temperature_water_C            in water (microhabitat "water"): the water temperature
-//                                  (NA = out of water)
+//                                  where the animal is (NA = out of water)
+//   water_depth_fraction           in water: where the animal is, 0 at the surface (partly
+//                                  emerged, submerged_fraction) to 1 at the bottom (0)
+//   deb_X                          the food density of the hour (energy budget; NA = the
+//                                  condition of the place, deb_X_surface, ..., or deb_X)
+//   rainfall_mm, dew_mm_h          the rain of the hour (mm) and the dew fall (mm/h), for
+//                                  the water to drink of drinking_water rain and dew (NA)
+//   drinking_water_available       the water to drink, 0-1 (drinking_water given; NA). In a
+//                                  run it is that of the hour where the animal is
+//                                  (physiology/drinking.h): it holds over the hour that
+//                                  starts at the row, and is not interpolated
+//   temperature_core_C, foraging   mode given: the body temperature, and whether the animal
+//                                  forages (1) or not (0) until the next row (1); with the
+//                                  DEB model alone the weather columns are not needed
 
 #ifndef ECTOPHYS_IO_ENVIRONMENT_H
 #define ECTOPHYS_IO_ENVIRONMENT_H
@@ -69,6 +83,18 @@ struct Conditions {
   double temperature_skin_C;
   // in water (microhabitat "water"): the water temperature; missing (NaN) out of water
   double temperature_water_C;
+  double water_depth_fraction;  // in water: 0 at the surface, 1 at the bottom
+  // the food density of the hour where the animal is (the energy budget); missing (NaN)
+  // = the environment conditions deb_X_surface, deb_X_retreat, deb_X_water or deb_X
+  double deb_X;
+  // drinking (physiology/drinking.h): the rain and dew of the hour, and the water to drink
+  // where the animal is (0-1)
+  double rainfall_mm;
+  double dew_mm_h;
+  double drinking_water_available;
+  // mode given: the body temperature, and whether the animal forages (1) or not (0)
+  double temperature_core_C;
+  double foraging;
 };
 
 // Where a time falls in a list of increasing times: before or at the first (row 0), at or
@@ -91,17 +117,23 @@ Conditions conditions_from_row(const std::vector<std::pair<const char*, double>>
 
 class EnvironmentTable {
  public:
-  EnvironmentTable(const std::string& csv_path, bool needs_time);
+  // needs_weather = false: the air temperature, humidity and wind are not required (mode given)
+  EnvironmentTable(const std::string& csv_path, bool needs_time, bool needs_weather = true);
   // from named columns in memory (used by the R interface); same names and defaults
-  EnvironmentTable(const std::map<std::string, std::vector<double>>& columns, bool needs_time);
+  EnvironmentTable(const std::map<std::string, std::vector<double>>& columns, bool needs_time,
+                   bool needs_weather = true);
   size_t rows() const { return rows_.size(); }
   const Conditions& row(size_t i) const { return rows_[i]; }
   // Linear interpolation in time (transient mode); outside the table the end rows are used.
   Conditions at(double time_s) const;
   std::vector<double> times() const;
+  // the water to drink of every row (drinking, found once before a run)
+  void set_drinking_water_available(const std::vector<double>& available) {
+    for (size_t i = 0; i < rows_.size(); ++i) rows_[i].drinking_water_available = available[i];
+  }
 
  private:
-  void build(const std::map<std::string, std::vector<double>>& columns, bool needs_time);
+  void build(const std::map<std::string, std::vector<double>>& columns, bool needs_time, bool needs_weather);
   std::vector<Conditions> rows_;
   std::vector<double> times_;  // time_s of every row, contiguous for the search in at()
 };

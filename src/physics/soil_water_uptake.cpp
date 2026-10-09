@@ -46,7 +46,10 @@ SoilHydraulics campbell_soil_hydraulics(const Parameters& p, double soil_water_p
   //   theta_soil = theta_sat (psi_e / psi)^(1/b),  k_soil = K_sat (psi_e / psi)^(2 + 3/b)
   soil.water_content = saturated_water_content * std::pow(ratio, 1.0 / b);
   soil.conductivity = p.soil_saturated_conductivity_kg_s_m3 * std::pow(ratio, 2.0 + 3.0 / b);
-  // Tracy Eq. I-9 with Campbell's retention curve, d(psi)/d(theta) = b |psi| / theta:
+  // Tracy Eq. I-9, as printed (p. 326): D = k_soil (d Psi_soil(matric) / d theta_soil),
+  // with theta_soil in g/cm3 (Symbols); evaluated with theta_soil in m3/m3, so divided by
+  // the density of water rho_w, and with Campbell's retention curve,
+  // d(psi)/d(theta) = b |psi| / theta:
   //   D = k_soil d(psi)/d(theta) / rho_w = k_soil b |psi| / (rho_w theta_soil)
   soil.diffusivity = soil.conductivity * b * std::fabs(potential) / (1000.0 * soil.water_content);
   return soil;
@@ -73,8 +76,10 @@ SoilUptake soil_water_uptake(const Parameters& p, const ModelOptions& o, const B
   result.soil_conductivity_kg_s_m3 = k_soil;
   result.soil_diffusivity_m2_s = diffusivity;
 
-  // radius of the contact: pi r0^2 = A_v ("disk", reproduces Tracy's Table 6), or
-  // r0 = (A_v / (2 pi))^(1/2) as Eq. 2 is printed (a hemisphere of area A_v)
+  // radius of the contact r0: Appendix I writes the flux with r0, "the effective radius
+  // of the frog surface through which water and energy is conducted", and Eq. 2 with
+  // r0 = (A_v / (2 pi))^(1/2) (a hemisphere of area A_v); evaluated with pi r0^2 = A_v
+  // ("disk", the default, which reproduces Tracy's Table 6), or as Eq. 2 ("printed")
   if (o.uptake_radius == UptakeRadius::disk) {
     result.contact_radius_m = std::sqrt(geometry.contact_area / pi);
   } else {  // UptakeRadius::printed
@@ -93,13 +98,22 @@ SoilUptake soil_water_uptake(const Parameters& p, const ModelOptions& o, const B
     result.uptake_kg_s = result.uptake_equilibrium_kg_s;
     return result;
   }
-  // Tracy Eq. 2, the steady flux through the skin and the soil in series:
-  //   m_eq = (Psi_soil - Psi) / [1 / (2 pi r0^2 K_frog) + 1 / (2 pi r0 k_soil)]
+  // the steady flux through the skin and the soil in series. Tracy Eq. 2, as printed (p. 294):
+  //   m_eq = (Psi_soil - Psi_frog) {1 / (A_v K_frog) + 1 / [(2 pi A_v)^(1/2) k_soil]}
+  // and Eq. I-13, as printed (p. 326):
+  //   m_eq = (Psi_soil - Psi_frog) / [1 / (2 pi r0^2 K_frog) + 1 / (2 pi r0 k_soil)]
+  // evaluated as Eq. I-13. Eq. 2 is I-13 with r0 = (A_v / (2 pi))^(1/2), but multiplies
+  // by the sum of the two resistances where it must divide (a misprint: flux = potential
+  // difference / resistance)
   result.uptake_equilibrium_kg_s =
       potential_difference / (skin_resistance + 1.0 / (2.0 * pi * r0 * k_soil));
-  // Tracy Appendix I, the transient after the animal sits on the soil at t = 0:
-  //   m_s = m_eq [1 + (K_frog r0 / k_soil) exp(s^2) erfc(s)],
-  //   s = (1 + K_frog r0 / k_soil) (D t / r0^2)^(1/2)
+  // the transient after the animal sits on the soil at t = 0. Eq. I-13, as printed:
+  //   m_s = m_eq [1 + K_frog r0 exp(s)^2 erfc(s) / k_soil],
+  //   s = (1 + K_frog r0 / k_soil) (D T / r0^2)^(1/2)
+  // (Eq. 2 prints the same with exp(s^2) and r0 = (A_v / (2 pi))^(1/2)); evaluated with
+  // exp(s^2), as in Eq. 2 and in the solution of the heat equation it comes from
+  // (Carslaw and Jaeger 1959, which Tracy cites):
+  //   m_s = m_eq [1 + (K_frog r0 / k_soil) exp(s^2) erfc(s)]
   const double ratio = k_frog * r0 / k_soil;
   double factor = 1.0;
   if (diffusivity > 0.0 && std::isfinite(time_since_contact_s) && time_since_contact_s >= 0.0) {

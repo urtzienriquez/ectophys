@@ -27,8 +27,9 @@ SkinBalanceInputs prepare_skin_balance(const Parameters& p, const ModelOptions& 
   if (!std::isnan(c.temperature_water_C)) {
     // in water: the submerged part, A_w = f_sub (A_s + A_v), exchanges heat with the
     // water; radiation, convection and evaporation act on the part above it, so their
-    // areas are multiplied by 1 - f_sub
-    const double submerged = std::min(std::max(p.submerged_fraction, 0.0), 1.0);
+    // areas are multiplied by 1 - f_sub. At the surface f_sub = submerged_fraction; below
+    // it (water_depth_fraction > 0) the whole body is under water, f_sub = 1.
+    const double submerged = c.water_depth_fraction > 0.0 ? 1.0 : std::min(std::max(p.submerged_fraction, 0.0), 1.0);
     const double in_air = 1.0 - submerged;
     in.in_water = true;
     in.temperature_water_C = c.temperature_water_C;

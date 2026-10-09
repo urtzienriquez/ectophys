@@ -22,7 +22,7 @@ namespace ectophys {
 // Convection coefficients. convection = tracy_frog: Tracy's measured correlations
 // (Eqs. 14, 15; Fig. 10), Sh = h_D L / D_a = a Re^b, Nu = h_c L / k_a = c Re^d,
 // Re = v L / nu. convection = mixed: by shape (see parameters.h).
-// L is the convection length of the shape (L_sv for tracy_frog).
+// L is the convection length of the shape (L_sv for allometric with Tracy's correlations).
 struct ConvectionCoefficients {
   double heat_transfer_coefficient;  // h_c, W / (m2 K)
   double mass_transfer_coefficient;  // h_D, m / s

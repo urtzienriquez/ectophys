@@ -9,7 +9,6 @@
 namespace ectophys {
 
 double metabolic_heat(const Parameters& p, double temperature_core_C, double body_mass_g) {
-  if (!p.metabolism) return 0.0;
   if (temperature_core_C < 0.0) return 0.0001;  // too cold: minimal metabolism
   const double temperature = std::min(std::max(temperature_core_C, 1.0), 50.0);
   // Andrews and Pough (1985), as in NicheMapR: oxygen consumption
@@ -19,8 +18,8 @@ double metabolic_heat(const Parameters& p, double temperature_core_C, double bod
          p.metabolic_coefficient * std::pow(body_mass_g, p.metabolic_mass_exponent);
 }
 
-Respiration respiration(const Parameters& p, double metabolism_W, double temperature_core_C,
-                        const Conditions& c, const AirState& air) {
+Respiration respiration(const Parameters& p, double metabolism_W, double respiratory_quotient,
+                        double temperature_core_C, const Conditions& c, const AirState& air) {
   // The respiratory exchange of NicheMapR's ectotherm model: the ventilation that
   // supplies the oxygen demand, with water vapour in and out.
   Respiration result{0.0, 0.0};
@@ -53,7 +52,7 @@ Respiration respiration(const Parameters& p, double metabolism_W, double tempera
   // exhaled dry gas, the O2 consumed replaced by CO2 (respiratory quotient RQ):
   //   n_out = (n_O2,in - n_O2) + n_N2,in + (RQ n_O2 + n_CO2,in)
   const double air_out = (oxygen_in - oxygen_consumed) + nitrogen_in +
-                         (p.respiratory_quotient * oxygen_consumed + carbon_dioxide_in);
+                         (respiratory_quotient * oxygen_consumed + carbon_dioxide_in);
   // exhaled air saturated at the lung temperature: n_w,out = n_out e_sat / (P - e_sat)
   const double lung_vapour_pressure = saturation_vapour_pressure(lung_temperature);
   const double water_out = air_out * lung_vapour_pressure / (pressure - lung_vapour_pressure);

@@ -15,7 +15,10 @@ double water_potential(const Parameters& p, const ModelOptions& o, double hydrat
                              std::log(std::max(hydration, 1e-6)) / p.specific_hydration_per_J_kg;
     return std::min(potential, 0.0);
   }
-  // Tracy Eq. 19 (constant corrected, see parameters.h), Theta = 100 min(theta, 1):
+  // Tracy Eq. 19, as printed, the suction Psi_frog (bars) at the hydration level theta_frog (%):
+  //   Psi_frog = -0.000284802 theta^3 + 0.0773427 theta^2 - 7.03223 theta + 0.0214809
+  // evaluated with the constant corrected to 214.809 (parameters.h), in increasing powers,
+  // with Theta = 100 min(theta, 1) and the sign of a water potential (<= 0, J/kg):
   //   -Psi (bar) = c0 + c1 Theta + c2 Theta^2 + c3 Theta^3;  1 bar = 100 J/kg
   const double percent = std::min(hydration * 100.0, 100.0);
   double suction_bars = 0.0;

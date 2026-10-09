@@ -6,7 +6,7 @@ formulation, one taken from the ectotherm model of NicheMapR (Kearney and Porter
 2020) is used (air properties, metabolism, respiration, skin humidity from body water
 potential, eyes), with the sources NicheMapR follows cited in the code. Other body
 shapes, convection, internal conduction and water relations can be selected, so the same
-program simulates frogs, newts (lizard shape, frog skin) and lizards. The threshold
+program simulates frogs, newts and lizards. The threshold
 behaviour rules are NicheMapR's thermoregulation.
 
 ## Quick start (from R)
@@ -15,8 +15,10 @@ behaviour rules are NicheMapR's thermoregulation.
     source("ectophys/R/ectophys.R")          # compiles once, then loads from cache
     micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365,
                           runmoist = 1, runshade = 1, minshade = 0, maxshade = 90)
-    out <- run_model(micro, animal = "newt", shade = 50, standard_mass_g = 8,
-                     on_lethal_dehydration = "rehydrate")
+    site <- model_environment(micro)                                            # the environment
+    newt <- model_parameters("newt", standard_mass_g = 8, shade_percent = 50)   # the animal
+    settings <- model_settings(on_lethal_dehydration = "rehydrate")             # the run
+    out <- run_model(site, newt, settings)
     plot(out$time_s / 86400, out$temperature_core_C, type = "l")
 
 The model runs inside R (compiled with `Rcpp::sourceCpp`; needs the Rcpp package and a
@@ -24,26 +26,48 @@ C++ compiler) and returns a data frame directly, with no files written. The firs
 `source()` compiles the C++ code (about 10-30 s); the result is cached in
 `.rcpp_cache/` and rebuilt only when a file in `src/` changes. No `setwd()` is needed.
 
-- `run_model(x, animal, shade, mode, ...)`: `x` is a NicheMapR `micro` output or an
-  environment data frame. The result has one row per hour (`doy`, `hour`, temperatures,
-  body mass, hydration, water potential, every heat flux in W and water flux in g/min,
-  and the water exchanged since the start in g); `attr(out, "info")` says how the run
-  ended and `attr(out, "parameters")` holds the parameters used.
-- `shade` is any percent between the micro run's `minshade` and `maxshade`: each day the
-  microclimate is interpolated between the minimum- and maximum-shade outputs, and
-  solar radiation is multiplied by (1 - shade/100).
-- The site's soil hydraulic properties are taken from `micro` unless given.
-- `microhabitat` places the animal: `"surface"` (default), or a retreat (burrow) at a soil
+- `run_model(environment, parameters, settings)` runs three objects, each built by its
+  constructor (below), and nothing else. Three settings make independent choices, which
+  combine freely: `mode`, how the body temperature is found (`"transient"`, integrated
+  through time; `"steady_state"`, the steady state of every hour; `"given"`, read from a
+  column `temperature_core_C` of the table, e.g. measured); `deb`, the energy budget
+  (below); and behaviour (`regulation`, from a `micro` output). The result has one row per
+  hour (`doy`, `hour`, temperatures, body mass, hydration, water potential, every heat flux
+  in W and water flux in g/min, and the water exchanged since the start in g);
+  `attr(out, "info")` says how the run ended and `attr(out, "parameters")` and
+  `attr(out, "settings")` hold the values used.
+- The usual place of the animal (where it is without behaviour, and returns to with it) is
+  a set of parameters: `microhabitat`, `shade_percent` at the surface, and
+  `water_depth_fraction` in water.
+- The parameter `shade_percent` is any percent between the micro run's `minshade` and
+  `maxshade`: each day the microclimate is interpolated between the minimum- and
+  maximum-shade outputs, and solar radiation is multiplied by (1 - shade/100).
+- The site's soil hydraulic properties are taken from `micro` unless given in
+  `model_environment()`.
+- The parameter `microhabitat` places the animal: `"surface"` (default), `"water"` (below), or a retreat (burrow) at a soil
   node, `"retreat_open_10cm"` under open ground or `"retreat_shade_10cm"` under shaded
   ground (any depth of `micro$DEP`): air and substrate at the soil temperature of the node,
   the humidity of the soil air, still air, the thermal radiation of the soil, no sun.
-- `environment_from_micro(micro, shade, microhabitat = ...)` does the conversion on its
-  own, for inspection or for building modified environments.
-- `water_conserving = TRUE` reduces the exposed skin to
-  `water_conserving_exposed` of normal (and the contact area by
-  `water_conserving_contact`); both are 1 (no change) until set.
+- `environment_at(environment, animal)` gives the table of the conditions at the usual
+  place of an animal, the environment of a run without behaviour, for inspection.
+- Two calculations are not runs: `body_geometry(parameters, standard_mass_g)` (areas,
+  lengths, volume and internal conductances for each mass) and
+  `core_from_skin(environment, parameters, settings)` (the core temperature from a
+  measured skin temperature, Tracy's Table 3).
+- Body states are named changes of the body that the animal can take, postures or
+  physiological states, combined with any orientation to the sun:
+  `body_states = c(body_state("water_conserving", exposed = 0.764, when = "dry"),
+  body_state("flattened", silhouette = 1.3, contact = 1.5, when = "cold"),
+  body_state("cocoon", exposed = 0.5, skin_resistance_s_m = 2000, when = "dry"))`.
+  `exposed`, `contact` and `silhouette` are factors on the usual body (the parts must fit
+  the body: exposed plus contact at most the total area, a silhouette at most half the
+  visible area); `solar_absorptivity`, `skin_resistance_s_m` and `skin_wet_fraction` replace
+  the parameter while the state is taken; `when` (hot, cold, dry) says for which unmet
+  needs behaviour tries it, in the order given. `body_state` is the usual state
+  (`"usual"`, no change, or a named one); `"pressed"` (contact x 1.2, NicheMapR's) is built in
+  for the threshold rules.
 - Without behaviour an amphibian in the open dies of dehydration within hours on a
-  sunny day; `on_lethal_dehydration = "rehydrate"` resets it to full hydration and
+  sunny day; the setting `on_lethal_dehydration = "rehydrate"` resets it to full hydration and
   counts the event, so a whole year can be simulated.
 
 ## Names
@@ -56,9 +80,12 @@ Names say what a value is and group with the part of the model it belongs to:
   `humidity_*`, `active_*`, `skin_*`, `eyes_*`, `uptake_*`, `soil_*`, `area_*`, `solar_*`,
   `longwave_*`, `solver_*`. A temperature that only sets one process stays in that
   process's group (`eyes_open_min_C`, `uptake_warm_C`).
-- The bare group word switches a process on or chooses its formulation: `metabolism`,
-  `respiration`, `urination`, `thermoregulation`, `hydroregulation` (TRUE/FALSE); `shape`,
-  `conduction`, `convection`, `water_potential`, `silhouette` (text).
+- The bare group word switches a process on or chooses its formulation: `respiration`,
+  `urination` (TRUE/FALSE); `regulation` (the names of what is regulated), `deb`,
+  `drinking`, `feeding`, `metabolism`, `shape`, `conduction`, `convection`,
+  `water_potential`, `silhouette`, `behaviour_active`, `behaviour_shelter` (names). A choice
+  of formulation or rule set is always a name, so that a new one is added without changing
+  the old ones (a name in `core/options.cpp` and a case in its module).
 - The unit is the suffix (`_C`, `_s`, `_g`, `_W`, `_g_min`, `_percent`, `_J_kg`, ...);
   fractions and coefficients have none. A rate and its total since the start differ only
   by the unit: `evaporation_g_min` and `evaporation_g`.
@@ -66,42 +93,97 @@ Names say what a value is and group with the part of the model it belongs to:
   microhabitat.
 - A quantity has the same name as a parameter, an environment column, an output column
   and in the C++ code.
+- R functions whose names start with a dot are internal.
 
 In the C++ code every equation is written in a comment where it is computed, with its
 source (Tracy's equation number, or the paper or book it comes from).
 
-## Parameters
+## Parameters, settings and environment
 
-Any parameter can be given to `run_model()` by name; parameters not given take their
-defaults:
+Every value of the model is of one of three kinds (`model_values()`, column `kind`), and a
+run takes one object of each:
 
-    model_parameter_table()                 # every parameter: group, default, description
+| kind | what | built by |
+|---|---|---|
+| parameters | the animal: body, skin, physiology, thermal and water limits, behavioural strategy (rules, refuges, where it forages and spawns, its usual place), how fast it drinks and when it is thirsty, DEB parameters | `model_parameters()`, `model_life_cycle()`, `amp_parameters()` |
+| settings | how the model runs: which processes are on and how they are computed (`regulation`, `deb`, `drinking`, `feeding`, `metabolism`, `respiration`, the formulations of the physics), the mode, the starting state, what to do at lethal dehydration or when a pond dries, the solver | `model_settings()` |
+| environment | the site: a NicheMapR `micro` output or a table, and what it does not give: soil hydraulics, substrate, a pond, water speed, turbulence (`convection_enhancement`), food (`deb_X`, by place and hourly; `deb_f`), water to drink | `model_environment()` |
+
+A choice that switches a process on or says how to compute it is a setting; what describes
+the animal, a formulation measured on or fitted to it among them (Tracy's convection and
+conduction, the water-potential curve), is a parameter.
+
+The three constructors are used the same way: the first argument is what to start from,
+and every argument after it is a change, `name = value` or a list of them, applied from
+left to right. A value not given keeps its built-in default (for the animal, Tracy's 60 g
+leopard frog).
+
+| constructor | starts from |
+|---|---|
+| `model_parameters()` | a preset name, a file of `key = value` lines, or another animal |
+| `model_settings()` | a file or other settings |
+| `model_environment()` | a NicheMapR `micro` output, an environment data frame, or another environment (nothing: only conditions, for `run_deb()`) |
+
+    model_values()                          # every value: kind, type, group, default, description
+    site <- model_environment(micro)
     newt <- model_parameters("newt", standard_mass_g = 8, skin_resistance_s_m = 20)
-    out  <- run_model(micro, shade = 0, parameters = newt)
+    pale_newt <- model_parameters(newt, solar_absorptivity = 0.9)    # a variant
+    steady <- model_settings(mode = "steady_state")
+    out <- run_model(site, model_parameters(pale_newt, shade_percent = 50), steady)
+    rocky <- model_environment(site, substrate_conductivity_W_m_K = 2)
+    out <- run_model(rocky, newt, steady)
+    rules <- list(behaviour_active = "thresholds", behaviour_shelter = "thresholds")
+    lizard <- model_parameters("lizard", rules, temperature_preferred_C = 32)  # a reusable list
 
-`model_parameters(preset, ...)` starts from the built-in defaults (Tracy's 60 g leopard
-frog), applies the preset, then the values given; unknown names and wrong types are
-errors. Presets (`preset_parameters()` in `R/ectophys.R`):
+Unknown names, values of another kind and wrong types are errors; `print()` lists the
+values set and where each came from (`[newt]`, `[given]`, ...). `run_model()` takes no
+other values, so every run says which site, which animal and which settings it uses.
+
+Every value has a type (column `type`): `number`, `numbers` (a numeric vector), `flag`
+(TRUE or FALSE), `text` (one name) or `texts` (a character vector of names, e.g.
+`refuges = c("water", "soil")`, whose order matters where it is an order of preference).
+An empty vector is none. In a file, list items are separated by commas
+(`refuges = water, soil`).
+
+A preset is a file of the parameters of an animal in `presets/` (`model_presets()`), in the
+format the command-line program also reads; any other file of an animal is used the same
+way:
 
 | preset | animal |
 |---|---|
 | `frog` | Tracy's leopard frog (the built-in defaults) |
-| `newt` | lizard-shaped body, mixed convection and uniform-heat-generation conduction, frog skin and water relations |
-| `lizard` | a 40 g lizard: the default animal of NicheMapR's ectotherm model |
+| `newt` | a 5 g newt, an amphibian: Tracy's convection, internal conduction, skin and water relations, with the urodele area of Whitford and Hutchison (1967), the snout-vent length and metabolism of alpine newts and the thermal limits of newts (sources and ASSUMED values in `presets/newt.txt`) |
+| `lizard` | a 40 g lizard: the default animal of NicheMapR's ectotherm model, with its allometric body (the desert iguana of `GEOM.f`) |
 
-The defaults and descriptions come from the C++ code itself, so R and C++ always agree.
+A species with measured areas is an allometric body with its own coefficients (`area_total_*`,
+`area_contact_*`, `snout_vent_*`, `silhouette_*`, `shape_solid`), best kept in a preset of
+its own with their sources, e.g. `presets/salamander.txt`; then
+`model_parameters("salamander")`.
+
+The defaults, kinds and descriptions come from the C++ code itself, so R and C++ always
+agree.
 
 ## Behaviour
 
-With `thermoregulation = TRUE` and/or `hydroregulation = TRUE` (and a `micro` output of
-NicheMapR's microclimate model, from which the microhabitats are built), the animal chooses
+With the setting `regulation`, the names of what the animal regulates (`"temperature"`
+and/or `"water"`), and an environment from a `micro` output of NicheMapR's microclimate
+model (from which the microhabitats are built), the animal chooses
 every hour where to be:
 its posture, the shade at the surface (any value between the micro run's minimum and
-maximum shade), or a retreat at one of `retreat_depths_cm` (under open or shaded ground,
-`retreat_ground`).
+maximum shade), or a refuge: a retreat at one of `retreat_depths_cm` (empty, the default:
+every soil node of the micro run below the surface, whatever its `DEP`; under open or shaded
+ground, `retreat_ground = c("open", "shaded")`) or the water. The refuges it can use are
+the parameter `refuges`, in the order it tries them: `"soil"` (the default), `"water"`, e.g.
+`c("water", "soil")`.
 
-    lizard <- run_model(micro, animal = "lizard", thermoregulation = TRUE,
-                        temperature_precision = 1, on_lethal_dehydration = "rehydrate")
+The choice is split in two rule sets, each chosen by name and both parameters of the
+animal (behavioural traits): `behaviour_active`, in the active periods, decides whether the
+animal stays at the surface (and how) or shelters; `behaviour_shelter` decides which refuge
+it takes when it shelters, outside its active periods or when the surface fails. The
+defaults are `"target_range"` and `"first_in_range"`, described below.
+
+    lizard <- run_model(model_environment(micro), model_parameters("lizard", temperature_precision = 1),
+                        model_settings(regulation = "temperature", on_lethal_dehydration = "rehydrate"))
     table(lizard$microhabitat); mean(lizard$active)
 
 - It keeps its body temperature within `T_pref - (1 - p)(T_pref - VT_min)` to
@@ -110,41 +192,74 @@ maximum shade), or a retreat at one of `retreat_depths_cm` (under open or shaded
   its hydration above `hydration_voluntary_min` (once below it, until back at
   `hydration_resume`). `regulation_priority` says which need comes first when not both
   can be met.
-- Options are tried in order: the `microhabitat` and `shade` it returns to, staying, a
-  posture, the shade that just brings its temperature to the edge of the range, the
-  retreats from the shallowest to the deepest (re-chosen every hour). The first that is
-  predicted to meet both targets at the end of the hour is taken; otherwise the one that
-  misses least.
+- Options are tried in order: the `microhabitat` and `shade_percent` it returns to, staying, a
+  posture, the shade that just brings its temperature to the edge of the range, then the
+  refuges in their order, the retreats from the shallowest to the deepest (re-chosen every
+  hour). The first that is predicted to meet both targets at the end of the hour is taken;
+  otherwise the one that misses least.
+- `behaviour_shelter`: `"first_in_range"` takes the first refuge that meets both targets
+  (the same targets as when active; so the shallowest, not the wettest); `"wettest"` takes
+  the refuge with the wettest soil (the highest soil water potential; the water has 0)
+  among those whose predicted temperature is between `temperature_critical_min_C` and
+  `temperature_critical_max_C` (if none, the closest to them), an amphibian seeking moist
+  soil; `"thresholds"` is NicheMapR's (below). The wettest is ranked by the soil, not by the
+  water gained in the hour: a hydrated animal loses water to any soil, fastest to the
+  wettest, which conducts best, but over days it comes to equilibrium with its soil.
 - Each option is predicted from one evaluation of the model: the core balance is
   linearised with the model's time constant, and the water balance taken at the mean
-  temperature of the hour. A year takes about 1.6-2.2 times as long as without behaviour.
+  temperature of the hour. A year takes about 1.2-1.9 times as long as without behaviour.
 - Outputs add `microhabitat`, `shade_percent`, `retreat_depth_cm`, `retreat_shaded`,
-  `orientation`, `water_conserving`, `active` and `in_water`; `attr(out, "info")` adds
+  `orientation`, `body_state` (its name), `active` and `in_water`; `attr(out, "info")` adds
   `hours_surface`, `hours_retreat`, `hours_water` and `hours_active`.
-- `explain_behaviour(micro, animal, doy, hour, temperature_core_C, hydration, ...)`
-  lists the options considered at one hour, their predictions and the choice.
+- `explain_behaviour(environment, parameters, settings, doy, hour, now = list(temperature_core_C = 30, hydration = 1))`
+  explains one decision: every step of the rules in words (the targets, the period, each check
+  with its numbers and outcome), every option predicted with its step and predictions, and the
+  place chosen.
 - The voluntary and preferred temperatures and hydration limits default to those of the
   lizard preset (24, 34, 30 C; 0.85): they must be set for amphibians.
-- `active_day`, `active_twilight`, `active_night` (default all TRUE) restrict when the
-  animal can be at the surface; any combination can be set. With the threshold rules an
-  animal active only at twilight is allowed at the surface at every hour.
-- Water: `micro$temperature_water_C` (one value per hour of `metout`) gives the microclimate a
-  pond or stream. `microhabitat = "water"` fixes the animal in it; with the target_range rules,
-  `water_refuge = TRUE` makes it a refuge, tried before the soil retreats. In water a
-  fraction `submerged_fraction` of the area exchanges heat with the water (free and forced
-  convection in water, `water_speed_m_s`) and takes up water; the rest has the air above.
-  Outputs: `microhabitat = "water"`, `in_water`, and the heat from the water to the skin,
-  `water_to_skin_W`.
-- `retreat_depths_cm = numeric(0)`: no retreats; the animal stays at
-  the surface and regulates by posture and shade only.
-- `behaviour_rules = "thresholds"` uses instead the thermoregulation of NicheMapR's
+- `active_periods` (default `c("day", "twilight", "night")`) restricts when the animal can
+  be at the surface; any combination can be set, e.g. `"night"`, `c("twilight", "night")`.
+  With the threshold rules an animal active only at twilight is allowed at the surface at
+  every hour.
+- Water: conditions of the environment, one value per hour of the microclimate, give the
+  site a pond or stream: `temperature_water_surface_C` and `temperature_water_bottom_C`
+  and, optionally, `water_depth_cm` (0 = dry). Between the surface and the bottom the
+  temperature is linear in the depth (condition `water_profile`;
+  `"mixed"` makes it uniform at the mean when the surface water is denser, as a pond
+  overturns). An animal in water is at a depth fraction, 0 at the surface to 1 at the
+  bottom (usual depth `water_depth_fraction`). At the surface a fraction
+  `submerged_fraction` of the area is under water and the rest has the air above; deeper,
+  all of it. The submerged part exchanges heat with the water (free and forced convection
+  in water, `water_speed_m_s`) and takes up water. `microhabitat = "water"` fixes the animal
+  in it; with behaviour, `refuges = c("water", "soil")` makes it a refuge, tried before the
+  soil retreats, and `active_places = "water"` makes it where the animal is active: there it
+  thermoregulates by its depth, within `water_depth_range` (e.g. `c(0, 1)` the whole
+  column; a single depth, no thermoregulation), as it does by the shade at the surface.
+  When the pond dries, an animal in it dies (setting `on_dry_pond = "stop"`) or waits on
+  the dry bed (`"surface"`). Outputs: `microhabitat = "water"`, `in_water`,
+  `water_depth_fraction`, `temperature_water_C` (where the animal is) and the heat from the
+  water to the skin, `water_to_skin_W`; the run information adds `hours_dry_bed`.
+- `pond_from_soil(micro, depth_cm = 30, surface_cm = 2.5, ground = "shaded")` approximates
+  a pond without a pond model, as conditions for `model_environment(micro, pond_from_soil(micro))`:
+  the surface and bottom water are the soil at those depths
+  (not below 0 C), and with `depth_from_pool = TRUE` the depth is the water pooled by the
+  microclimate model (`POOLDEP`), so that the pond can dry; after Enriquez-Urzelai et al.
+  (2019). Soil does not mix as water does: measured water temperatures are better.
+- Small animals in water have time constants of seconds to a minute; a transient run
+  then takes many integration steps (a 0.5 g tadpole: about 4 s a year), and
+  `mode = "steady_state"` gives the same choices about ten times faster.
+- `refuges = character(0)`: no refuges (an empty `retreat_depths_cm` is every soil node, not none);
+  the animal stays at the surface and regulates by posture and shade only.
+- `behaviour_active = "thresholds"` and `behaviour_shelter = "thresholds"` use instead the
+  thermoregulation of NicheMapR's
   ectotherm model (Kearney and Porter 2020), taken from its source code: thresholds on the
   steady state of each option, with emergence only from a burrow above
   `temperature_emergence_min_C`, basking down to `temperature_basking_min_C` normal
   to the sun and pressed against warmer ground, shade in steps of `shade_step_percent`,
   rules for the night, and the burrow depth from the soil temperature between
-  `temperature_critical_min_C` and CT_max - (CT_max - VT_max) / 2. The default,
-  `behaviour_rules = "target_range"`, is the rule set described above.
+  `temperature_critical_min_C` and CT_max - (CT_max - VT_max) / 2 (the threshold shelter
+  ignores the water). The rule sets combine freely, e.g. NicheMapR's at the surface with
+  the wettest shelter.
 - `mode = "steady_state"` with a microclimate solves a steady state every hour at the place
   chosen; with the threshold rules it reproduces NicheMapR's ectotherm model (run at
   steady state) for its default lizard: the same kind of place in all but 3 of 8760 hours,
@@ -153,20 +268,151 @@ maximum shade), or a retreat at one of `retreat_depths_cm` (under open or shaded
 - Transient output rows are recorded at the end of each hour, before the decision for the
   next: the place in a row is that of the hour that ends. Steady-state rows give the place
   of their own hour.
-- `silhouette = "normal_parallel"` gives the tracy_frog shape silhouettes normal and
-  parallel to the sun (Eq. 11 at 0 and 90 deg, their mean on average), so that it
-  can change its orientation.
+- `silhouette = "normal_parallel"` gives the frog (the allometric shape with Tracy's
+  Eq. 11) silhouettes normal and parallel to the sun (Eq. 11 at 0 and 90 deg, their mean
+  on average), so that it can change its orientation.
+
+## Drinking
+
+An animal can drink where and when there is free water (`src/physiology/drinking.*`).
+Whether and how it drinks is the setting `drinking`:
+- `"none"`, the default;
+- `"rate"`, a flux into the body in Eq. 1 at `drinking_rate` (a fraction of the standard
+  mass per hour) times the water available;
+- `"refill"`, the deficit drunk at once at the start of an hour where there is water, as
+  NicheMapR does.
+
+How fast it drinks (`drinking_rate`) and when it is thirsty are parameters of the animal:
+it drinks below `drinking_hydration_start`, until full, with its body temperature at or
+above CT_min. The water available (0-1) is that of the place: 1 in the
+water, 0 in a retreat. At the surface it comes from the environment condition
+`drinking_water`; water is there when any of these holds:
+- `"always"`, the default;
+- `"rain"`: the rain of the last `drinking_rain_hours` is at least `drinking_rain_mm`. The
+  rain is NicheMapR's `RAINFALL`, or the column `rainfall_mm`.
+- `"dew"`: from an hour with dew until `drinking_dew_hours` after it. The dew is NicheMapR's
+  `DEW` or the column `dew_mm_h`, else the ground at or below the dew point.
+- `"hours"`: the hours of the day `drinking_hours`.
+- `"given"`: `drinking_water_available`, one value or one per hour, between 0 and 1 for
+  less water.
+
+A thirsty animal that regulates its hydration goes where it can drink, because the
+predictions of its choice include the water drunk.
+
+    out <- run_model(model_environment(micro, drinking_water = c("rain", "dew")), model_parameters("lizard"),
+                     model_settings(regulation = c("temperature", "water"), drinking = "rate"))
+    attr(out, "info")[c("drinking_g", "drinking_refills")]
+
+## Energy budget (DEB)
+
+The setting `deb = "std"` adds the standard dynamic energy budget model (Kooijman 2010) to
+a run, in any mode, with or without behaviour: reserve, structure, maturity and
+reproduction buffer, with an optional stomach (`feeding = "stomach"`) and the ageing
+module. The energy budget sets
+the standard mass (the DEB wet mass, which grows), the metabolic heat and the oxygen
+consumption, and adds the water of food and metabolism to the water balance; the animal
+forages where it can (`foraging_places`: `"surface"`, the default, as NicheMapR, and
+optionally `"retreat"`, e.g. amphibians feeding underground, and `"water"`) when within its voluntary
+temperatures and hydration (and, with a stomach, not satiated), and lays a clutch when its
+buffer holds one (`deb_reproduction = "clutches"`, the default) or, as a male, releases the
+whole buffer every hour (`"continuous"`, counted as `reproduction_released_J`, not eggs). All its rates share one temperature correction, so it runs in
+physiological time: the heat budget integrates it, and the budget advances once an hour.
+The water balance then includes the free water of the food processed (`deb_d_X`: the
+food's dry density; the rest is water), the metabolic water of the mass balance, and the
+water of the faeces (`deb_faeces_water`) and urine (`deb_urine_water`); the nitrogenous
+waste is set by its composition `deb_n_N` (ammonia, urea or uric acid, as DEBtool's
+`get_N_waste`: amphibians ureotelic, reptiles uricotelic), whose enthalpy follows from it,
+and the respiration exhales the CO2 of the budget (its respiratory quotient).
+The parameters of the model are named `deb_` plus their symbol in Add-my-Pet and DEBtool
+(`deb_p_Am`, `deb_v`, `deb_kap`, `deb_E_Hb`, `deb_T_A`, ...), in its units (cm, J, d, K,
+rates at `deb_T_ref`), so that an Add-my-Pet entry maps one to one:
+`amp_parameters("Ichthyosaura alpestris", base = "newt")` puts them on an animal, from the
+collection `allStat.Rda` (`amp_entry()` gives the whole entry), or from a DEBtool
+estimation of one's own, `amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt")`
+(read with the R package R.matlab; p_Am = z p_M / kappa, as those files have no p_Am). The switches (`deb`,
+`feeding`), the metabolic heat (`metabolism = "auto"`, the default: that of the budget when
+it runs, otherwise the allometry; or `"none"`), the initial state (`deb_start`, ...) and
+the formulations (`deb_c_T`) are settings. `deb` names the model: `"none"` (the default),
+`"std"` (the standard model) or `"romoli"`, the standard model with the
+metamorphosis of anuran tadpoles of Romoli et al. (2025): from `deb_E_Hc` (Gosner stage
+42) to `deb_E_Hj` (stage 46) the tadpole does not feed and recycles structure into
+reserve at constant reserve density (efficiency `deb_kap_V`), and from birth to the end of
+the climax kappa falls with the body temperature (`deb_b_N`); see
+paper/docs/deb_comparison_with_romoli.pdf. The food is a condition of the environment: its
+density `deb_X` where the animal forages (infinite, unlimited, by default), with
+`deb_X_surface`, `deb_X_retreat` and `deb_X_water` where it differs, each a single value or
+one per hour; the animal's half-saturation coefficient `deb_K` (a parameter, in the units
+of X) turns it into the scaled functional response f = deb_f X / (X + K), and `deb_f`
+(1 by default, above 1 for food better than the reference f = 1 of the parameters) scales
+the functional response without changing the food. The temperature
+correction factor `deb_c_T` is DEBtool's `tempcorr` (default) or `tempcorr_old`
+(NicheMapR's). The zoom factor `deb_zoom` (1 by default; NicheMapR's `z.mult`) gives a
+bigger or smaller version of the species by DEB's covariation rules ({p_Am} and {p_Xm}
+times z, the maturity thresholds times z^3, a given E_0 times z^4). Males are not a zoom:
+they share the egg and the maturity at birth, and differ by {p_Am} = z_m [p_M] / kappa,
+with z_m the males' zoom factor (`deb_z_m`), when the entry has it (the DEBtool
+estimations of both sexes do; allStat does not): `amp_parameters(..., sex = "male")` gives
+the male, {p_Am} and {p_Xm} times z_m / z, the males' puberty threshold E_Hpm, and the
+buffer released continuously (`deb_reproduction = "continuous"`), only where and when he
+can spawn (`spawning_places`, e.g. in a breeding period of a life cycle; see below). The defaults are the lizard Eulamprus quoyii of Add-my-Pet, the species of
+NicheMapR's DEB vignette. The egg reserve E_0 is computed unless given. The initial state
+and the outputs keep descriptive names (`structure_cm3`, `reserve_J`, `maturity_J`, ...).
+
+    out <- run_model(model_environment(micro, deb_f = 0.8),
+                     model_parameters("lizard", behaviour_active = "thresholds",
+                                      behaviour_shelter = "thresholds"),
+                     model_settings(regulation = "temperature", deb = "std", feeding = "stomach"))
+    # the energy budget alone, from an egg, at a body temperature series (hourly)
+    egg <- run_deb(rep(25, 24 * 365), model_parameters("lizard"), model_settings(deb_start = "egg"))
+
+A life cycle is an animal and how it differs (a list of changes to it) at each stage of its
+life, set by the energy budget from its maturity: embryo (E_H < E_Hb), larva (to
+metamorphosis, `deb_E_Hj`, from Add-my-Pet), juvenile (to puberty) and adult; a stage not
+given is the animal as it is. Periods (days of the year or any hours, at some stages)
+give it other changes, e.g. adults in the pond in the breeding season. Every hour the
+animal is the first period that holds, otherwise its stage; the state carries over, and
+all share the settings, the environment conditions and the energy budget's parameters.
+`spawning_places` says where clutches are laid, or a male releases his buffer (e.g.
+`"water"`; `character(0)`: nowhere). The output adds `life_stage` and `period`, and the
+information `animal_changes`.
+
+    in_pond <- list(microhabitat = "water", active_places = "water", refuges = character(0))
+    life <- model_life_cycle(newt, embryo = in_pond, larva = in_pond,
+                             periods = list(breeding = model_period(in_pond, stages = "adult",
+                                                                    doy = 80:172)))
+    site <- model_environment(micro, pond_from_soil(micro))
+    out <- run_model(site, life, model_settings(mode = "steady_state", deb = "std", deb_start = "egg"))
+    # a male that releases his buffer only in the pond, in the breeding season
+    male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
+    male_life <- model_life_cycle(male, adult = list(spawning_places = character(0)),
+      periods = list(breeding = model_period(c(in_pond, list(spawning_places = "water")),
+                                             stages = "adult", doy = 80:173)))
+
+`run_deb(temperature_C, parameters, settings, model_environment(deb_f = 0.8))` runs the
+energy budget alone (`mode = "given"`, the standard model unless the settings name
+another): it needs only the body temperature (and whether the animal forages, TRUE or FALSE, in each interval). The DEB columns of a row
+are the state at its time and what happened over the interval that ended there, in every
+mode. The comparison with NicheMapR's DEB model is in
+`paper/docs/deb_comparison_with_nichemapr.tex`.
 
 ## Command-line program
 
     make            # creates bin/ectophys (no dependencies)
-    bin/ectophys - ENVIRONMENT_CSV OUTPUT_CSV [key=value ...]
+    bin/ectophys PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
+    bin/ectophys geometry PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [key=value ...]
+    bin/ectophys core_from_skin PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
     bin/ectophys --defaults
 
-- The first argument is `-` (built-in defaults) or a `key = value` file; every
-  parameter can be given as `key=value`.
-- `mode` selects the calculation: `transient` (core temperature and body water through
-  time), `steady_state`, `core_from_skin` (Tracy's Table 3 check), `geometry`.
+- PARAMETER_FILE holds the parameters of the animal, `key = value` lines (a preset such as
+  `presets/newt.txt`, your own file, or `-` for the built-in defaults); the optional
+  SETTINGS_FILE holds settings; each file may hold only values of its kind. Any value
+  (parameter, setting or environment condition) can be given as `key=value`.
+- `mode` says how the body temperature is found: `transient`, `steady_state` or `given`
+  (columns `time_s`, `temperature_core_C` and `foraging`; with the weather columns the
+  heat and water fluxes at that temperature, with `deb=std` the energy budget);
+  `deb=std` (or `deb=romoli`) adds the energy budget in any mode.
+- `geometry` and `core_from_skin`, before the files, are the two calculations that are not
+  runs (for `geometry`, ENVIRONMENT_CSV may be `-`, or give a column `standard_mass_g`).
 - ENVIRONMENT_CSV columns are documented in `src/io/environment.h` (SI units).
 - OUTPUT_CSV gets the same columns as `run_model()`; `OUTPUT_CSV.info` records the
   parameters used and whether the animal reached lethal dehydration.
@@ -175,8 +421,10 @@ maximum shade), or a retreat at one of `retreat_depths_cm` (under open or shaded
 
     Rscript tests/run_tests.R
 
-runs 78 reference cases (every preset and mode, every value of every option, a retreat,
-the water-conserving posture and behaviour, transient and at steady state; the
+runs 104 reference cases (every preset, mode and calculation, every value of every option, a retreat,
+body states (postures, a colour change, a cocoon), behaviour transient and at steady state, the energy
+budget alone and coupled, ponds with a water column, a drying pond, and life cycles with
+stages and a breeding period; the
 environments are stored in `tests/data/`, so NicheMapR is not needed). It compares them
 with `tests/reference/` to a relative tolerance of 1e-12, checks the parameter table, and
 reports the run time of year-long runs. `tests/make_reference.R` rewrites the references;
@@ -195,9 +443,12 @@ the properties of the animal itself.
 | `src/core/options.*` | the formulation options (shape, convection, ...) as enums, resolved once from the text parameters |
 | `src/core/animal.*` | the model state: core balance Eq. 7, water budget Eq. 1, fluxes, steady-state solvers |
 | `src/core/simulation.*` | the run modes (transient, steady state, core from skin, geometry), results in memory |
-| `src/body/geometry.*` | body shapes: Tracy's frog (Eqs. 8-13), lizard, cylinder, ellipsoid, custom allometry; areas, lengths, silhouettes; postures |
-| `src/behaviour/behaviour.*` | the hourly choice of place and posture (thermoregulation, hydroregulation) |
-| `src/microhabitats/microhabitats.*` | the environment of the surface at any shade, the water and retreats at soil nodes, from a microclimate model output |
+| `src/core/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal, and the parameters of each hour |
+| `src/body/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes; postures |
+| `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water) |
+| `src/deb/energy_budget.*` | the DEB models (the setting `deb`: the standard model, and `romoli`, with the metamorphosis climax and kappa(T)): reserve, structure, maturity, reproduction, stomach, ageing; temperature correction; egg reserve |
+| `src/deb/mass_balance.*` | the mass and heat balance of the energy budget: food, faeces, CO2, H2O, O2, nitrogenous waste, heat |
+| `src/microhabitats/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil nodes, from a microclimate model output |
 | `src/physics/radiation.*` | absorbed radiation Eq. 5, sky radiation |
 | `src/physics/conduction.*` | core to skin and substrate to core: Tracy's hemispheres (Eqs. 6, 7) and uniform heat generation |
 | `src/physics/convection.*` | convection Eqs. 14-15 (Tracy) and mixed free and forced convection by shape; convection in water |
@@ -208,6 +459,7 @@ the properties of the animal itself.
 | `src/physics/constants.h` | physical constants |
 | `src/physiology/metabolism_respiration.*` | metabolism and respiratory heat and water loss (Tracy's M and L V (rho_l - rho_a)) |
 | `src/physiology/water_potential.*` | body water potential against hydration: Tracy's Eq. 19 or specific hydration |
+| `src/physiology/drinking.*` | drinking: the water to drink of every hour (always, rain, dew, hours, given), thirst, the drinking rate |
 | `src/numerics/ode_solver.*` | Dormand-Prince 5(4) integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration) |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, or from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/io/parameters.*` | every parameter with its default and description; `key = value` files |
@@ -252,6 +504,8 @@ few rules so that it stays fast; keep them when changing it:
 - Functions called inside the root finder are inlined: the root finder is a template
   (`numerics/root_finding.h`) and `evaporation()` is defined in `physics/evaporation.h`.
 - No memory is allocated and no strings are compared in the inner loop.
+- A life cycle builds its animals (and their behaviour) once, one per distinct parameter
+  set; the animal of the hour is a pointer, changed only when the stage or period changes.
 - The transient run owns its loop: the integrator (`numerics/ode_solver.h`) is advanced to
   each output and environment time (`advance_to`) and returns at lethal dehydration, where
   the run rehydrates the animal (`set_state`) and continues, without restarting.
@@ -275,6 +529,18 @@ times; measure before and after a change that could affect speed.
   0 C (`skin_below_zero`).
 - Radiation given per unit area (Tables 4, 5, 7) is applied to F A_s; Eq. 5 terms from
   diffuse sources are also multiplied by F so absorption and emission are consistent.
+- Eq. 5 prints alpha sigma (A5 R_g + A6 R_s), but R_g and R_s are fluxes and Tracy's R_s
+  (Brunt) already contains sigma T_a^4: no sigma is used. The ground reflects S cos z + s,
+  not S + s, and the transmitted term a4 t A4 (S + s) is a factor 1 - c + c t of every
+  solar term (cover fraction c, transmissivity t).
+- "Other areas" prints the upper half of the body as (A_s + A_v)/0.5, which doubles it;
+  (A_s + A_v)/2 is used, and (A_s + A_v)/2 - A_v for the lower half.
+- Eq. 2 prints the equilibrium flux as the potential difference times the two
+  resistances; Eq. I-13 divides by them, and is used. Eq. I-13 prints exp(s)^2 where Eq. 2
+  prints exp(s^2); exp(s^2) is used.
+
+Each of Tracy's equations is written in the code twice, as printed and as evaluated,
+with the differences, where it is computed.
 
 ## References
 
@@ -295,11 +561,16 @@ times; measure before and after a change that could affect speed.
 - Dormand, J. R. and Prince, P. J. (1980). A family of embedded Runge-Kutta formulae.
   Journal of Computational and Applied Mathematics 6: 19-26; Hairer, E., Norsett, S. P.
   and Wanner, G. (1993). Solving Ordinary Differential Equations I. Springer.
+- Kooijman, S. A. L. M. (2010). Dynamic Energy Budget Theory for Metabolic Organisation.
+  3rd edition. Cambridge University Press.
 - Kearney, M. R. and Porter, W. P. (2017). NicheMapR - an R package for biophysical
   modelling: the microclimate model. Ecography 40: 664-674.
 - Kearney, M. R. and Porter, W. P. (2020). NicheMapR - an R package for biophysical
   modelling: the ectotherm and Dynamic Energy Budget models. Ecography 43: 85-96.
 - Kreith, F. (1965). Principles of Heat Transfer. International Textbook Co.
+- Marques, G. M., Augustine, S., Lika, K., Pecquerie, L., Domingos, T. and Kooijman,
+  S. A. L. M. (2018). The AmP project: comparing species on the basis of dynamic energy
+  budget parameters. PLoS Computational Biology 14: e1006100.
 - McAdams, W. H. (1954). Heat Transmission. McGraw-Hill.
 - Porter, W. P., Mitchell, J. W., Beckman, W. A. and DeWitt, C. B. (1973). Behavioral
   implications of mechanistic ecology. Oecologia 13: 1-54.
@@ -307,6 +578,11 @@ times; measure before and after a change that could affect speed.
   utilization, and distributional limits. In Lizard Ecology, Harvard University Press.
 - Press, W. H., Teukolsky, S. A., Vetterling, W. T. and Flannery, B. P. (1992). Numerical
   Recipes in C. 2nd edition. Cambridge University Press.
+- Sharpe, P. J. H. and DeMichele, D. W. (1977). Reaction kinetics of poikilotherm
+  development. Journal of Theoretical Biology 64: 649-670.
+- Sousa, T., Domingos, T. and Kooijman, S. A. L. M. (2008). From empirical patterns to
+  theory: a formal metabolic theory of life. Philosophical Transactions of the Royal
+  Society B 363: 2453-2464.
 - Tracy, C. R. (1976). A model of the dynamic exchanges of water and energy between a
   terrestrial amphibian and its environment. Ecological Monographs 46: 293-326.
 - Tracy, C. R., Welch, W. R., Pinshow, B., Kearney, M. R. and Porter, W. P. (2016).

@@ -1,0 +1,3 @@
+# Tracy's (1976) 60 g leopard frog, Rana pipiens: the built-in defaults, so this file sets nothing.
+# A preset holds the parameters of an animal (kind "parameters" in bin/ectophys --defaults); use it
+# as the PARAMETER_FILE of the program or as a layer of model_parameters() in R.

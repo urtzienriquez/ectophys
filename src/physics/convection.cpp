@@ -73,10 +73,14 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
   in.water_vapour_diffusivity = air.water_vapour_diffusivity;
 
   if (o.convection == Convection::tracy_frog) {
-    // Tracy Eqs. 14 and 15 (Fig. 10), measured on wet plaster models:
-    //   Sh = h_D L_sv / D_a = a Re^b,  Nu = h_c L_sv / k_a = c Re^d,
-    //   with a, b, c, d = 0.760, 0.500, 0.880, 0.500 below Re = 2000 and
-    //   0.216, 0.667, 0.258, 0.667 above
+    // Tracy Eqs. 14 and 15, as printed (pp. 302-303), measured on wet plaster models:
+    //   Sh = a Re^b,  Nu = c Re^d
+    // with Sh = h_D L_sv / D_a, Nu = h_c L_sv / k_a, Re = L_sv v / nu (Symbols) and the
+    // constants of Fig. 10: a, b, c, d = 0.760, 0.500, 0.880, 0.500 for Re < 2000 and
+    // 0.216, 0.667, 0.258, 0.667 for Re > 2000. Evaluated as printed, then multiplied by
+    // convection_enhancement (1 by default) and bounded below by free convection from a
+    // sphere (convection_floor; in still air the printed forms go to zero); the air
+    // properties are those of NicheMapR (air_properties.h), where Tracy used tables
     in.mixed = false;
     if (in.reynolds < p.reynolds_transition) {
       in.forced_sherwood = p.sherwood_a_low * std::pow(in.reynolds, p.sherwood_b_low);
@@ -96,7 +100,8 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
     in.forced_nusselt = p.convection_enhancement * forced_convection_nusselt(o.shape, in.reynolds);
     in.forced_sherwood = 0.0;  // from the mixed Nusselt number
     in.convection_floor = false;
-    in.free_convection_sphere = o.shape == Shape::tracy_frog || o.shape == Shape::ellipsoid;
+    in.free_convection_sphere = o.shape == Shape::ellipsoid ||
+                                (o.shape == Shape::allometric && o.shape_solid == ShapeSolid::sphere);
   }
   return in;
 }

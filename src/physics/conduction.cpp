@@ -25,7 +25,10 @@ double hemisphere_shape_factor(double inner_area, double outer_area) {
 double core_to_skin_conductance(const Parameters& p, const ModelOptions& o, const BodyGeometry& g) {
   const double k = p.tissue_conductivity_W_m_K;
   if (o.conduction == Conduction::tracy_hemisphere) {
-    // Tracy Eqs. 6 and 7: K_cs = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t
+    // Tracy Eqs. 6 and 7, as printed: the conduction from the core to the exposed skin is
+    //   J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (T_c - T_s)
+    // evaluated as printed, as a conductance: K_cs = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t,
+    // with J = 2.4 (Eqs. 12 and 13) and A_c fitted (geometry.cpp)
     const double j = p.conduction_correction;
     return j * hemisphere_shape_factor(g.core_area, g.exposed_area) * k;
   }
@@ -37,8 +40,9 @@ double core_to_skin_conductance(const Parameters& p, const ModelOptions& o, cons
   //   S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
   const double r = g.conduction_radius;
   if (o.shape == Shape::ellipsoid) return 2.0 * k * g.volume / g.ellipsoid_shape_term;
-  if (o.shape == Shape::tracy_frog) return 6.0 * k * g.volume / (r * r);  // as a sphere
-  return 4.0 * k * g.volume / (r * r);                                     // as a cylinder
+  const bool sphere = o.shape == Shape::allometric && o.shape_solid == ShapeSolid::sphere;
+  if (sphere) return 6.0 * k * g.volume / (r * r);  // as a sphere
+  return 4.0 * k * g.volume / (r * r);              // as a cylinder
 }
 
 double substrate_to_core_hemisphere_conductance(const Parameters& p, const ModelOptions& o,
@@ -46,8 +50,11 @@ double substrate_to_core_hemisphere_conductance(const Parameters& p, const Model
   if (o.conduction != Conduction::tracy_hemisphere) return 0.0;
   const double k = p.tissue_conductivity_W_m_K;
   const double j = p.conduction_correction;
-  // Tracy Eq. 7: K_vc = (J / 2) [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t; the 1/2 because
-  // half of the contact area is taken at the substrate temperature and half at the core
+  // Tracy Eq. 7, as printed: the conduction from the substrate to the core is
+  //   1/2 J [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t (T_v - T_c)
+  // evaluated as printed, as a conductance: K_vc = (J / 2) [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t;
+  // the 1/2 because half of the contact area is taken at the substrate temperature and
+  // half at the core (p. 298)
   return 0.5 * j * hemisphere_shape_factor(g.contact_area, g.core_area) * k;
 }
 

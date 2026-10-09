@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <sstream>
 #include <stdexcept>
 
 #include "../physics/air_properties.h"
@@ -31,6 +33,36 @@ const SoilProfile& soil_under(const Microclimate& climate, bool shaded_ground) {
 
 }  // namespace
 
+MicrohabitatKind microhabitat_kind(const std::string& name) {
+  if (name == "surface") return MicrohabitatKind::surface;
+  if (name == "water") return MicrohabitatKind::water;
+  if (name.compare(0, 8, "retreat_") == 0) return MicrohabitatKind::retreat;
+  throw std::invalid_argument("microhabitat must be surface, water, retreat_open_<depth>cm or "
+                              "retreat_shade_<depth>cm, not " + name);
+}
+
+size_t soil_node_at(const Microclimate& climate, double depth_cm, const std::string& what) {
+  for (size_t node = 0; node < climate.depths_cm.size(); ++node) {
+    if (std::fabs(climate.depths_cm[node] - depth_cm) < 1e-9) return node;
+  }
+  // the depths as a reader writes them (2.5, not 2.500000)
+  std::ostringstream message;
+  message << what << ": no soil node at " << depth_cm << " cm; the microclimate's nodes are at ";
+  for (size_t node = 0; node < climate.depths_cm.size(); ++node) {
+    message << (node ? ", " : "") << climate.depths_cm[node];
+  }
+  message << " cm (NicheMapR's DEP)";
+  throw std::invalid_argument(message.str());
+}
+
+std::vector<double> soil_depths_below_surface(const Microclimate& climate) {
+  std::vector<double> depths;
+  for (double depth : climate.depths_cm) {
+    if (depth > 0.0) depths.push_back(depth);
+  }
+  return depths;
+}
+
 Microhabitat parse_microhabitat(const std::string& name, const Microclimate& climate,
                                      size_t surface_node) {
   Microhabitat place;
@@ -40,7 +72,7 @@ Microhabitat parse_microhabitat(const std::string& name, const Microclimate& cli
     return place;
   }
   if (name == "water") {
-    if (climate.temperature_water_C.empty()) {
+    if (!climate.has_water()) {
       throw std::invalid_argument("microhabitat water needs the water temperature in the microclimate");
     }
     place.kind = MicrohabitatKind::water;
@@ -54,15 +86,10 @@ Microhabitat parse_microhabitat(const std::string& name, const Microclimate& cli
   if ((is_open || is_shade) && length > 2 && name.compare(length - 2, 2, "cm") == 0) {
     const size_t start = is_open ? open.size() : shade.size();
     const double depth = std::stod(name.substr(start, length - 2 - start));
-    for (size_t node = 0; node < climate.depths_cm.size(); ++node) {
-      if (std::fabs(climate.depths_cm[node] - depth) < 1e-9) {
-        place.kind = MicrohabitatKind::retreat;
-        place.node = node;
-        place.shaded_ground = is_shade;
-        return place;
-      }
-    }
-    throw std::invalid_argument("microhabitat " + name + ": no soil node at that depth");
+    place.kind = MicrohabitatKind::retreat;
+    place.node = soil_node_at(climate, depth, "microhabitat " + name);
+    place.shaded_ground = is_shade;
+    return place;
   }
   throw std::invalid_argument("microhabitat must be surface, water, retreat_open_<depth>cm or "
                               "retreat_shade_<depth>cm, not " + name);
@@ -115,6 +142,10 @@ EnvironmentRow surface_row(const Microclimate& m, size_t i, double shade, size_t
     row.push_back({"substrate_conductivity_W_m_K",
                    mix_soil(m.open_soil.thermal_conductivity_W_m_K, m.shaded_soil.thermal_conductivity_W_m_K)});
   }
+  if (has(m.deb_X_surface)) row.push_back({"deb_X", m.deb_X_surface[i]});
+  if (has(m.rainfall_mm)) row.push_back({"rainfall_mm", m.rainfall_mm[i]});
+  if (has(m.dew_mm_h)) row.push_back({"dew_mm_h", m.dew_mm_h[i]});
+  if (has(m.drinking_water_available)) row.push_back({"drinking_water_available", m.drinking_water_available[i]});
   return row;
 }
 
@@ -144,14 +175,27 @@ EnvironmentRow retreat_row(const Microclimate& m, size_t i, size_t node, bool sh
   if (has(soil.thermal_conductivity_W_m_K, node)) {
     row.push_back({"substrate_conductivity_W_m_K", soil.thermal_conductivity_W_m_K[node][i]});
   }
+  if (has(m.deb_X_retreat)) row.push_back({"deb_X", m.deb_X_retreat[i]});
   return row;
 }
 
-EnvironmentRow water_row(const Microclimate& m, size_t i) {
-  if (m.temperature_water_C.size() != m.hours()) {
+double water_temperature_C(const Microclimate& m, size_t i, double d, WaterProfile profile) {
+  const double surface = m.temperature_water_surface_C[i], bottom = m.temperature_water_bottom_C[i];
+  // water is densest at about 3.98 C (density about rho_max (1 - a (T - 3.98)^2)), so the
+  // surface water is the denser when |T_surface - 3.98| < |T_bottom - 3.98|: then a pond
+  // overturns, and "mixed" takes it uniform at the mean, (T_surface + T_bottom) / 2
+  if (profile == WaterProfile::mixed && std::fabs(surface - 3.98) < std::fabs(bottom - 3.98)) {
+    return 0.5 * (surface + bottom);
+  }
+  // linear in the depth: T(d) = T_surface + d (T_bottom - T_surface)
+  return surface + d * (bottom - surface);
+}
+
+EnvironmentRow water_row(const Microclimate& m, size_t i, double depth_fraction, WaterProfile profile) {
+  if (m.temperature_water_surface_C.size() != m.hours() || m.temperature_water_bottom_C.size() != m.hours()) {
     throw std::invalid_argument("the microclimate has no water temperature for every hour");
   }
-  const double water = m.temperature_water_C[i];
+  const double water = water_temperature_C(m, i, depth_fraction, profile);
   // above the water: the air, sky and sun of the surface at minimum shade
   EnvironmentRow row = surface_row(m, i, m.shade_min_percent[i], 0);
   for (auto& value : row) {
@@ -168,23 +212,41 @@ EnvironmentRow water_row(const Microclimate& m, size_t i) {
   if (!has_potential) row.push_back({"soil_water_potential_J_kg", 0.0});
   if (!has_conductivity) row.push_back({"substrate_conductivity_W_m_K", 0.6});  // water, W / (m K)
   row.push_back({"temperature_water_C", water});
+  row.push_back({"water_depth_fraction", depth_fraction});
+  // the food of the water, not that of the surface above it
+  for (auto& value : row) {
+    if (std::string(value.first) == "deb_X") value.second = std::numeric_limits<double>::quiet_NaN();
+  }
+  if (has(m.deb_X_water)) {
+    bool replaced = false;
+    for (auto& value : row) {
+      if (std::string(value.first) == "deb_X") {
+        value.second = m.deb_X_water[i];
+        replaced = true;
+      }
+    }
+    if (!replaced) row.push_back({"deb_X", m.deb_X_water[i]});
+  }
   return row;
 }
 
-static EnvironmentRow place_row(const Microclimate& m, const Microhabitat& place, double shade_percent, size_t i) {
+static EnvironmentRow place_row(const Microclimate& m, const Microhabitat& place, double position, size_t i,
+                                WaterProfile profile) {
   switch (place.kind) {
-    case MicrohabitatKind::surface: return surface_row(m, i, shade_percent, place.node);
+    case MicrohabitatKind::surface: return surface_row(m, i, position, place.node);
     case MicrohabitatKind::retreat: return retreat_row(m, i, place.node, place.shaded_ground);
-    case MicrohabitatKind::water: return water_row(m, i);
+    case MicrohabitatKind::water: return water_row(m, i, position, profile);
   }
   throw std::logic_error("unknown microhabitat");
 }
 
 std::vector<std::pair<std::string, std::vector<double>>> microhabitat_environment(
-    const Microclimate& climate, const Microhabitat& place, double shade_percent) {
+    const Microclimate& climate, const Microhabitat& place, double shade_percent, double depth_fraction,
+    WaterProfile profile) {
   std::vector<std::pair<std::string, std::vector<double>>> columns;
+  const double position = place.kind == MicrohabitatKind::water ? depth_fraction : shade_percent;
   for (size_t i = 0; i < climate.hours(); ++i) {
-    const EnvironmentRow row = place_row(climate, place, shade_percent, i);
+    const EnvironmentRow row = place_row(climate, place, position, i, profile);
     if (i == 0) {
       for (const auto& value : row) columns.push_back({value.first, {}});
     }
@@ -193,29 +255,36 @@ std::vector<std::pair<std::string, std::vector<double>>> microhabitat_environmen
   return columns;
 }
 
-PlaceConditions::PlaceConditions(const Microclimate& climate) : climate_(climate) {
+PlaceConditions::PlaceConditions(const Microclimate& climate, WaterProfile water_profile)
+    : climate_(climate), water_profile_(water_profile) {
   for (size_t i = 0; i < climate.hours(); ++i) times_.push_back(static_cast<double>(i) * 3600.0);
 }
 
-Conditions PlaceConditions::row(const Microhabitat& place, double shade_percent, size_t hour) const {
-  return conditions_from_row(place_row(climate_, place, shade_percent, hour));
+Conditions PlaceConditions::row(const Microhabitat& place, double position, size_t hour) const {
+  Conditions c = conditions_from_row(place_row(climate_, place, position, hour, water_profile_));
+  if (!drinking_surface_.empty()) {
+    // the water to drink: that of the surface, free water in the water, none in a retreat
+    c.drinking_water_available = place.kind == MicrohabitatKind::surface ? drinking_surface_[hour]
+                                 : place.kind == MicrohabitatKind::water ? 1.0
+                                                                         : 0.0;
+  }
+  return c;
 }
 
-Conditions PlaceConditions::conditions_at(const Microhabitat& place, double shade_percent,
-                                          double time_s) const {
+Conditions PlaceConditions::conditions_at(const Microhabitat& place, double position, double time_s) const {
   const TimeInterval interval = find_time_interval(times_, time_s);
-  if (interval.position != TimeInterval::Position::between) return row(place, shade_percent, interval.upper);
-  return interpolate_conditions(row(place, shade_percent, interval.upper - 1),
-                                row(place, shade_percent, interval.upper), time_s);
+  if (interval.position != TimeInterval::Position::between) return row(place, position, interval.upper);
+  return interpolate_conditions(row(place, position, interval.upper - 1), row(place, position, interval.upper),
+                                time_s);
 }
 
-Conditions PlaceConditions::at(const Microhabitat& place, double shade_percent, double time_s) {
+Conditions PlaceConditions::at(const Microhabitat& place, double position, double time_s) {
   const TimeInterval interval = find_time_interval(times_, time_s);
-  if (interval.position != TimeInterval::Position::between) return row(place, shade_percent, interval.upper);
+  if (interval.position != TimeInterval::Position::between) return row(place, position, interval.upper);
   auto same = [&](const Interval& kept) {
     return kept.valid && kept.upper == interval.upper && kept.place.kind == place.kind &&
            kept.place.node == place.node && kept.place.shaded_ground == place.shaded_ground &&
-           (place.kind != MicrohabitatKind::surface || kept.shade_percent == shade_percent);
+           (place.kind == MicrohabitatKind::retreat || kept.position == position);
   };
   for (const Interval& kept : recent_) {
     if (same(kept)) return interpolate_conditions(kept.start, kept.end, time_s);
@@ -224,10 +293,10 @@ Conditions PlaceConditions::at(const Microhabitat& place, double shade_percent, 
   next_ = 1 - next_;
   kept.valid = true;
   kept.place = place;
-  kept.shade_percent = shade_percent;
+  kept.position = position;
   kept.upper = interval.upper;
-  kept.start = row(place, shade_percent, interval.upper - 1);
-  kept.end = row(place, shade_percent, interval.upper);
+  kept.start = row(place, position, interval.upper - 1);
+  kept.end = row(place, position, interval.upper);
   return interpolate_conditions(kept.start, kept.end, time_s);
 }
 

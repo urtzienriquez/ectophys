@@ -18,10 +18,15 @@
 
 namespace ectophys {
 
-// Terms of the energy balance of the exposed skin, Tracy Eq. 6:
+// Terms of the energy balance of the exposed skin, Tracy Eq. 6, as printed (p. 297):
+//   Q_abs + J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (T_c - T_s)
+//     = epsilon sigma A_s F T_s^4 + h_c A_s (T_s - T_a) + L h_D A_s (rho_s - rho_a)
+// evaluated as printed out of water, with the conduction as a conductance:
 //   Q_abs + K_cs (T_c - T_s) = epsilon sigma F A_s T_s^4 + h_c A_s (T_s - T_a)
 //                              + L h_D A_s (rho_s - rho_a)
-// with K_cs = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (conduction.h). In water
+// with K_cs = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (conduction.h), Q_abs from
+// radiation.h and the evaporation of Eq. 3 as evaluated in evaporation.h (wet fraction,
+// skin resistance, eyes, skin humidity). In water
 // (Conditions::temperature_water_C given), the submerged part of the body
 // (submerged_fraction of the total area, A_w) also exchanges heat with the water,
 // h_w A_w (T_w - T_s), and the terms with the air above (radiation, convection,

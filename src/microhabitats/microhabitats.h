@@ -10,10 +10,14 @@
 //                          and substrate at the soil temperature of the node, the humidity of
 //                          the soil air, still air, and the thermal radiation of the
 //                          surrounding soil (no sun)
-//   water                  a pond or stream at the hourly water temperature of the
-//                          microclimate (temperature_water_C): the submerged part of the
-//                          body exchanges heat with the water, the rest has the air, sky and
-//                          sun of the surface at minimum shade; free water to take up
+//   water                  a pond or stream at any depth between its surface and its
+//                          bottom (the depth fraction, 0 to 1), at the hourly water
+//                          temperatures of the microclimate at the surface and at the bottom
+//                          (water_profile between them): the submerged part of the body
+//                          exchanges heat with the water, the rest (at the surface only) has
+//                          the air, sky and sun of the surface at minimum shade; free water
+//                          to take up. With an hourly pond depth, the water is there only
+//                          when the depth is above 0.
 // Each function returns the environment of one hour (one row of the environment table),
 // so that the same code builds whole tables and the environment of the hour chosen by
 // behaviour.
@@ -25,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/options.h"
 #include "../io/environment.h"
 
 namespace ectophys {
@@ -57,8 +62,21 @@ struct Microclimate {
   std::vector<double> depths_cm;            // of the soil nodes
   SurfaceWeather open, shaded;              // shaded is empty without a shade run
   SoilProfile open_soil, shaded_soil;
-  std::vector<double> temperature_water_C;  // per hour; empty without water
+  // the pond, per hour (empty without water): the water temperature at the surface and at
+  // the bottom, and the depth (cm; empty = always water, 0 = dry)
+  std::vector<double> temperature_water_surface_C, temperature_water_bottom_C;
+  std::vector<double> water_depth_cm;
+  // the food density per hour at the surface, in the retreats and in the water (the energy
+  // budget); empty = the scalar environment conditions
+  std::vector<double> deb_X_surface, deb_X_retreat, deb_X_water;
+  // drinking (empty = not given): the rain of the hour (mm), the dew fall (mm/h; NicheMapR's
+  // DEW) and the water to drink at the surface given by the user (0-1)
+  std::vector<double> rainfall_mm, dew_mm_h, drinking_water_available;
   size_t hours() const { return solar_global_W_m2.size(); }
+  bool has_water() const { return !temperature_water_surface_C.empty(); }
+  bool water_present(size_t hour) const {
+    return has_water() && (water_depth_cm.empty() || water_depth_cm[hour] > 0.0);
+  }
 };
 
 enum class MicrohabitatKind { surface, retreat, water };
@@ -68,10 +86,21 @@ struct Microhabitat {
   size_t node = 0;            // soil node: of the substrate at the surface, of the retreat
   bool shaded_ground = false; // retreats: under the maximum shade
 };
+// The soil node of the microclimate at a depth (cm), or an error that names `what` asks for
+// it and lists the depths of the nodes (NicheMapR's DEP).
+size_t soil_node_at(const Microclimate& climate, double depth_cm, const std::string& what);
+// The depths of the soil nodes below the surface (the retreats an animal can use when
+// retreat_depths_cm is empty: every one).
+std::vector<double> soil_depths_below_surface(const Microclimate& climate);
+
 // "surface" (with the substrate at soil node `surface_node`, 0 = the surface) or
 // "retreat_open_<d>cm" / "retreat_shade_<d>cm" for a depth d of the microclimate.
 Microhabitat parse_microhabitat(const std::string& name, const Microclimate& climate,
                                      size_t surface_node = 0);
+
+// The kind of place a microhabitat name stands for (surface, water or retreat_*), without
+// a microclimate; throws on an unknown name.
+MicrohabitatKind microhabitat_kind(const std::string& name);
 
 // One environment row: column names and values, in the order of the environment table.
 using EnvironmentRow = std::vector<std::pair<const char*, double>>;
@@ -79,36 +108,46 @@ EnvironmentRow surface_row(const Microclimate& climate, size_t hour, double shad
                            size_t substrate_node);
 EnvironmentRow retreat_row(const Microclimate& climate, size_t hour, size_t node,
                            bool shaded_ground);
-EnvironmentRow water_row(const Microclimate& climate, size_t hour);
+// in water at depth fraction d (0 surface, 1 bottom)
+EnvironmentRow water_row(const Microclimate& climate, size_t hour, double depth_fraction, WaterProfile profile);
+// the water temperature at depth fraction d of the hour
+double water_temperature_C(const Microclimate& climate, size_t hour, double depth_fraction, WaterProfile profile);
 
 // The whole environment table (columns by name, in order) of a place; shade_percent is
-// used at the surface only.
+// used at the surface only, depth_fraction in water only.
 std::vector<std::pair<std::string, std::vector<double>>> microhabitat_environment(
-    const Microclimate& climate, const Microhabitat& place, double shade_percent);
+    const Microclimate& climate, const Microhabitat& place, double shade_percent, double depth_fraction,
+    WaterProfile profile);
 
 // The conditions of a place through time, interpolated between the hourly rows as the
 // environment table does (io/environment.h). at() keeps the rows of the two most recent
 // hour intervals, because the integrator asks for the same hour many times; conditions_at()
-// computes them every time (for predictions of other places).
+// computes them every time (for predictions of other places). `position` is the shade
+// (percent) at the surface and the depth fraction in water; it is not used in a retreat.
 class PlaceConditions {
  public:
-  explicit PlaceConditions(const Microclimate& climate);
+  PlaceConditions(const Microclimate& climate, WaterProfile water_profile);
   const std::vector<double>& times() const { return times_; }
   const Microclimate& climate() const { return climate_; }
-  Conditions at(const Microhabitat& place, double shade_percent, double time_s);
-  Conditions conditions_at(const Microhabitat& place, double shade_percent, double time_s) const;
-  Conditions row(const Microhabitat& place, double shade_percent, size_t hour) const;
+  Conditions at(const Microhabitat& place, double position, double time_s);
+  Conditions conditions_at(const Microhabitat& place, double position, double time_s) const;
+  Conditions row(const Microhabitat& place, double position, size_t hour) const;
+  // drinking: the water to drink at the surface in every hour (physiology/drinking.h); in
+  // the water it is 1, in a retreat 0. Not set: no column (NaN).
+  void set_drinking_water(std::vector<double> surface) { drinking_surface_ = std::move(surface); }
 
  private:
   struct Interval {
     bool valid = false;
     Microhabitat place;
-    double shade_percent = 0.0;
+    double position = 0.0;
     size_t upper = 0;
     Conditions start, end;
   };
   const Microclimate& climate_;
+  WaterProfile water_profile_;
   std::vector<double> times_;
+  std::vector<double> drinking_surface_;
   Interval recent_[2];
   int next_ = 0;
 };

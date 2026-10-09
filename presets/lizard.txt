@@ -1,0 +1,46 @@
+# A 40 g lizard: the default animal of NicheMapR's ectotherm model (Kearney and Porter 2020), a skink.
+# Power functions a W^b: W in g, areas in cm2.
+
+standard_mass_g = 40
+
+# ---- body: NicheMapR's lizard (GEOM.f, GEOMETRY = 3, the desert iguana; silhouettes after Porter and Tracy 1984) ----
+shape = allometric
+area_total_coefficient = 10.4713          # A = 10.4713 W^0.688
+area_total_exponent = 0.688
+area_contact_coefficient = 1.04713        # 10% of A (pct_cond = 10)
+area_contact_exponent = 0.688
+silhouette = allometric
+silhouette_normal_coefficient = 3.798     # normal to the sun: 3.798 W^0.683
+silhouette_normal_exponent = 0.683
+silhouette_parallel_coefficient = 0.694   # parallel to the sun: 0.694 W^0.743
+silhouette_parallel_exponent = 0.743
+shape_solid = cylinder                    # a cylinder of length 4 R
+orientation = average                     # mean of the two silhouettes
+view_factor = 0.844444444444444           # 0.76 / 0.9: sky and ground 0.4 each, emitting 0.4 A + 0.4 (A - A_v)
+body_density_kg_m3 = 1000
+
+# ---- heat transfer ----
+convection = mixed
+conduction = uniform_heat_generation
+tissue_conductivity_W_m_K = 0.5
+specific_heat_J_kg_K = 3073
+solar_absorptivity = 0.85
+longwave_absorptivity = 0.95
+longwave_emissivity = 0.95
+
+# ---- skin and water ----
+skin_wet_fraction = 0.001                 # pct_wet = 0.1 (%)
+skin_resistance_s_m = 0
+eyes_area_fraction = 0.0003               # pct_eyes = 0.03 (%)
+eyes_open_min_C = 17.5                    # from the basking minimum
+eyes_open_max_C = 34                      # to the voluntary maximum
+water_potential = specific_hydration
+water_potential_full_J_kg = -707
+specific_hydration_per_J_kg = 0.000304
+uptake_conductance_warm = 0               # no liquid uptake through the skin
+uptake_conductance_cold = 0
+hydration_lethal = 0.65
+
+# ---- behaviour (only with thermo- or hydroregulation) ----
+# the default temperatures and hydration limits are this lizard's
+regulation_priority = temperature

@@ -71,9 +71,14 @@ inline Evaporation evaporation(const EvaporationInputs& in, double temperature_s
   const double mass_transfer = mass_transfer_coefficient;                                // h_D
   // eyes, free water: m_eyes = A_eyes h_D (rho_s - rho_a)
   e.eyes_kg_s = in.eyes_area * mass_transfer * vapour_density_difference;
-  // Tracy Eq. 3, m_a = A_s h_D (rho_s - rho_a), with a wet fraction and the skin
-  // resistance in series with the boundary layer:
-  //   m_a = f_wet A_s (rho_s - rho_a) / (1 / h_D + r_skin)
+  // Tracy Eq. 3, as printed (p. 295):
+  //   m_a = A_s h_D (rho_s - rho_a),  rho_s at 100% humidity
+  // evaluated with a wet fraction and a skin resistance in series with the boundary
+  // layer, and the open eyes apart (above):
+  //   m_a = f_wet (A_s - A_eyes) (rho_s - rho_a) / (1 / h_D + r_skin),  rho_s = h_s rho_sat(T_s)
+  // which is the printed form with f_wet = 1 (default), r_skin = 0 (default), no open eyes
+  // (eyes_area_fraction = 0, default) and h_s = 100% (skin_humidity = saturated; the
+  // default, water_potential, gives h_s > 99% for a frog)
   const double skin_conductance = 1.0 / (1.0 / mass_transfer + in.skin_resistance_s_m);
   e.evaporation_kg_s = in.wet_area * skin_conductance * vapour_density_difference;
   // latent heat: q_evap = L(T_s) (m_a + m_eyes)

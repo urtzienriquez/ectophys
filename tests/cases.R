@@ -37,9 +37,9 @@ test_cases <- function() {
   summer_week_climate <- slice_microclimate(climate, 180 * 24 + seq_len(7 * 24 + 1))
 
   cases <- list()
-  add <- function(name, environment, mode, preset = "frog", ..., microclimate = NULL) {
+  add <- function(name, environment, mode, preset = "frog", ..., microclimate = NULL, life = NULL) {
     cases[[name]] <<- list(environment = environment, mode = mode, preset = preset,
-                           values = c(soil, list(...)), microclimate = microclimate)
+                           values = utils::modifyList(soil, list(...)), microclimate = microclimate, life = life)
   }
   for (preset in c("frog", "newt", "lizard")) {
     add(paste0(preset, "_year_open"), year_open, "transient", preset, on_lethal_dehydration = "rehydrate",
@@ -52,15 +52,24 @@ test_cases <- function() {
     add(paste0(preset, "_absorbed"), absorbed, "steady_state", preset)
     add(paste0(preset, "_stop"), summer_week, "transient", preset, on_lethal_dehydration = "stop")
   }
-  # every value of every option (frog preset unless the option needs another body)
+  # every value of every option (frog preset unless the option needs another body): the
+  # bodies, the allometric frog (Tracy's, the default), the allometric lizard (NicheMapR's)
+  # and the solids
+  lizard_body <- list(shape = "allometric", area_total_coefficient = 10.4713, area_total_exponent = 0.688,
+                      area_contact_coefficient = 1.04713, area_contact_exponent = 0.688,
+                      silhouette = "allometric", silhouette_normal_coefficient = 3.798,
+                      silhouette_normal_exponent = 0.683, silhouette_parallel_coefficient = 0.694,
+                      silhouette_parallel_exponent = 0.743, shape_solid = "cylinder")
+  bodies <- list(allometric_frog = list(shape = "allometric"), allometric_lizard = lizard_body,
+                 cylinder = list(shape = "cylinder"), ellipsoid = list(shape = "ellipsoid"))
   non_frog <- list(conduction = "uniform_heat_generation")
-  for (shape in c("tracy_frog", "lizard", "cylinder", "ellipsoid", "custom")) {
+  for (body in names(bodies)) {
     for (convection in c("tracy_frog", "mixed")) {
-      extra <- if (shape == "tracy_frog") list() else non_frog
-      do.call(add, c(list(paste("shape", shape, convection, sep = "_"), sample_rows, "steady_state", "frog",
-                          shape = shape, convection = convection), extra))
-      do.call(add, c(list(paste("week", shape, convection, sep = "_"), week, "transient", "frog",
-                          shape = shape, convection = convection, on_lethal_dehydration = "rehydrate"), extra))
+      extra <- c(bodies[[body]], if (body == "allometric_frog") list() else non_frog)
+      do.call(add, c(list(paste("shape", body, convection, sep = "_"), sample_rows, "steady_state", "frog",
+                          convection = convection), extra))
+      do.call(add, c(list(paste("week", body, convection, sep = "_"), week, "transient", "frog",
+                          convection = convection, on_lethal_dehydration = "rehydrate"), extra))
     }
   }
   for (posture in c("normal_to_sun", "parallel_to_sun", "average")) {
@@ -75,7 +84,7 @@ test_cases <- function() {
   for (value in c("campbell", "skin_limited")) add(paste0("soil_", value), week, "transient", "frog", soil_hydraulics = value)
   for (value in c("disk", "printed")) add(paste0("contact_", value), week, "transient", "frog", uptake_radius = value)
   add("no_floor", sample_rows, "steady_state", "frog", convection_floor = FALSE)
-  add("no_metabolism_respiration", sample_rows, "steady_state", "frog", metabolism = FALSE,
+  add("no_metabolism_respiration", sample_rows, "steady_state", "frog", metabolism = "none",
       respiration = FALSE)
   add("eyes_lizard_week", summer_week, "transient", "lizard")
   add("skin_resistance", week, "transient", "frog", skin_resistance_s_m = 300)
@@ -85,44 +94,53 @@ test_cases <- function() {
   add("newt_year_retreat_shade_10cm", year_retreat, "transient", "newt", on_lethal_dehydration = "rehydrate",
       output_interval_s = 21600)
   add("frog_retreat_steady", year_retreat[seq(1, nrow(year_retreat), by = 7), ], "steady_state", "frog")
-  add("water_conserving_frog", summer_week, "transient", "frog", water_conserving = TRUE,
-      water_conserving_exposed = 0.7, water_conserving_contact = 1.2,
+  add("water_conserving_frog", summer_week, "transient", "frog",
+      body_states = "water_conserving exposed=0.7 contact=1.2", body_state = "water_conserving",
       on_lethal_dehydration = "rehydrate")
-  add("water_conserving_newt", sample_rows, "steady_state", "newt", water_conserving = TRUE,
-      water_conserving_exposed = 0.6, water_conserving_contact = 1.5)
+  add("water_conserving_newt", sample_rows, "steady_state", "newt",
+      body_states = "water_conserving exposed=0.6 contact=1.2", body_state = "water_conserving")  # contact below A_c (Tracy's hemispheres)
   # behaviour (from the microclimate)
-  add("lizard_year_behaviour_precise", NULL, "transient", "lizard", thermoregulation = TRUE,
+  add("lizard_year_behaviour_precise", NULL, "transient", "lizard", regulation = "temperature",
       temperature_precision = 1, on_lethal_dehydration = "rehydrate", output_interval_s = 21600,
       microclimate = climate)
-  add("frog_year_behaviour", NULL, "transient", "frog", thermoregulation = TRUE, hydroregulation = TRUE,
+  add("frog_year_behaviour", NULL, "transient", "frog", regulation = c("temperature", "water"),
       temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30, temperature_preferred_C = 22,
-      water_conserving_exposed = 0.7, on_lethal_dehydration = "rehydrate", output_interval_s = 21600,
+      body_states = "water_conserving exposed=0.7 when=dry", on_lethal_dehydration = "rehydrate", output_interval_s = 21600,
       microclimate = climate)
-  add("newt_week_behaviour", NULL, "transient", "newt", thermoregulation = TRUE, hydroregulation = TRUE,
-      temperature_precision = 0.5, regulation_priority = "temperature", retreat_ground = "both",
+  # body states: postures for heat and cold (factors on the areas and silhouettes), a
+  # colour change (absorptivity) and a cocoon (skin resistance)
+  add("lizard_week_body_states", NULL, "transient", "lizard", regulation = "temperature",
+      body_states = c("flattened silhouette=1.3 contact=1.5 when=cold", "stilting contact=0.2 when=hot",
+                      "dark solar_absorptivity=0.95 when=cold"),
+      on_lethal_dehydration = "rehydrate", microclimate = summer_week_climate)
+  add("frog_week_cocoon", NULL, "transient", "frog", regulation = c("temperature", "water"),
+      temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30, temperature_preferred_C = 22,
+      body_states = "cocoon exposed=0.5 skin_resistance_s_m=2000 when=dry", on_lethal_dehydration = "rehydrate",
+      microclimate = summer_week_climate)
+  add("newt_week_behaviour", NULL, "transient", "newt", regulation = c("temperature", "water"),
+      temperature_precision = 0.5, regulation_priority = "temperature", retreat_ground = c("open", "shaded"),
       retreat_depths_cm = c(5, 20, 50), shade_percent = 30, on_lethal_dehydration = "rehydrate",
       microclimate = summer_week_climate)
-  add("lizard_year_threshold_rules", NULL, "transient", "lizard", thermoregulation = TRUE,
-      behaviour_rules = "thresholds", active_day = TRUE, active_twilight = FALSE, active_night = FALSE,
+  add("lizard_year_threshold_rules", NULL, "transient", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", active_periods = "day",
       on_lethal_dehydration = "rehydrate", output_interval_s = 21600, microclimate = climate)
   # steady state every hour with behaviour
-  add("lizard_year_threshold_rules_steady_state", NULL, "steady_state", "lizard", thermoregulation = TRUE,
-      behaviour_rules = "thresholds", active_day = TRUE, active_twilight = FALSE, active_night = FALSE,
+  add("lizard_year_threshold_rules_steady_state", NULL, "steady_state", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", active_periods = "day",
       microclimate = climate)
-  add("frog_year_threshold_rules_steady_state", NULL, "steady_state", "frog", thermoregulation = TRUE,
-      behaviour_rules = "thresholds", silhouette = "normal_parallel", microclimate = climate)
+  add("frog_year_threshold_rules_steady_state", NULL, "steady_state", "frog", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", silhouette = "normal_parallel", microclimate = climate)
   # threshold rules and activity periods: only crepuscular (active at every hour), nocturnal
   # and crepuscular, and no burrows (burrow = 0)
-  add("lizard_year_threshold_crepuscular_only", NULL, "steady_state", "lizard", thermoregulation = TRUE,
-      behaviour_rules = "thresholds", active_day = FALSE, active_twilight = TRUE, active_night = FALSE,
+  add("lizard_year_threshold_crepuscular_only", NULL, "steady_state", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", active_periods = "twilight",
       microclimate = climate)
-  add("frog_year_threshold_nocturnal", NULL, "steady_state", "frog", thermoregulation = TRUE,
-      behaviour_rules = "thresholds", silhouette = "normal_parallel", active_day = FALSE, active_twilight = TRUE,
-      active_night = TRUE, temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30,
+  add("frog_year_threshold_nocturnal", NULL, "steady_state", "frog", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", silhouette = "normal_parallel", active_periods = c("twilight", "night"), temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30,
       temperature_preferred_C = 22, temperature_basking_min_C = 10, temperature_emergence_min_C = 10,
       microclimate = climate)
-  add("lizard_year_threshold_no_burrow", NULL, "steady_state", "lizard", thermoregulation = TRUE,
-      behaviour_rules = "thresholds", retreat_depths_cm = numeric(0), microclimate = climate)
+  add("lizard_year_threshold_no_burrow", NULL, "steady_state", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", refuges = character(0), microclimate = climate)
   # water: a frog fixed in water (half a week of the year table, water at a daily cycle
   # between 18 and 24 C, 80% submerged), and a bullfrog with the water as a refuge in a
   # summer week of the microclimate
@@ -132,25 +150,189 @@ test_cases <- function() {
       hydration_initial = 0.9)
   water_climate <- summer_week_climate
   water_climate$temperature_water_C <- 21 + 3 * sin(2 * pi * (seq_along(water_climate$solar_global_W_m2) - 1) / 24 - 2.36)
-  add("bullfrog_week_water_refuge", NULL, "transient", "frog", standard_mass_g = 300, thermoregulation = TRUE,
-      hydroregulation = TRUE, water_refuge = TRUE, submerged_fraction = 0.9, temperature_preferred_C = 30,
+  add("bullfrog_week_water_refuge", NULL, "transient", "frog", standard_mass_g = 300, regulation = c("temperature", "water"), refuges = c("water", "soil"), submerged_fraction = 0.9, temperature_preferred_C = 30,
       temperature_voluntary_min_C = 26, temperature_voluntary_max_C = 33, temperature_precision = 0.5,
       on_lethal_dehydration = "rehydrate", microclimate = water_climate)
+  # ponds: the water of the microclimate at the open soil temperatures of 2.5 cm (surface)
+  # and 30 cm (bottom), not below 0 C; a tadpole that moves through the water column
+  # (steady state, a year), and in a summer week (transient, the mixed profile); and a pond
+  # that is dry from day 200 to day 260, where the tadpole waits on the dry bed
+  pond_climate <- climate
+  pond_climate$temperature_water_surface_C <- pmax(climate$open_soil_temperature_C[, 2], 0)
+  pond_climate$temperature_water_bottom_C <- pmax(climate$open_soil_temperature_C[, 7], 0)
+  tadpole <- list(standard_mass_g = 0.5, microhabitat = "water", active_places = "water", refuges = character(0),
+                  water_depth_fraction = 0.5, temperature_preferred_C = 24, temperature_voluntary_min_C = 15,
+                  temperature_voluntary_max_C = 30, temperature_precision = 1, regulation = "temperature")
+  do.call(add, c(list("tadpole_year_pond_steady", NULL, "steady_state", "newt", microclimate = pond_climate), tadpole))
+  do.call(add, c(list("tadpole_week_pond_mixed", NULL, "transient", "newt", water_profile = "mixed",
+                      microclimate = slice_microclimate(pond_climate, 180 * 24 + seq_len(7 * 24 + 1))), tadpole))
+  drying_climate <- pond_climate
+  drying_climate$water_depth_cm <- ifelse(seq_len(8760) > 200 * 24 & seq_len(8760) <= 260 * 24, 0, 30)
+  do.call(add, c(list("tadpole_year_pond_drying", NULL, "steady_state", "newt", on_dry_pond = "surface",
+                      microclimate = drying_climate), tadpole))
+  # life cycles (the energy budget sets the stage): from an egg on the pond bottom, a larva
+  # that moves through the water column (metamorphosis at E_Hj), then a juvenile on land;
+  # and an adult from puberty that is in the pond from day 80 to day 150 (a breeding
+  # period) and lays its clutches only there
+  in_pond <- list(microhabitat = "water", active_places = "water", refuges = character(0), water_depth_fraction = 1,
+                  foraging_places = "water", spawning_places = "water")
+  doy <- rep(1:365, each = 24)
+  add("life_cycle_egg_to_juvenile", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "egg", deb_E_Hj = 1000, temperature_voluntary_min_C = 10,
+      temperature_voluntary_max_C = 30, temperature_preferred_C = 22, on_lethal_dehydration = "rehydrate",
+      microclimate = pond_climate,
+      life = list(stages = list(embryo = c(in_pond, list(water_depth_range = c(1, 1))),
+                                larva = c(in_pond, list(water_depth_range = c(0, 1))), juvenile = list()),
+                  doy = doy))
+  add("life_cycle_romoli", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
+      deb = "romoli", metabolism = "deb", deb_start = "egg", deb_E_Hc = 920, deb_E_Hj = 1000,
+      deb_b_N = 20, temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30, temperature_preferred_C = 22,
+      on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
+      life = list(stages = list(embryo = c(in_pond, list(water_depth_range = c(1, 1))),
+                                larva = c(in_pond, list(water_depth_range = c(0, 1))), juvenile = list()),
+                  doy = doy))
+  add("life_cycle_breeding_period", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "puberty", feeding = "stomach", temperature_voluntary_min_C = 10,
+      temperature_voluntary_max_C = 30, temperature_preferred_C = 22, spawning_places = "water",
+      on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
+      life = list(stages = list(adult = list()),
+                  periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
+  # a male of the same: the reproduction buffer released continuously (deb_reproduction),
+  # in the pond in the breeding period only (spawning_places elsewhere none)
+  add("life_cycle_male_breeding", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "puberty", feeding = "stomach", deb_reproduction = "continuous",
+      temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30, temperature_preferred_C = 22,
+      spawning_places = character(0), on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
+      life = list(stages = list(adult = list()),
+                  periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
+  # the food density by place (f = deb_f X / (X + K)): richer at the surface than in the
+  # retreats; and hourly in the pond, rich in the first half of the year, for the breeding
+  # adults of the life cycle above
+  add("deb_food_by_place", NULL, "steady_state", "lizard", regulation = "temperature", deb = "std", metabolism = "deb",
+      deb_start = "birth", behaviour_active = "thresholds", behaviour_shelter = "thresholds",
+      foraging_places = c("surface", "retreat"), deb_X = 2, deb_K = 1, deb_X_retreat = 0.01, microclimate = climate)
+  add("life_cycle_food_in_water", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "puberty", feeding = "stomach", temperature_voluntary_min_C = 10,
+      temperature_voluntary_max_C = 30, temperature_preferred_C = 22, spawning_places = "water",
+      deb_X = 4, deb_K = 1, deb_X_water = rep(c(20, 0.5), each = 4380),
+      on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
+      life = list(stages = list(adult = list()),
+                  periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
   # a nocturnal toad whose usual place is its burrow at 30 cm: by day it returns there
-  add("toad_year_home_burrow", NULL, "transient", "frog", standard_mass_g = 49, thermoregulation = TRUE,
-      hydroregulation = TRUE, active_day = FALSE, active_twilight = FALSE, active_night = TRUE,
+  add("toad_year_home_burrow", NULL, "transient", "frog", standard_mass_g = 49, regulation = c("temperature", "water"), active_periods = "night",
       microhabitat = "retreat_open_30cm", retreat_depths_cm = c(5, 10, 30, 50), temperature_voluntary_min_C = 0,
       temperature_voluntary_max_C = 38, temperature_preferred_C = 33.5, on_lethal_dehydration = "rehydrate",
       output_interval_s = 21600, microclimate = climate)
+  # the wettest shelter: the newt of newt_week_behaviour; and a nocturnal frog, with the
+  # NicheMapR rules at the surface and the wettest refuge, the water first
+  add("newt_week_wettest_shelter", NULL, "transient", "newt", regulation = c("temperature", "water"),
+      temperature_precision = 0.5, regulation_priority = "temperature", retreat_ground = c("open", "shaded"),
+      retreat_depths_cm = c(5, 20, 50), shade_percent = 30, on_lethal_dehydration = "rehydrate",
+      behaviour_shelter = "wettest", temperature_critical_min_C = 0, temperature_critical_max_C = 32,
+      microclimate = summer_week_climate)
+  add("frog_week_thresholds_wettest", NULL, "transient", "frog", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "wettest", refuges = c("water", "soil"),
+      active_periods = c("twilight", "night"), retreat_ground = c("open", "shaded"),
+      retreat_depths_cm = c(2.5, 10, 30), temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30,
+      temperature_preferred_C = 22, temperature_basking_min_C = 10, temperature_emergence_min_C = 10,
+      temperature_critical_min_C = 2, temperature_critical_max_C = 35, on_lethal_dehydration = "rehydrate",
+      microclimate = water_climate)
   # behaviour that never needs to move: must equal lizard_year_open (checked by run_tests.R)
-  add("lizard_year_never_moves", NULL, "transient", "lizard", thermoregulation = TRUE,
+  add("lizard_year_never_moves", NULL, "transient", "lizard", regulation = "temperature",
       temperature_voluntary_min_C = -100, temperature_voluntary_max_C = 100,
+      on_lethal_dehydration = "rehydrate", output_interval_s = 21600, microclimate = climate)
+  # the DEB model (defaults: Eulamprus quoyii of Add-my-Pet): alone from an egg in a daily
+  # cycle of body temperature, foraging 6 h a day, with and without stomach; from puberty;
+  # coupled to a transient lizard; and to the threshold rules at steady state (as NicheMapR,
+  # with its effective ingestion rate) and transient
+  hours <- 0:(24 * 400)
+  cycle <- data.frame(time_s = hours * 3600, temperature_core_C = 26 + 6 * sin(2 * pi * hours / 24),
+                      foraging = as.numeric(hours %% 24 >= 9 & hours %% 24 < 15))
+  add("deb_egg_cycle", cycle, "given", "lizard", deb = "std", metabolism = "deb", deb_start = "egg")
+  add("deb_egg_cycle_gut_combined", cycle, "given", "lizard", deb = "std", metabolism = "deb", deb_start = "egg", feeding = "stomach",
+      deb_c_T = "tempcorr_old")
+  # a bigger version of the species (deb_zoom, the covariation rules)
+  add("deb_egg_cycle_zoom", cycle, "given", "lizard", deb = "std", metabolism = "deb", deb_start = "egg", deb_zoom = 1.3)
+  add("deb_puberty_cycle", transform(cycle, foraging = 1), "given", "lizard", deb = "std", metabolism = "deb", deb_start = "puberty",
+      deb_clutch_size = 2)
+  add("lizard_week_deb", summer_week, "transient", "lizard", deb = "std", metabolism = "deb", feeding = "stomach",
+      on_lethal_dehydration = "rehydrate")
+  # drinking (physiology/drinking.h): at a rate where there is water after rain (a
+  # synthetic rain, 6 mm one day a week) or dew (from the dew point: no dew data), with
+  # behaviour; refills at given hours; a table with the water given (0.5) and its
+  # hourly column; at steady state with a thirsty hydration; and in mode given
+  rain_climate <- climate
+  rain_climate$rainfall_mm <- rep(c(rep(0, 6 * 24), rep(0.25, 24)), length.out = length(climate$solar_global_W_m2))
+  drinker <- list(regulation = c("temperature", "water"), on_lethal_dehydration = "rehydrate")
+  do.call(add, c(list("lizard_year_drinking_rain_dew", NULL, "transient", "lizard"), drinker,
+                 list(drinking = "rate", drinking_water = c("rain", "dew"), microclimate = rain_climate)))
+  do.call(add, c(list("lizard_year_drinking_refill_hours", NULL, "transient", "lizard"), drinker,
+                 list(drinking = "refill", drinking_water = "hours", drinking_hours = c(6, 7), microclimate = climate)))
+  add("lizard_year_open_drinking_given", year_open, "transient", "lizard", on_lethal_dehydration = "rehydrate",
+      output_interval_s = 21600, drinking = "rate", drinking_water = "given", drinking_water_available = 0.5)
+  add("lizard_year_open_drinking_hourly", transform(year_open, drinking_water_available = as.numeric((time_s / 3600) %% 24 < 6)),
+      "transient", "lizard", on_lethal_dehydration = "rehydrate", output_interval_s = 21600, drinking = "rate",
+      drinking_water = "given")
+  do.call(add, c(list("lizard_year_drinking_steady", NULL, "steady_state", "lizard"), drinker,
+                 list(drinking = "rate", hydration_initial = 0.9, microclimate = climate)))
+  add("frog_drinking_given_mode", transform(sample_rows, temperature_core_C = 20, hydration = 0.8),
+      "given", "frog", drinking = "rate", drinking_water = "always")
+  # the DEB model romoli (the metamorphosis climax and kappa(T) of Romoli et al. 2025), with
+  # their parameters of Rana temporaria: alone from an egg through the climax in a daily
+  # cycle of 18-26 C; coupled, a transient tadpole for a summer week; and a life cycle at
+  # steady state (the newt's parameters with a climax)
+  rana_romoli <- list(deb = "romoli", metabolism = "deb", deb_p_Am = 2392.05, deb_v = 0.01691,
+                      deb_kap = 0.6293, deb_p_M = 1052, deb_p_T = 0, deb_E_G = 7310, deb_E_Hb = 7.095, deb_E_Hc = 37.09,
+                      deb_E_Hj = 79.74, deb_E_Hp = 5.255e5, deb_h_a = 3.986e-9, deb_T_A = 5455, deb_T_AL = 0, deb_T_AH = 0,
+                      deb_b_N = 40.68, deb_del_M = 0.1280, deb_kap_X = 0.8)
+  romoli_cycle <- data.frame(time_s = hours[1:(24 * 60 + 1)] * 3600,
+                             temperature_core_C = 22 + 4 * sin(2 * pi * hours[1:(24 * 60 + 1)] / 24), foraging = 1)
+  do.call(add, c(list("deb_romoli_egg_cycle", romoli_cycle, "given", "frog"), rana_romoli, list(deb_start = "egg")))
+  do.call(add, c(list("frog_week_deb_romoli", summer_week, "transient", "frog"), rana_romoli,
+                 list(deb_start = "given", deb_structure_initial_cm3 = 0.003, deb_reserve_scaled_initial = 1,
+                      deb_maturity_initial_J = 30, on_lethal_dehydration = "rehydrate")))
+  add("lizard_year_deb_threshold_steady_state", NULL, "steady_state", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach", deb_p_Xm = 47620,
+      microclimate = climate)
+  # foraging also in the retreats and the water (amphibians feeding underground); and an
+  # animal fixed in a burrow, which forages there
+  add("lizard_year_deb_foraging_anywhere", NULL, "steady_state", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach", foraging_places = c("surface", "retreat", "water"),
+      microclimate = climate)
+  burrow_summer <- year_retreat[year_retreat$time_s >= 180 * 86400 & year_retreat$time_s <= 187 * 86400, ]
+  burrow_summer$time_s <- burrow_summer$time_s - burrow_summer$time_s[1]
+  add("lizard_week_deb_in_burrow", burrow_summer, "transient", "lizard",
+      deb = "std", metabolism = "deb", microhabitat = "retreat_shade_10cm", foraging_places = c("surface", "retreat"), temperature_voluntary_min_C = 15,
+      on_lethal_dehydration = "rehydrate")
+  add("lizard_year_deb_threshold_transient", NULL, "transient", "lizard", regulation = "temperature",
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach", deb_p_Xm = 47620,
       on_lethal_dehydration = "rehydrate", output_interval_s = 21600, microclimate = climate)
   cases
 }
 
+# a case: a run in its mode, or one of the two calculations that are not runs
 run_case <- function(case) {
-  parameters <- set_parameters(model_parameters(case$preset), case$values)
-  run_ectophys(case$environment, mode = case$mode, parameters = parameters,
-                  microclimate = case$microclimate)
+  # the values of a case are of the three kinds: the animal, the run and the environment
+  values <- .values_by_kind(case$values)
+  parameters <- model_parameters(case$preset, values$parameters)
+  settings <- do.call(model_settings, values$settings)
+  conditions <- values$environment
+  if (case$mode == "geometry") {
+    masses <- if (is.null(case$environment)) NULL else case$environment$standard_mass_g
+    return(body_geometry(parameters, masses))
+  }
+  if (case$mode == "core_from_skin") {
+    return(core_from_skin(model_environment(case$environment, conditions), parameters, settings))
+  }
+  if (!is.null(case$life)) {
+    # a life cycle: the parameters of the case, changed at each stage and period
+    periods <- lapply(case$life$periods, function(period) {
+      model_period(period$values, stages = period$stages, doy = period$doy)
+    })
+    parameters <- do.call(model_life_cycle, c(list(parameters), case$life$stages, list(periods = periods)))
+    return(.run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
+                         case$microclimate, doy = case$life$doy))
+  }
+  .run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
+                case$microclimate)
 }
