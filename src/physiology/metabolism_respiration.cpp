@@ -53,18 +53,29 @@ Respiration respiration(const Parameters& p, double metabolism_W, double respira
   //   n_out = (n_O2,in - n_O2) + n_N2,in + (RQ n_O2 + n_CO2,in)
   const double air_out = (oxygen_in - oxygen_consumed) + nitrogen_in +
                          (respiratory_quotient * oxygen_consumed + carbon_dioxide_in);
-  // exhaled air saturated at the lung temperature: n_w,out = n_out e_sat / (P - e_sat)
-  const double lung_vapour_pressure = saturation_vapour_pressure(lung_temperature);
-  const double water_out = air_out * lung_vapour_pressure / (pressure - lung_vapour_pressure);
+  // the exhaled air leaves at T_ex = T_lung (exhaled_temperature_fraction f = 1, NicheMapR)
+  // or, cooled in the nasal passages (Welch and Tracy 1977; Tracy 1982, p. 291), at
+  //   T_ex = T_a + f (T_lung - T_a)
+  // saturated: n_w,out = n_out e_sat(T_ex) / (P - e_sat(T_ex)). Tracy's Eq. 14, as printed,
+  // m_r = V (rho_i - rho_e), the inspired volume times the difference of vapour density of
+  // inspired and expired air (the sign so written; the loss is rho_e - rho_i), is this
+  // balance with the expired air at T_ex.
+  const double exhaled_temperature =
+      p.exhaled_temperature_fraction == 1.0
+          ? lung_temperature
+          : c.temperature_air_C + p.exhaled_temperature_fraction * (lung_temperature - c.temperature_air_C);
+  const double exhaled_vapour_pressure = saturation_vapour_pressure(exhaled_temperature);
+  const double water_out = air_out * exhaled_vapour_pressure / (pressure - exhaled_vapour_pressure);
 
   // m_o = (n_w,out - n_w,in) 18 g/mol
   result.water_kg_s = (water_out - water_in) * 18.0 * kilograms_per_gram;
-  // q_resp = L(T_lung) m_o - c_p,air n_air M_air (T_a - T_lung): the latent heat lost
-  // less the sensible heat taken to warm the inhaled air (M_air = 0.0289647 kg/mol)
+  // q_resp = L(T_ex) m_o - c_p,air n_air M_air (T_a - T_ex): the latent heat lost less the
+  // sensible heat taken to warm the inhaled air to the temperature it leaves at (the heat
+  // the nasal passages recover from the exhaled air is not lost; M_air = 0.0289647 kg/mol)
   const double air_specific_heat = air.moist_specific_heat;
   const double inhaled_air_warming =
-      air_specific_heat * air_in * 0.0289647 * (c.temperature_air_C - lung_temperature);
-  result.heat_W = latent_heat_of_vaporisation(lung_temperature) * result.water_kg_s - inhaled_air_warming;
+      air_specific_heat * air_in * 0.0289647 * (c.temperature_air_C - exhaled_temperature);
+  result.heat_W = latent_heat_of_vaporisation(exhaled_temperature) * result.water_kg_s - inhaled_air_warming;
   return result;
 }
 

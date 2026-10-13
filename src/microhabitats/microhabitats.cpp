@@ -271,33 +271,34 @@ Conditions PlaceConditions::row(const Microhabitat& place, double position, size
   return c;
 }
 
-Conditions PlaceConditions::conditions_at(const Microhabitat& place, double position, double time_s) const {
-  const TimeInterval interval = find_time_interval(times_, time_s);
-  if (interval.position != TimeInterval::Position::between) return row(place, position, interval.upper);
-  return interpolate_conditions(row(place, position, interval.upper - 1), row(place, position, interval.upper),
-                                time_s);
-}
-
-Conditions PlaceConditions::at(const Microhabitat& place, double position, double time_s) {
-  const TimeInterval interval = find_time_interval(times_, time_s);
-  if (interval.position != TimeInterval::Position::between) return row(place, position, interval.upper);
-  auto same = [&](const Interval& kept) {
-    return kept.valid && kept.upper == interval.upper && kept.place.kind == place.kind &&
-           kept.place.node == place.node && kept.place.shaded_ground == place.shaded_ground &&
+const Conditions& PlaceConditions::kept_row(const Microhabitat& place, double position, size_t hour) const {
+  auto same = [&](const KeptRow& kept) {
+    return kept.hour == hour && kept.place.kind == place.kind && kept.place.node == place.node &&
+           kept.place.shaded_ground == place.shaded_ground &&
            (place.kind == MicrohabitatKind::retreat || kept.position == position);
   };
-  for (const Interval& kept : recent_) {
-    if (same(kept)) return interpolate_conditions(kept.start, kept.end, time_s);
+  for (const KeptRow& kept : kept_) {
+    if (same(kept)) return kept.row;
   }
-  Interval& kept = recent_[next_];
-  next_ = 1 - next_;
-  kept.valid = true;
-  kept.place = place;
-  kept.position = position;
-  kept.upper = interval.upper;
-  kept.start = row(place, position, interval.upper - 1);
-  kept.end = row(place, position, interval.upper);
-  return interpolate_conditions(kept.start, kept.end, time_s);
+  const size_t most_kept = 64;
+  KeptRow fresh{place, position, hour, row(place, position, hour)};
+  if (kept_.size() < most_kept) {
+    kept_.push_back(fresh);
+    return kept_.back().row;
+  }
+  // replaces the row kept longest
+  KeptRow& slot = kept_[next_kept_];
+  next_kept_ = (next_kept_ + 1) % most_kept;
+  slot = fresh;
+  return slot.row;
+}
+
+Conditions PlaceConditions::conditions_at(const Microhabitat& place, double position, double time_s) const {
+  const TimeInterval interval = find_time_interval(times_, time_s);
+  if (interval.position != TimeInterval::Position::between) return kept_row(place, position, interval.upper);
+  // (the first row is copied: the second can replace it among those kept)
+  const Conditions start = kept_row(place, position, interval.upper - 1);
+  return interpolate_conditions(start, kept_row(place, position, interval.upper), time_s);
 }
 
 }  // namespace ectophys

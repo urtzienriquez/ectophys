@@ -57,8 +57,16 @@ SkinBalance evaluate_skin_balance(const SkinBalanceInputs& in, double temperatur
   s.radiation = in.radiation;
   // Q_abs (Eq. 5, radiation.cpp)
   s.radiation_absorbed_W = in.radiation.total;
-  // conduction from the core: K_cs (T_c - T_s)
+  // conduction from the core: K_cs (T_c - T_s); with blood flow (Tracy 1982, Eq. 9, as
+  // printed: q_b(1,2) = m_b c_b (t_1 - t_2)) also K_b (T_c - T_s), K_b = m_b c_b of heating
+  // (the skin warmer than the core) or of cooling
   s.core_to_skin_W = in.core_to_skin_conductance * (in.temperature_core_C - temperature_skin_C);
+  s.blood_to_skin_W = 0.0;
+  if (in.blood_heating_W_K > 0.0 || in.blood_cooling_W_K > 0.0) {
+    const double blood = temperature_skin_C > in.temperature_core_C ? in.blood_heating_W_K : in.blood_cooling_W_K;
+    s.blood_to_skin_W = blood * (in.temperature_core_C - temperature_skin_C);
+    s.core_to_skin_W += s.blood_to_skin_W;
+  }
   // emitted: epsilon sigma F A_s T_s^4
   const double skin_kelvin = celsius_to_kelvin(temperature_skin_C);
   const double skin_kelvin_squared = skin_kelvin * skin_kelvin;
@@ -82,9 +90,9 @@ SkinBalance evaluate_skin_balance(const SkinBalanceInputs& in, double temperatur
   return s;
 }
 
-SkinBalance solve_skin_balance(const SkinBalanceInputs& in, double temperature_skin_guess_C) {
-  // the last three evaluations: Brent's method returns one of them, so the balance at
-  // the root does not have to be evaluated again
+SkinBalance solve_skin_balance(const SkinBalanceInputs& in, const SkinGuess& guess) {
+  // the last three evaluations: the root is one of them, so the balance at the root does not
+  // have to be evaluated again
   SkinBalance recent[3];
   for (SkinBalance& r : recent) r.temperature_skin_C = std::numeric_limits<double>::quiet_NaN();
   int next = 0;
@@ -103,16 +111,27 @@ SkinBalance solve_skin_balance(const SkinBalanceInputs& in, double temperature_s
   const double water = in.in_water ? in.temperature_water_C : in.temperature_core_C;
   const double lower = std::min({in.temperature_core_C, in.temperature_air_C, in.temperature_substrate_C, water}) - 30.0;
   const double upper = std::max({in.temperature_core_C, in.temperature_air_C, in.temperature_substrate_C, water}) + 30.0;
-  // with a guess, the search starts with steps of 0.1 C, about the change of T_s between
-  // two evaluations of the derivatives
-  const double guess = temperature_skin_guess_C;
-  const double root = guess > lower && guess < upper  // false for NaN
-                          ? find_root_near(residual, guess, 0.1, lower, upper)
-                          : find_root(residual, lower, upper);
+  // from the guess, with a Newton step on the slope of the residual of the last solve (the
+  // residual is nearly linear in T_s, so the step lands close to the root even when T_s has
+  // moved by degrees), then secant steps; without a guess, from the temperature of the inner
+  // node (the core, or the shell), which the skin is near, with a first step of 1 C
+  const bool guessed = guess.temperature_C > lower && guess.temperature_C < upper;  // false for NaN
+  double slope = std::numeric_limits<double>::quiet_NaN();
+  const double root = guessed ? find_root_secant(residual, guess.temperature_C, guess.slope_W_K, 0.1, lower, upper,
+                                                 1.0e-9, &slope)
+                              : find_root_secant(residual, in.temperature_core_C, slope, 1.0, lower, upper, 1.0e-9,
+                                                 &slope);
+  SkinBalance result;
+  bool found = false;
   for (const SkinBalance& r : recent) {
-    if (r.temperature_skin_C == root) return r;
+    if (r.temperature_skin_C == root) {
+      result = r;
+      found = true;
+    }
   }
-  return evaluate_skin_balance(in, root);
+  if (!found) result = evaluate_skin_balance(in, root);
+  result.residual_slope_W_K = slope;
+  return result;
 }
 
 }  // namespace ectophys

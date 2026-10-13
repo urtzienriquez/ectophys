@@ -17,6 +17,16 @@ double brunt_sky_radiation(double temperature_air_C, double vapour_pressure_Pa) 
          std::pow(celsius_to_kelvin(temperature_air_C), 4);
 }
 
+double brutsaert_sky_radiation(double temperature_air_C, double vapour_pressure_Pa) {
+  // Brutsaert (1975), as printed by Tracy (1982, Eq. D8, p. 320):
+  //   R_s = (0.286 p_w^0.14) sigma (t_a + T_0)^4,  p_w the vapour pressure at 2 m
+  // evaluated as printed with p_w in Pa (Tracy's Appendix A): for 1000 Pa the sky
+  // emissivity is 0.286 x 1000^0.14 = 0.75 (Brutsaert's 1.24 (e/T)^(1/7), e in mb, gives
+  // 0.76 at 15 C)
+  const double sky_emissivity = 0.286 * std::pow(std::max(vapour_pressure_Pa, 0.0), 0.14);
+  return sky_emissivity * stefan_boltzmann_constant * std::pow(celsius_to_kelvin(temperature_air_C), 4);
+}
+
 AbsorbedRadiation absorbed_radiation(const Parameters& p, const ModelOptions& o,
                                      const BodyGeometry& g, const Conditions& c,
                                      const AirState& air) {
@@ -48,15 +58,19 @@ AbsorbedRadiation absorbed_radiation(const Parameters& p, const ModelOptions& o,
                       c.ground_reflectivity * (direct * cos_zenith * sun_up + scattered) *
                       sun_reaching;
 
-  // R_sky: given, or Brunt's clear sky; the cover radiates as a black body at air
-  // temperature, sigma T_a^4; R_g: given, or a black body at the substrate temperature
-  const double sky = std::isnan(c.longwave_sky_W_m2)
-                         ? brunt_sky_radiation(c.temperature_air_C, air.vapour_pressure)
-                         : c.longwave_sky_W_m2;
+  // R_sky: given, or the clear sky of sky_radiation (Brunt, or Brutsaert); the cover
+  // radiates as a black body at air temperature, sigma T_a^4; R_g: given, or the ground at
+  // the substrate temperature with the emissivity ground_emissivity (Tracy 1982, Eq. D7, as
+  // printed: R_g = (1 - r) sigma (t_g + T_0)^4; evaluated as epsilon_g sigma T_g^4, with
+  // epsilon_g = 1 by default, a black body, and 1 - r where Tracy's form is wanted)
+  const double sky = !std::isnan(c.longwave_sky_W_m2) ? c.longwave_sky_W_m2
+                     : o.sky_radiation == SkyRadiation::brutsaert
+                         ? brutsaert_sky_radiation(c.temperature_air_C, air.vapour_pressure)
+                         : brunt_sky_radiation(c.temperature_air_C, air.vapour_pressure);
   const double cover_radiation =
       stefan_boltzmann_constant * std::pow(celsius_to_kelvin(c.temperature_air_C), 4);
   const double ground = std::isnan(c.longwave_ground_W_m2)
-                            ? stefan_boltzmann_constant *
+                            ? p.ground_emissivity * stefan_boltzmann_constant *
                                   std::pow(celsius_to_kelvin(c.temperature_substrate_C), 4)
                             : c.longwave_ground_W_m2;
   // Eq. 5, thermal radiation from the sky (and cover) on the upper half: printed

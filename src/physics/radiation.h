@@ -63,6 +63,8 @@ AbsorbedRadiation absorbed_radiation(const Parameters& parameters, const ModelOp
 //   R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb
 // evaluated as printed, in W/m2, for the air vapour pressure given in Pa (/ 100 -> mb).
 double brunt_sky_radiation(double temperature_air_C, double vapour_pressure_Pa);
+// Brutsaert's (1975) clear sky as printed by Tracy (1982, Eq. D8), W/m2.
+double brutsaert_sky_radiation(double temperature_air_C, double vapour_pressure_Pa);
 
 }  // namespace ectophys
 

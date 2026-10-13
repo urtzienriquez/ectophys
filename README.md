@@ -6,7 +6,11 @@ formulation, one taken from the ectotherm model of NicheMapR (Kearney and Porter
 2020) is used (air properties, metabolism, respiration, skin humidity from body water
 potential, eyes), with the sources NicheMapR follows cited in the code. Other body
 shapes, convection, internal conduction and water relations can be selected, so the same
-program simulates frogs, newts and lizards. The threshold
+program simulates frogs, newts and lizards; the body can also have the nodes of Tracy
+(1982, Biology of the Reptilia 12:275-321), a shell with its own heat capacity and the
+limbs, with blood flow that differs while the body warms and cools
+(`thermal_layers`, `appendages`), and at the water surface a skin in the air and a
+submerged skin at their own temperatures (`skin_regions`). The threshold
 behaviour rules are NicheMapR's thermoregulation.
 
 ## Quick start (from R)
@@ -83,7 +87,8 @@ Names say what a value is and group with the part of the model it belongs to:
 - The bare group word switches a process on or chooses its formulation: `respiration`,
   `urination` (TRUE/FALSE); `regulation` (the names of what is regulated), `deb`,
   `drinking`, `feeding`, `metabolism`, `shape`, `conduction`, `convection`,
-  `water_potential`, `silhouette`, `behaviour_active`, `behaviour_shelter` (names). A choice
+  `water_potential`, `silhouette`, `thermal_layers`, `appendages`, `skin_regions`, `turbulence`,
+  `sky_radiation`, `behaviour_active`, `behaviour_shelter` (names). A choice
   of formulation or rule set is always a name, so that a new one is added without changing
   the old ones (a name in `core/options.cpp` and a case in its module).
 - The unit is the suffix (`_C`, `_s`, `_g`, `_W`, `_g_min`, `_percent`, `_J_kg`, ...);
@@ -245,9 +250,9 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
   (not below 0 C), and with `depth_from_pool = TRUE` the depth is the water pooled by the
   microclimate model (`POOLDEP`), so that the pond can dry; after Enriquez-Urzelai et al.
   (2019). Soil does not mix as water does: measured water temperatures are better.
-- Small animals in water have time constants of seconds to a minute; a transient run
-  then takes many integration steps (a 0.5 g tadpole: about 4 s a year), and
-  `mode = "steady_state"` gives the same choices about ten times faster.
+- Small animals in water have time constants of seconds to a minute; the integrator then
+  takes implicit steps (`solver = "automatic"`, below), and a year of a 0.5 g tadpole in
+  a pond takes about 0.1 s.
 - `refuges = character(0)`: no refuges (an empty `retreat_depths_cm` is every soil node, not none);
   the animal stays at the surface and regulates by posture and shade only.
 - `behaviour_active = "thresholds"` and `behaviour_shelter = "thresholds"` use instead the
@@ -460,8 +465,9 @@ the properties of the animal itself.
 | `src/physiology/metabolism_respiration.*` | metabolism and respiratory heat and water loss (Tracy's M and L V (rho_l - rho_a)) |
 | `src/physiology/water_potential.*` | body water potential against hydration: Tracy's Eq. 19 or specific hydration |
 | `src/physiology/drinking.*` | drinking: the water to drink of every hour (always, rain, dew, hours, given), thirst, the drinking rate |
-| `src/numerics/ode_solver.*` | Dormand-Prince 5(4) integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration) |
-| `src/numerics/root_finding.h` | Brent's method from a bracket, or from a guess (used to start each skin-temperature solution from the previous one) |
+| `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
+| `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
+| `src/numerics/linear_algebra.h` | LU decomposition of the small matrices of the Rosenbrock stages |
 | `src/io/parameters.*` | every parameter with its default and description; `key = value` files |
 | `src/io/environment.*` | the environment table (from a CSV file or from R), interpolation |
 | `src/apps/main.cpp` | command-line program (CSV in, CSV out) |
@@ -489,29 +495,64 @@ A new option family follows the same steps, with a new enum and a field in
 
 ## Performance
 
-A year of hourly input takes about 0.25 s for a 40-60 g animal and 1.2 s for a 0.5 g
-newt. Almost all the time is spent evaluating the derivatives (about 0.6 us each),
-and most of that in solving the skin balance (Eq. 6) for T_s. The code follows a
-few rules so that it stays fast; keep them when changing it:
+A year of hourly input takes 0.1-0.4 s (0.12 s for a 60 g frog, 0.17 s for a 2 g
+frog, 0.13 s for a 20 g lizard with a shell, 0.10 s for a tadpole in a pond, 0.37 s for
+a lizard with behaviour). Almost all the time is spent evaluating the derivatives
+(about 0.4 us each, 0.05-0.3 million in a year) and, with behaviour, predicting the
+options; most of an evaluation is solving the skin balance (Eq. 6) for T_s.
+`Rscript tests/speed.R` times these runs and more (`solvers`: with each solver;
+`accuracy`: also their error against runs with much tighter tolerances).
+
+The tolerances of the temperatures are those of NicheMapR's transient model (RTOL = ATOL
+= 1e-3 for the body temperature): `solver_tolerance = 1e-3` (relative) and
+`solver_tolerance_C = 1e-3` (C). NicheMapR does not integrate the water; here its
+tolerance is `solver_tolerance_water = 1e-4` (relative, and absolute as a fraction of the
+standard mass), and full hydration is an event: a step that would carry the body past its
+standard mass stops there and sets it to full (`full_hydration_events` in the run
+information). Over a year without behaviour the core temperature then differs from a much
+more accurate solution by at most 0.005 C on average and 0.2 C at any hour; 1e-6 and
+1e-5 C bring it within 0.01 C in 1.2-6 times the time.
+
+The integrator (`numerics/ode_solver.*`, the setting `solver`) takes explicit
+Dormand-Prince steps while they are limited by accuracy, and implicit Rosenbrock (Rodas4)
+steps while they would be limited by stability (`"automatic"`, the default): an explicit
+step must stay below about 3.3 times the shortest time constant of the body, which a
+small or wet body, a thin shell or a body in water makes short. Every 15 explicit steps
+the stiffness h |lambda| is estimated from the Jacobian; the run goes implicit above 3,
+and back when explicit steps would cover the time with fewer evaluations. `"dormand_prince"`
+and `"rosenbrock"` use one method throughout. The run information reports
+`steps_accepted`, `steps_rejected`, `evaluations` and `steps_rosenbrock`.
+
+The code follows a few rules so that it stays fast; keep them when changing it:
 
 - Nothing is computed twice in an evaluation. The text options are resolved once into
   enums (`core/options`); the air properties of the moment are computed once
   (`AirState`, `physics/air_properties.h`) and shared by convection, evaporation,
   radiation and respiration; the parts of Eq. 6 that do not depend on T_s are prepared
-  once per solution (`prepare_skin_balance`).
-- The skin-balance solution starts from the previous T_s (`find_root_near`), and the
-  balance at the root is not evaluated again.
+  once per solution (`prepare_skin_balance`). Only what depends on T_s goes into
+  `evaluate_skin_balance`, which runs 3-4 times per evaluation.
+- Every root search starts from the last solution: the skin balance from the previous
+  T_s and the slope of the balance there (`find_root_secant`, a first Newton step), a
+  steady state from the body temperature of the hour before; the balance at the root is
+  not evaluated again.
 - Functions called inside the root finder are inlined: the root finder is a template
   (`numerics/root_finding.h`) and `evaporation()` is defined in `physics/evaporation.h`.
 - No memory is allocated and no strings are compared in the inner loop.
+- A new state of the integration whose value the rates depend on goes into
+  `coupled_states` (`run_transient`), for its column of the Jacobian; a total that only
+  accumulates does not.
+- Smooth formulations integrate in fewer steps: a rate that jumps (a threshold, a switch)
+  shortens the steps around it.
 - A life cycle builds its animals (and their behaviour) once, one per distinct parameter
   set; the animal of the hour is a pointer, changed only when the stage or period changes.
+  The conditions of the places (`PlaceConditions`) keep the rows built last.
 - The transient run owns its loop: the integrator (`numerics/ode_solver.h`) is advanced to
   each output and environment time (`advance_to`) and returns at lethal dehydration, where
   the run rehydrates the animal (`set_state`) and continues, without restarting.
 
 `Rscript tests/run_tests.R` reports the time of the year runs against the reference
-times; measure before and after a change that could affect speed.
+times; measure before and after a change that could affect speed. The section Speed of
+`paper/docs/ectophys_codebase.pdf` says how to find where the time goes.
 
 ## Decisions where Tracy's paper is incomplete or inconsistent
 
@@ -561,6 +602,10 @@ with the differences, where it is computed.
 - Dormand, J. R. and Prince, P. J. (1980). A family of embedded Runge-Kutta formulae.
   Journal of Computational and Applied Mathematics 6: 19-26; Hairer, E., Norsett, S. P.
   and Wanner, G. (1993). Solving Ordinary Differential Equations I. Springer.
+- Golub, G. H. and Van Loan, C. F. (2013). Matrix Computations. 4th edition. Johns
+  Hopkins University Press.
+- Hairer, E. and Wanner, G. (1996). Solving Ordinary Differential Equations II: Stiff and
+  Differential-Algebraic Problems. 2nd edition. Springer.
 - Kooijman, S. A. L. M. (2010). Dynamic Energy Budget Theory for Metabolic Organisation.
   3rd edition. Cambridge University Press.
 - Kearney, M. R. and Porter, W. P. (2017). NicheMapR - an R package for biophysical
@@ -572,6 +617,9 @@ with the differences, where it is computed.
   S. A. L. M. (2018). The AmP project: comparing species on the basis of dynamic energy
   budget parameters. PLoS Computational Biology 14: e1006100.
 - McAdams, W. H. (1954). Heat Transmission. McGraw-Hill.
+- Petzold, L. (1983). Automatic selection of methods for solving stiff and nonstiff
+  systems of ordinary differential equations. SIAM Journal on Scientific and Statistical
+  Computing 4: 136-148.
 - Porter, W. P., Mitchell, J. W., Beckman, W. A. and DeWitt, C. B. (1973). Behavioral
   implications of mechanistic ecology. Oecologia 13: 1-54.
 - Porter, W. P. and Tracy, C. R. (1984). Biophysical analyses of energetics, time-space

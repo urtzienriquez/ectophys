@@ -38,6 +38,8 @@ Animal::Animal(const Parameters& parameters, double standard_mass_g)
     state_parameters_.push_back(p);
   }
   geometries_.resize(options_.body_states.size());
+  shell_ = options_.thermal_layers == ThermalLayers::core_shell;
+  limbs_ = options_.appendages == Appendages::limbs;
   compute_geometries(standard_mass_g);
 }
 
@@ -52,10 +54,22 @@ void Animal::compute_geometries(double standard_mass_g) {
       Posture posture;
       posture.orientation = orientation;
       posture.body_state = state;
-      geometries_[state][orientation_index(orientation)] =
-          compute_body_geometry(state_parameters_[state], options_, standard_mass_g, posture);
+      const BodyGeometry g = compute_body_geometry(state_parameters_[state], options_, standard_mass_g, posture);
+      // the limbs take appendage_area_fraction of the total area from the exposed skin
+      if (limbs_ && !(parameters_.appendage_area_fraction * g.total_area < g.exposed_area)) {
+        throw std::invalid_argument("appendage_area_fraction leaves no exposed skin to the torso in body state " +
+                                    options_.body_states[state].name);
+      }
+      geometries_[state][orientation_index(orientation)] = g;
     }
   }
+}
+
+BodyNodes Animal::nodes_in(const std::vector<double>& state) const {
+  BodyNodes nodes;
+  if (shell_ && shell_state_ >= 0) nodes.shell_C = state[shell_state_];
+  if (limbs_ && limbs_state_ >= 0) nodes.limbs_C = state[limbs_state_];
+  return nodes;
 }
 
 const BodyGeometry& Animal::geometry(const Posture& posture) const {
@@ -87,7 +101,8 @@ double Animal::substrate_conductance_at(const Conditions& c, const BodyGeometry&
 
 Fluxes Animal::fluxes(const Conditions& c, double time_since_contact_s,
                       double temperature_core_C, double body_mass_kg, const Posture& posture,
-                      bool with_time_constant, double temperature_skin_guess_C) const {
+                      bool with_time_constant, const SkinGuess& skin_guess,
+                      const BodyNodes& nodes) const {
   const Parameters& p = parameters(posture);
   const BodyGeometry& g = geometry(posture);
   Fluxes f;
@@ -100,10 +115,115 @@ Fluxes Animal::fluxes(const Conditions& c, double time_since_contact_s,
 
   const AirState air = air_state(c.temperature_air_C, c.humidity_air_percent, c.pressure_Pa);
 
+  // the other nodes: the shell and the limbs, at T_c where not known
+  f.temperature_shell_C = std::numeric_limits<double>::quiet_NaN();
+  f.temperature_limbs_C = std::numeric_limits<double>::quiet_NaN();
+  f.temperature_shell_rate_K_s = 0.0;
+  f.temperature_limbs_rate_K_s = 0.0;
+  f.core_to_shell_W = 0.0;
+  f.blood_to_shell_W = 0.0;
+  f.core_to_limbs_W = 0.0;
+  f.blood_to_limbs_W = 0.0;
+  f.limbs = SkinBalance{};
+  const double shell_C = shell_ ? (std::isnan(nodes.shell_C) ? temperature_core_C : nodes.shell_C) : temperature_core_C;
+  const double limbs_C = limbs_ ? (std::isnan(nodes.limbs_C) ? temperature_core_C : nodes.limbs_C) : temperature_core_C;
+  if (shell_) f.temperature_shell_C = shell_C;
+  if (limbs_) f.temperature_limbs_C = limbs_C;
+  // blood flow m_b c_b (W/K) for a flow per kg of body mass (g/(kg s)): m_b = flow W / 1000
+  auto blood = [&](double flow_g_kg_s) { return flow_g_kg_s / 1000.0 * standard_mass_kg_ * p.blood_specific_heat_J_kg_K; };
+  const bool layered = shell_ || limbs_ || p.blood_flow_heating_g_kg_s > 0.0 || p.blood_flow_cooling_g_kg_s > 0.0;
+
   // ---- exposed skin: Eq. 6 solved for T_s (physics/skin_balance.h) ----
-  const SkinBalanceInputs skin_inputs =
+  SkinBalanceInputs skin_inputs =
       prepare_skin_balance(p, options_, g, c, air, temperature_core_C, f.water_potential_J_kg);
-  f.skin = solve_skin_balance(skin_inputs, temperature_skin_guess_C);
+  // the limbs: appendage_area_fraction of the total area, taken from the exposed skin,
+  // A_l = f_l (A_s + A_v); the torso keeps the share (A_s - A_l) / A_s of the radiation,
+  // emission, convection, evaporation and core-to-skin conductance of the exposed skin, the
+  // limbs A_l / A_s (the eyes stay with the torso). Their surface is at the limbs'
+  // temperature (one node), as cylinders of appendage_diameter_m in the air.
+  SkinBalanceInputs limb_inputs;
+  if (limbs_) {
+    const double limb_area = p.appendage_area_fraction * g.total_area;
+    const double limb_share = limb_area / g.exposed_area, torso_share = 1.0 - limb_share;
+    limb_inputs = skin_inputs;
+    auto scale = [](SkinBalanceInputs& in, double share, bool eyes) {
+      AbsorbedRadiation& r = in.radiation;
+      r.solar_direct *= share;
+      r.solar_scattered *= share;
+      r.solar_reflected *= share;
+      r.longwave_sky *= share;
+      r.longwave_ground *= share;
+      r.total *= share;
+      in.emission_factor *= share;
+      in.exposed_area *= share;
+      in.evaporation.wet_area *= share;
+      if (!eyes) in.evaporation.eyes_area = 0.0;
+      in.core_to_skin_conductance *= share;
+    };
+    scale(skin_inputs, torso_share, true);
+    scale(limb_inputs, limb_share, false);
+    // in water the submerged part of the limbs, f_sub A_l, exchanges heat with the water
+    limb_inputs.submerged_area = skin_inputs.submerged_area * limb_area / g.total_area;
+    skin_inputs.submerged_area -= limb_inputs.submerged_area;
+    limb_inputs.water_length = p.appendage_diameter_m;
+    limb_inputs.convection = prepare_limb_convection(p, options_, p.appendage_diameter_m, c, air);
+    // the limbs and the core: tissue conduction K_t and blood flow K_bl (heating while the
+    // limbs are warmer than the core, cooling while they are cooler)
+    limb_inputs.temperature_core_C = temperature_core_C;
+    limb_inputs.core_to_skin_conductance = p.appendage_tissue_conductance_W_K;
+    limb_inputs.blood_heating_W_K = blood(p.blood_flow_appendage_heating_g_kg_s);
+    limb_inputs.blood_cooling_W_K = blood(p.blood_flow_appendage_cooling_g_kg_s);
+  }
+  // the inner node of the skin: the core, or the shell; with the shell the core-to-skin
+  // conductance K_cs is split at the shell node (shell_position x, 0 core to 1 skin) into
+  // K_csh = K_cs / x (core to shell) and K_shs = K_cs / (1 - x) (shell to skin), in series
+  // K_cs again; blood flow goes to the outer node next to the core (the shell, else the skin)
+  const double core_to_skin_conductance = skin_inputs.core_to_skin_conductance;
+  if (shell_) {
+    skin_inputs.temperature_core_C = shell_C;
+    skin_inputs.core_to_skin_conductance = core_to_skin_conductance / (1.0 - p.shell_position);
+  } else {
+    skin_inputs.blood_heating_W_K = blood(p.blood_flow_heating_g_kg_s);
+    skin_inputs.blood_cooling_W_K = blood(p.blood_flow_cooling_g_kg_s);
+  }
+  // the skin by medium (skin_regions = by_medium): at the water surface the submerged skin
+  // A_w is a surface of its own with the share w = A_w / (A_w + A_s,air) of the conductance K
+  // from the inner node (K_cs, or K_shs with the shell) and of the blood flow K_b, in balance
+  // with the water only,
+  //   w (K + K_b) (T_in - T_sw) + h_w A_w (T_w - T_sw) = 0,
+  // and the skin in the air has the share 1 - w in Eq. 6 without the water term. The skin
+  // temperature is their area-weighted mean, T_s = (1 - w) T_sa + w T_sw.
+  SkinBalanceInputs water_inputs;
+  const bool by_medium = options_.skin_regions == SkinRegions::by_medium && skin_inputs.in_water &&
+                         skin_inputs.submerged_area > 0.0 && skin_inputs.exposed_area > 0.0;
+  const double water_share =
+      by_medium ? skin_inputs.submerged_area / (skin_inputs.submerged_area + skin_inputs.exposed_area) : 0.0;
+  if (by_medium) {
+    water_inputs = skin_inputs;
+    water_inputs.radiation = AbsorbedRadiation{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    water_inputs.emission_factor = 0.0;
+    water_inputs.exposed_area = 0.0;
+    water_inputs.evaporation.wet_area = 0.0;
+    water_inputs.evaporation.eyes_area = 0.0;
+    water_inputs.core_to_skin_conductance *= water_share;
+    water_inputs.blood_heating_W_K *= water_share;
+    water_inputs.blood_cooling_W_K *= water_share;
+    skin_inputs.submerged_area = 0.0;
+    skin_inputs.core_to_skin_conductance *= 1.0 - water_share;
+    skin_inputs.blood_heating_W_K *= 1.0 - water_share;
+    skin_inputs.blood_cooling_W_K *= 1.0 - water_share;
+  }
+  f.skin = solve_skin_balance(skin_inputs, skin_guess);
+  const double temperature_skin_air_C = f.skin.temperature_skin_C;
+  double temperature_skin_water_C = std::numeric_limits<double>::quiet_NaN();
+  if (by_medium) {
+    const SkinBalance water = solve_skin_balance(water_inputs);
+    temperature_skin_water_C = water.temperature_skin_C;
+    f.skin.temperature_skin_C = (1.0 - water_share) * temperature_skin_air_C + water_share * temperature_skin_water_C;
+    f.skin.core_to_skin_W += water.core_to_skin_W;
+    f.skin.blood_to_skin_W += water.blood_to_skin_W;
+    f.skin.water_to_skin_W = water.water_to_skin_W;
+  }
   f.temperature_skin_C = f.skin.temperature_skin_C;
 
   // ---- core, Eq. 7 ----
@@ -129,19 +249,71 @@ Fluxes Animal::fluxes(const Conditions& c, double time_since_contact_s,
   // ventral conduction from the substrate: K_vc (T_v - T_c)
   const double substrate_conductance = substrate_conductance_at(c, g);
   f.substrate_to_core_W = substrate_conductance * (c.temperature_substrate_C - temperature_core_C);
-  // dorsal conduction to the skin: K_cs (T_c - T_s)
-  f.core_to_skin_W = g.core_to_skin_conductance * (temperature_core_C - f.temperature_skin_C);
   const double heat_capacity = body_mass_kg * p.specific_heat_J_kg_K;  // m c_p (Tracy: W c_p)
-  // Eq. 7, printed (p. 298) as K_vc (T_v - T_c) + M(T_c, W) = K_cs (T_c - T_s)
-  // + L V (rho_l - rho_a) + W c_p dT_c/dt; here solved for the storage term, with the
-  // current mass m for W (animal.h):
-  //   m c_p dT_c/dt = K_vc (T_v - T_c) + M - K_cs (T_c - T_s) - L V (rho_l - rho_a)
-  f.temperature_core_rate_K_s =
-      (f.substrate_to_core_W + f.metabolism_W - f.core_to_skin_W - f.respiration_W) /
-      heat_capacity;
+  if (!layered) {
+    // dorsal conduction to the skin: K_cs (T_c - T_s)
+    f.core_to_skin_W = g.core_to_skin_conductance * (temperature_core_C - f.temperature_skin_C);
+    // Eq. 7, printed (p. 298) as K_vc (T_v - T_c) + M(T_c, W) = K_cs (T_c - T_s)
+    // + L V (rho_l - rho_a) + W c_p dT_c/dt; here solved for the storage term, with the
+    // current mass m for W (animal.h):
+    //   m c_p dT_c/dt = K_vc (T_v - T_c) + M - K_cs (T_c - T_s) - L V (rho_l - rho_a)
+    f.temperature_core_rate_K_s =
+        (f.substrate_to_core_W + f.metabolism_W - f.core_to_skin_W - f.respiration_W) /
+        heat_capacity;
+    f.temperature_body_rate_K_s = f.temperature_core_rate_K_s;
+  } else {
+    // the nodes of Tracy (1982), Figs. 4 and 6: each stores heat, m_i c_i dT_i/dt (Eq. 8,
+    // as printed: q_st = m_l c_l dt/dtau), the sum of the flows into it; blood carries
+    // q_b(1,2) = m_b c_b (t_1 - t_2) (Eq. 9, as printed). Each node has the specific heat of
+    // the body and its part of the body mass: the shell f_sh m, the limbs f_l m, the core
+    // the rest.
+    //   shell: f_sh m c_p dT_sh/dt = (K_csh + K_b) (T_c - T_sh) - K_shs (T_sh - T_s)
+    //   limbs: f_l m c_p dT_l/dt = (K_t + K_bl) (T_c - T_l) + Q_abs,l - eps sigma F A_l T_l^4
+    //            - h_c,l A_l (T_l - T_a) - L h_D,l A_l (rho_l - rho_a) (+ h_w A_w,l (T_w - T_l))
+    //   core:  (1 - f_sh - f_l) m c_p dT_c/dt = K_vc (T_v - T_c) + M - (heat to the shell, or
+    //            to the skin) - (K_t + K_bl) (T_c - T_l) - L V (rho_l - rho_a)
+    // without a shell the core's heat to the skin is (K_cs + K_b) (T_c - T_s), with K_b of
+    // heating or cooling by the sign of T_s - T_c
+    double core_out_W;
+    f.core_to_skin_W = f.skin.core_to_skin_W;  // from the inner node (core or shell) into the skin
+    if (shell_) {
+      const double blood_shell =
+          blood(shell_C > temperature_core_C ? p.blood_flow_heating_g_kg_s : p.blood_flow_cooling_g_kg_s);
+      f.blood_to_shell_W = blood_shell * (temperature_core_C - shell_C);
+      f.core_to_shell_W = core_to_skin_conductance / p.shell_position * (temperature_core_C - shell_C) + f.blood_to_shell_W;
+      f.temperature_shell_rate_K_s =
+          (f.core_to_shell_W - f.skin.core_to_skin_W) / (p.shell_mass_fraction * heat_capacity);
+      core_out_W = f.core_to_shell_W;
+    } else {
+      f.blood_to_shell_W = f.skin.blood_to_skin_W;
+      core_out_W = f.skin.core_to_skin_W;
+    }
+    if (limbs_) {
+      f.limbs = evaluate_skin_balance(limb_inputs, limbs_C);
+      f.core_to_limbs_W = f.limbs.core_to_skin_W;
+      f.blood_to_limbs_W = f.limbs.blood_to_skin_W;
+      const double limbs_net = f.limbs.radiation_absorbed_W + f.limbs.core_to_skin_W + f.limbs.water_to_skin_W -
+                               f.limbs.longwave_emitted_W - f.limbs.convection_W - f.limbs.evaporation_W;
+      f.temperature_limbs_rate_K_s = limbs_net / (p.appendage_mass_fraction * heat_capacity);
+    }
+    const double core_fraction = 1.0 - (shell_ ? p.shell_mass_fraction : 0.0) - (limbs_ ? p.appendage_mass_fraction : 0.0);
+    f.temperature_core_rate_K_s =
+        (f.substrate_to_core_W + f.metabolism_W - core_out_W - f.core_to_limbs_W - f.respiration_W) /
+        (core_fraction * heat_capacity);
+    // the whole body: the sum of the storage of its nodes, sum_i m_i c_p dT_i/dt = m c_p dT/dt
+    // with T its mass-weighted mean temperature, is the heat it gains from the environment
+    // (the internal flows cancel): the substrate, metabolism and respiration, the skin of the
+    // torso (minus the heat its inner node gives it) and the limbs' surface
+    const double limbs_external = limbs_ ? f.limbs.radiation_absorbed_W + f.limbs.water_to_skin_W -
+                                               f.limbs.longwave_emitted_W - f.limbs.convection_W - f.limbs.evaporation_W
+                                         : 0.0;
+    f.temperature_body_rate_K_s =
+        (f.substrate_to_core_W + f.metabolism_W - f.skin.core_to_skin_W + limbs_external - f.respiration_W) /
+        heat_capacity;
+  }
 
   // ---- water, Eq. 1 ----
-  f.evaporation_kg_s = f.skin.evaporation_kg_s;  // m_a, Eq. 3
+  f.evaporation_kg_s = f.skin.evaporation_kg_s + f.limbs.evaporation_kg_s;  // m_a, Eq. 3 (torso and limbs)
   f.eyes_kg_s = f.skin.eyes_kg_s;
   f.respiration_kg_s = breathing.water_kg_s;     // m_o
   // m_s, Eq. 2 and Appendix I (soil_water_uptake.h)
@@ -172,7 +344,7 @@ Fluxes Animal::fluxes(const Conditions& c, double time_since_contact_s,
   // convection terms only over the part of the skin in air)
   f.time_constant_s = std::numeric_limits<double>::quiet_NaN();
   if (!with_time_constant) return f;
-  const double ts = f.temperature_skin_C;
+  const double ts = temperature_skin_air_C;
   const double radiative = 4.0 * p.longwave_emissivity * stefan_boltzmann_constant * p.view_factor *
                            g.exposed_area * std::pow(celsius_to_kelvin(ts), 3);
   const double convective = f.skin.convection.heat_transfer_coefficient * g.exposed_area;
@@ -186,22 +358,109 @@ Fluxes Animal::fluxes(const Conditions& c, double time_since_contact_s,
           ? water_heat_transfer_coefficient(skin_inputs.water_length, ts, skin_inputs.temperature_water_C,
                                             skin_inputs.water_speed_m_s) * skin_inputs.submerged_area
           : 0.0;
-  const double skin_to_air = (skin_inputs.in_water ? skin_inputs.exposed_area / g.exposed_area : 1.0) *
+  const double skin_to_air = (skin_inputs.in_water || limbs_ ? skin_inputs.exposed_area / g.exposed_area : 1.0) *
                                  (radiative + convective) +
                              std::max(evaporative, 0.0) + to_water;
-  const double core_to_air =
-      1.0 / (1.0 / g.core_to_skin_conductance + 1.0 / skin_to_air) +
-      substrate_conductance;
+  // with the skin by medium, the submerged skin is a second path: w K (or the inner
+  // conductance below) and h_w A_w in series, in parallel with the skin in the air
+  auto water_path = [&](double inner_W_K) {
+    if (!by_medium) return 0.0;
+    const double to_water_skin = water_heat_transfer_coefficient(water_inputs.water_length, temperature_skin_water_C,
+                                                                 water_inputs.temperature_water_C,
+                                                                 water_inputs.water_speed_m_s) *
+                                 water_inputs.submerged_area;
+    return 1.0 / (1.0 / (water_share * inner_W_K) + 1.0 / to_water_skin);
+  };
+  const double air_share = 1.0 - water_share;
+  if (!layered) {
+    const double core_to_air =
+        (by_medium ? 1.0 / (1.0 / (air_share * g.core_to_skin_conductance) + 1.0 / skin_to_air) +
+                         water_path(g.core_to_skin_conductance)
+                   : 1.0 / (1.0 / g.core_to_skin_conductance + 1.0 / skin_to_air)) +
+        substrate_conductance;
+    f.time_constant_s = heat_capacity / core_to_air;
+    return f;
+  }
+  // with nodes, the time constant of the whole body as one: its heat capacity over the
+  // conductance from the core to the environment through the torso (core to shell, shell
+  // to skin and skin to the air in series, with the blood flow of the moment) and the
+  // limbs (core to limbs and limbs to the air in series), and to the substrate
+  double inner = 0.0;  // core to the skin (W/K), the whole torso's (before the share by medium)
+  if (shell_) {
+    const double blood_shell =
+        blood(shell_C > temperature_core_C ? p.blood_flow_heating_g_kg_s : p.blood_flow_cooling_g_kg_s);
+    inner = 1.0 / (1.0 / (core_to_skin_conductance / p.shell_position + blood_shell) +
+                   1.0 / (core_to_skin_conductance / (1.0 - p.shell_position)));
+  } else {
+    inner = core_to_skin_conductance +
+            blood(ts > temperature_core_C ? p.blood_flow_heating_g_kg_s : p.blood_flow_cooling_g_kg_s);
+  }
+  double core_to_air = (by_medium ? 1.0 / (1.0 / (air_share * inner) + 1.0 / skin_to_air) + water_path(inner)
+                                  : 1.0 / (1.0 / inner + 1.0 / skin_to_air)) +
+                       substrate_conductance;
+  if (limbs_) {
+    const double tl = limbs_C;
+    const double limb_radiative = 4.0 * p.longwave_emissivity * stefan_boltzmann_constant * p.view_factor *
+                                  limb_inputs.exposed_area * std::pow(celsius_to_kelvin(tl), 3);
+    const double limb_convective = f.limbs.convection.heat_transfer_coefficient * limb_inputs.exposed_area;
+    const double limb_evaporative =
+        (evaluate_skin_balance(limb_inputs, tl + step).evaporation_W - f.limbs.evaporation_W) / step;
+    const double limb_water =
+        limb_inputs.in_water ? water_heat_transfer_coefficient(limb_inputs.water_length, tl, limb_inputs.temperature_water_C,
+                                                               limb_inputs.water_speed_m_s) * limb_inputs.submerged_area
+                             : 0.0;
+    const double limb_to_air = limb_radiative + limb_convective + std::max(limb_evaporative, 0.0) + limb_water;
+    const double core_to_limbs = limb_inputs.core_to_skin_conductance +
+                                 (tl > temperature_core_C ? limb_inputs.blood_heating_W_K : limb_inputs.blood_cooling_W_K);
+    if (core_to_limbs > 0.0 && limb_to_air > 0.0) core_to_air += 1.0 / (1.0 / core_to_limbs + 1.0 / limb_to_air);
+  }
   f.time_constant_s = heat_capacity / core_to_air;
   return f;
 }
 
+Fluxes Animal::fluxes_nodes_steady(const Conditions& c, double time_since_contact_s, double temperature_core_C,
+                                   double body_mass_kg, const Posture& posture, bool with_time_constant) const {
+  BodyNodes nodes;
+  // the bracket of the node temperatures: 40 C around the core, air, substrate and water
+  const double water = std::isnan(c.temperature_water_C) ? temperature_core_C : c.temperature_water_C;
+  const double lower = std::min({temperature_core_C, c.temperature_air_C, c.temperature_substrate_C, water}) - 40.0;
+  const double upper = std::max({temperature_core_C, c.temperature_air_C, c.temperature_substrate_C, water}) + 40.0;
+  // each trial temperature of a node solves the skin balance from the T_s of the previous trial
+  SkinGuess skin;
+  auto node_rate = [&](BodyNodes trial, double Fluxes::*rate) {
+    const Fluxes f = fluxes(c, time_since_contact_s, temperature_core_C, body_mass_kg, posture, false, skin, trial);
+    skin = guess_from(f.skin);
+    return f.*rate;
+  };
+  // the limbs depend on the core only: dT_l/dt = 0 for this T_c, searched from T_c
+  if (limbs_) {
+    auto limbs_rate = [&](double limbs) {
+      BodyNodes trial = nodes;
+      trial.limbs_C = limbs;
+      return node_rate(trial, &Fluxes::temperature_limbs_rate_K_s);
+    };
+    nodes.limbs_C = find_root_secant(limbs_rate, temperature_core_C, std::numeric_limits<double>::quiet_NaN(), 1.0,
+                                     lower, upper, 1e-8);
+  }
+  // the shell: dT_sh/dt = 0, with the skin solved at each trial shell temperature
+  if (shell_) {
+    auto shell_rate = [&](double shell) {
+      BodyNodes trial = nodes;
+      trial.shell_C = shell;
+      return node_rate(trial, &Fluxes::temperature_shell_rate_K_s);
+    };
+    nodes.shell_C = find_root_secant(shell_rate, temperature_core_C, std::numeric_limits<double>::quiet_NaN(), 1.0,
+                                     lower, upper, 1e-8);
+  }
+  return fluxes(c, time_since_contact_s, temperature_core_C, body_mass_kg, posture, with_time_constant, skin, nodes);
+}
+
 void Animal::derivatives(const Conditions& c, double time_since_contact_s,
                          const std::vector<double>& state, const Posture& posture,
-                         std::vector<double>& rates, double& temperature_skin_C) const {
+                         std::vector<double>& rates, SkinGuess& skin_guess) const {
   const Fluxes f = fluxes(c, time_since_contact_s, state[temperature_core_state],
-                          state[body_mass_state], posture, false, temperature_skin_C);
-  temperature_skin_C = f.temperature_skin_C;
+                          state[body_mass_state], posture, false, skin_guess, nodes_in(state));
+  skin_guess = guess_from(f.skin);
   // d/dt of the state: dT_c/dt (Eq. 7), dm/dt = m_st (Eq. 1), and every water pathway
   // (and with the DEB model d tau / dt = c_T, in physiological days per second)
   rates.assign(state.size(), 0.0);
@@ -214,17 +473,31 @@ void Animal::derivatives(const Conditions& c, double time_since_contact_s,
   rates[respiration_state] = f.respiration_kg_s;
   rates[uptake_state] = f.uptake_kg_s;
   rates[urination_state] = f.urination_kg_s;
+  if (shell_ && shell_state_ >= 0) rates[shell_state_] = f.temperature_shell_rate_K_s;
+  if (limbs_ && limbs_state_ >= 0) rates[limbs_state_] = f.temperature_limbs_rate_K_s;
 }
 
-Fluxes Animal::steady_state(const Conditions& c, double hydration,
-                            double time_since_contact_s, const Posture& posture) const {
+Fluxes Animal::steady_state(const Conditions& c, double hydration, double time_since_contact_s,
+                            const Posture& posture, double temperature_core_guess_C) const {
   const double mass = hydration * standard_mass_kg_;
-  // the T_c at which Eq. 7 gives dT_c/dt = 0, searched within 20 C of the air temperature
+  // the T_c at which Eq. 7 gives dT_c/dt = 0 (with a shell or limbs, those at their own
+  // steady state for each trial T_c), searched by secant steps from the guess, or from the
+  // air temperature, within 40 C of the air temperature and the guess (wider if needed);
+  // each trial solves the skin balance from the T_s of the previous one
+  const bool nodes = shell_ || limbs_;
+  SkinGuess skin;
   auto rate = [&](double core) {
-    return fluxes(c, time_since_contact_s, core, mass, posture, false).temperature_core_rate_K_s;
+    const Fluxes f = nodes ? fluxes_nodes_steady(c, time_since_contact_s, core, mass, posture, false)
+                           : fluxes(c, time_since_contact_s, core, mass, posture, false, skin);
+    skin = guess_from(f.skin);
+    return f.temperature_core_rate_K_s;
   };
-  const double core = find_root(rate, c.temperature_air_C - 20.0, c.temperature_air_C + 20.0, 1e-8);
-  return fluxes(c, time_since_contact_s, core, mass, posture);
+  const double guess = std::isfinite(temperature_core_guess_C) ? temperature_core_guess_C : c.temperature_air_C;
+  const double core = find_root_secant(rate, guess, std::numeric_limits<double>::quiet_NaN(), 1.0,
+                                       std::min(guess, c.temperature_air_C) - 40.0,
+                                       std::max(guess, c.temperature_air_C) + 40.0, 1e-8);
+  return nodes ? fluxes_nodes_steady(c, time_since_contact_s, core, mass, posture)
+               : fluxes(c, time_since_contact_s, core, mass, posture, true, skin);
 }
 
 double Animal::core_from_skin(const Conditions& c, double temperature_skin_C,

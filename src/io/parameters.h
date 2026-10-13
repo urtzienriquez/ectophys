@@ -53,7 +53,7 @@ struct Parameters {
   //   axis ratios (as NicheMapR's)
   std::string shape = "allometric";
   double body_density_kg_m3 = 1000.0;
-  double shape_ratio_b = 3.0;          // cylinder length/radius ratio; ellipsoid b/a
+  double shape_ratio_b = 3.0;          // cylinder length/diameter ratio (L = 2 R b); ellipsoid b/a
   double shape_ratio_c = 2.0 / 3.0;    // ellipsoid c/a
   double area_contact_fraction = 0.1;  // cylinder and ellipsoid: A_v / total area
   // orientation to the sun, which sets the silhouette (all shapes but allometric with
@@ -126,11 +126,49 @@ struct Parameters {
   // Tracy gives no value for c_p; the default of NicheMapR
   double specific_heat_J_kg_K = 3073.0;
 
+  // ---------------- thermal layers, blood flow and appendages (Tracy 1982) ----------------
+  // "core": the body is one node, the core, with a skin of no heat capacity (Tracy 1976);
+  // "core_shell": a second node, the shell (a layer under the skin), with a heat capacity
+  //   of its own, placed along the conduction path from the core to the skin (the two-layer
+  //   lumped model of Tracy 1982, Fig. 4; Porter et al. 1973)
+  std::string thermal_layers = "core";
+  double shell_mass_fraction = 0.2;  // core_shell: the shell's part of the body mass (assumed)
+  double shell_position = 0.5;       // core_shell: the shell node's place on the conduction path, 0 core to 1 skin
+  // blood flow from the core to the shell (core_shell) or to the skin (core), per kg of
+  // body mass (g/(kg s)), when the outer node is warmer than the core (heating) and when it
+  // is cooler (cooling): q_b = m_b c_b (T_1 - T_2) (Tracy 1982, Eq. 9); 0 = no blood flow
+  double blood_flow_heating_g_kg_s = 0.0;
+  double blood_flow_cooling_g_kg_s = 0.0;
+  double blood_specific_heat_J_kg_K = 3600.0;  // c_b (assumed: whole blood)
+  // "one": the exposed skin is one surface at one temperature (Tracy 1976); "by_medium": a
+  // body at the water surface (0 < submerged_fraction < 1) has two, the skin in the air and
+  // the submerged skin, each joined to the inner node by its share of the conductance and
+  // of the blood flow
+  std::string skin_regions = "one";
+  // "none" or "limbs": the appendages as a node of their own (Tracy et al. 1980; Tracy
+  // 1982, Fig. 6), a part of the area and mass of the body at one temperature, exchanging
+  // heat with the environment over their own area (as cylinders of appendage_diameter_m)
+  // and with the core by tissue conduction and blood flow
+  std::string appendages = "none";
+  double appendage_area_fraction = 0.0;   // limbs: their part of the total area
+  double appendage_mass_fraction = 0.0;   // limbs: their part of the body mass
+  double appendage_diameter_m = 0.0;      // limbs: the diameter of a limb (the convection length)
+  double appendage_tissue_conductance_W_K = 0.0;  // limbs: tissue conduction core - limbs
+  double blood_flow_appendage_heating_g_kg_s = 0.0;  // limbs: blood flow core - limbs per kg of body mass
+  double blood_flow_appendage_cooling_g_kg_s = 0.0;
+
   // ---------------- radiation (Tracy Eqs. 5 and 6) ----------------
   double solar_absorptivity = 0.86;     // a_i, Fig. 9
   double longwave_absorptivity = 0.97;  // alpha
   double longwave_emissivity = 0.97;    // epsilon
   double view_factor = 0.9;             // F
+  // the emissivity of the ground where its long-wave radiation is computed from the
+  // substrate temperature: R_g = epsilon_g sigma T_g^4 (1: a black body; Tracy 1982, Eq. D7,
+  // takes 1 - r, r the ground reflectivity)
+  double ground_emissivity = 1.0;
+  // the clear sky where the environment gives none: "brunt" (Brunt 1932, as Tracy 1976) or
+  // "brutsaert" (Brutsaert 1975, as Tracy 1982, Eq. D8)
+  std::string sky_radiation = "brunt";
 
   // ---------------- convection ----------------
   // "tracy_frog": Tracy Eqs. 14, 15 and Fig. 10 (coefficients below), length L_sv
@@ -140,6 +178,11 @@ struct Parameters {
   //   Colburn analogy; length: cube root of the volume (as NicheMapR's convection)
   std::string convection = "tracy_frog";
   double convection_enhancement = 1.0;  // multiplies the forced Nu and Sh (turbulence in the field)
+  // "none" or "kowalski_mitchell": the forced Nu and Sh multiplied by the natural turbulence
+  // at the animal's height z, 1.64 - 0.134 ln(z / L) (Kowalski and Mitchell 1976; Tracy
+  // 1982, Eq. 5; 0.5 <= z / L < 100, sparse vegetation)
+  std::string turbulence = "none";
+  double height_above_ground_m = 0.01;  // z, the height of the animal's centre (kowalski_mitchell)
   double reynolds_transition = 2000.0;
   double sherwood_a_low = 0.760, sherwood_b_low = 0.500;    // Sh = a Re^b, Re < 2000
   double sherwood_a_high = 0.216, sherwood_b_high = 0.667;  // Re > 2000
@@ -179,6 +222,10 @@ struct Parameters {
   bool respiration = true;
   double oxygen_extraction_percent = 20.0;           // oxygen extraction efficiency (NicheMapR's F_O2)
   double respiratory_quotient = 0.8;
+  // the exhaled air, saturated at T_ex = T_a + f (T_c - T_a): f = 1 at the core temperature
+  // (NicheMapR); below 1 the nasal passages cool the exhaled air (Welch and Tracy 1977;
+  // Tracy 1982, Eq. 14)
+  double exhaled_temperature_fraction = 1.0;
 
   // ---------------- water balance (Tracy Eqs. 1, 2, 4, 19) ----------------
   // water potential vs hydration: "polynomial" (Tracy Eq. 19, coefficients below) or
@@ -428,8 +475,18 @@ struct Parameters {
   double deb_urine_water = 0.0;    // NicheMapR's pct_H_N = 0 (%; uric acid: none)
 
   // ---------------- integrator ----------------
-  double solver_tolerance = 1.0e-6;   // relative tolerance
-  double solver_tolerance_C = 1.0e-5; // absolute tolerance of the core temperature
+  // the integrator of transient runs (numerics/ode_solver.h): "automatic" (each of the two
+  // below by the stiffness of the moment), "dormand_prince" (explicit Runge-Kutta, whose steps
+  // stay below about 3 time constants of the body) or "rosenbrock" (implicit, stable at any
+  // step: fast for stiff bodies, small, wet, in water or with a shell)
+  std::string solver = "automatic";
+  // the tolerances of the temperatures, relative and absolute (C): those of NicheMapR's
+  // transient model, RTOL = ATOL = 1e-3 for the body temperature in DOPRI5 (ECTOTHERM.f)
+  double solver_tolerance = 1.0e-3;   // relative tolerance of the temperatures
+  double solver_tolerance_C = 1.0e-3; // absolute tolerance of the temperatures
+  // the tolerance of the body mass and the water (relative, and absolute as a fraction of
+  // the standard mass), which NicheMapR does not integrate
+  double solver_tolerance_water = 1.0e-4;
   double solver_step_max_s = 3600.0;  // steps are also limited by accuracy and never cross an input time
 };
 

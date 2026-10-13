@@ -19,6 +19,11 @@
 // of M and L V (rho_l - rho_a) (he neglects both), so those of NicheMapR are used
 // (physiology/metabolism_respiration.h); c_p, which Tracy does not give, is NicheMapR's.
 //
+// With thermal_layers = core_shell the body has a shell, a node with a heat capacity of its
+// own between the core and the skin, and with appendages = limbs a node for the limbs
+// (Tracy 1982, Figs. 4 and 6; animal.cpp); blood flow carries heat from the core to the
+// shell (or to the skin) and to the limbs (Tracy 1982, Eq. 9).
+//
 // Water balance, Tracy Eq. 1, as printed (p. 294):
 //   m_s = m_a + m_u + m_o + m_st
 // and the storage, Eq. 4 (p. 295):
@@ -61,6 +66,14 @@ enum State {
   deb_time_state = number_of_states
 };
 
+// The temperatures of the nodes of the body other than the core (Tracy 1982, Figs. 4 and
+// 6): the shell (thermal_layers = core_shell) and the limbs (appendages = limbs). NaN: not
+// known, taken at the core temperature (a body of uniform temperature).
+struct BodyNodes {
+  double shell_C = std::numeric_limits<double>::quiet_NaN();
+  double limbs_C = std::numeric_limits<double>::quiet_NaN();
+};
+
 // Everything the model computes at one moment; the output columns are these quantities
 // (water in g/min instead of kg/s).
 struct Fluxes {
@@ -75,6 +88,9 @@ struct Fluxes {
   double substrate_to_core_W;        // K_vc (T_v - T_c), Eq. 7 ventral conduction
   double core_to_skin_W;             // K_cs (T_c - T_s), Eq. 7 dorsal conduction
   double temperature_core_rate_K_s;  // dT_c/dt
+  // the rate of the mean temperature of the body, all the heat it gains from the
+  // environment over its whole heat capacity (dT_c/dt for a body of one node)
+  double temperature_body_rate_K_s;
   double evaporation_kg_s;           // m_a (skin)
   double eyes_kg_s;                  // eyes
   double respiration_kg_s;           // m_o (respiratory)
@@ -88,6 +104,16 @@ struct Fluxes {
   double storage_kg_s;               // m_st = dm/dt
   double time_constant_s;            // tau = m c_p / (core-to-environment conductance), NaN if skipped
   double temperature_correction;     // c_T(T_c) of the DEB model, NaN without it
+  // the other nodes (NaN, or 0 for the heat flows, when the body has none)
+  double temperature_shell_C;        // T_sh (core_shell)
+  double temperature_shell_rate_K_s; // dT_sh/dt
+  double core_to_shell_W;            // (K_csh + K_b) (T_c - T_sh), tissue and blood
+  double blood_to_shell_W;           // K_b (T_c - T_sh) or, without a shell, K_b (T_c - T_s): the blood's part
+  double temperature_limbs_C;        // T_l (limbs)
+  double temperature_limbs_rate_K_s; // dT_l/dt
+  double core_to_limbs_W;            // (K_t + K_bl) (T_c - T_l)
+  double blood_to_limbs_W;           // K_bl (T_c - T_l)
+  SkinBalance limbs;                 // the energy balance of the limbs' surface, at T_l
 };
 
 class Animal {
@@ -107,21 +133,39 @@ class Animal {
   Posture posture_like(const Posture& posture, const Animal& other) const;
 
   // with_time_constant = false skips the time constant (not needed to integrate)
-  // temperature_skin_guess_C: where to start solving Eq. 6 for T_s (NaN: no guess)
+  // skin_guess: where to start solving Eq. 6 for T_s (physics/skin_balance.h; none: from
+  // the inner node)
+  // nodes: the temperatures of the shell and limbs, when the body has them (NaN: at T_c)
   Fluxes fluxes(const Conditions& conditions, double time_since_contact_s,
                 double temperature_core_C, double body_mass_kg, const Posture& posture,
                 bool with_time_constant = true,
-                double temperature_skin_guess_C = std::numeric_limits<double>::quiet_NaN()) const;
-  // temperature_skin_C: on entry the guess for T_s (NaN: none), on return the T_s
-  // found, to start the next evaluation from
+                const SkinGuess& skin_guess = SkinGuess{},
+                const BodyNodes& nodes = BodyNodes{}) const;
+  // The same with the shell and the limbs at their steady state for this core temperature.
+  Fluxes fluxes_nodes_steady(const Conditions& conditions, double time_since_contact_s,
+                             double temperature_core_C, double body_mass_kg, const Posture& posture,
+                             bool with_time_constant = true) const;
+  // Whether the body has a shell or limbs, and the indices of their temperatures in the
+  // state of the integration (-1: none), set by the simulation.
+  bool has_shell() const { return shell_; }
+  bool has_limbs() const { return limbs_; }
+  void set_node_states(long shell_state, long limbs_state) {
+    shell_state_ = shell_state;
+    limbs_state_ = limbs_state;
+  }
+  BodyNodes nodes_in(const std::vector<double>& state) const;
+  // skin_guess: on entry where to start solving Eq. 6, on return the T_s found (and the
+  // slope there), to start the next evaluation from
   void derivatives(const Conditions& conditions, double time_since_contact_s,
                    const std::vector<double>& state, const Posture& posture,
-                   std::vector<double>& rates, double& temperature_skin_C) const;
+                   std::vector<double>& rates, SkinGuess& skin_guess) const;
 
-  // T_c at which dT_c/dt = 0 for fixed hydration (Tracy's steady-state predictions).
+  // T_c at which dT_c/dt = 0 for fixed hydration (Tracy's steady-state predictions),
+  // searched from a guess (NaN: the air temperature), for example the T_c of the moment.
   // The soil uptake is evaluated at the given time since contact (infinite = equilibrium).
   Fluxes steady_state(const Conditions& conditions, double hydration,
-                      double time_since_contact_s, const Posture& posture) const;
+                      double time_since_contact_s, const Posture& posture,
+                      double temperature_core_guess_C = std::numeric_limits<double>::quiet_NaN()) const;
   // T_c from Eq. 7 at steady state with a given (measured) skin temperature
   // (Tracy's Table 3 "dissection" of the core balance).
   double core_from_skin(const Conditions& conditions, double temperature_skin_C,
@@ -167,6 +211,8 @@ class Animal {
   std::vector<std::array<BodyGeometry, 3>> geometries_;
   bool drinking_ = false;
   long drinking_state_ = -1;
+  bool shell_ = false, limbs_ = false;
+  long shell_state_ = -1, limbs_state_ = -1;
   double standard_mass_kg_;
 };
 

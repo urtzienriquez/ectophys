@@ -307,6 +307,49 @@ test_cases <- function() {
   add("lizard_year_deb_threshold_transient", NULL, "transient", "lizard", regulation = "temperature",
       behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach", deb_p_Xm = 47620,
       on_lethal_dehydration = "rehydrate", output_interval_s = 21600, microclimate = climate)
+  # the nodes of Tracy (1982): a shell with its own heat capacity, blood flow (heating and
+  # cooling), limbs as a node of their own; transient, steady state and with behaviour
+  limbs <- list(appendages = "limbs", appendage_area_fraction = 0.2, appendage_mass_fraction = 0.1,
+                appendage_diameter_m = 0.008, appendage_tissue_conductance_W_K = 0.005,
+                blood_flow_appendage_heating_g_kg_s = 0.5, blood_flow_appendage_cooling_g_kg_s = 0.1)
+  shell <- list(thermal_layers = "core_shell", shell_mass_fraction = 0.2, shell_position = 0.5)
+  blood <- list(blood_flow_heating_g_kg_s = 1, blood_flow_cooling_g_kg_s = 0.3)
+  add("lizard_week_core_shell", summer_week, "transient", "lizard", thermal_layers = "core_shell",
+      shell_mass_fraction = 0.2, on_lethal_dehydration = "rehydrate")
+  add("lizard_week_blood_to_skin", summer_week, "transient", "lizard", blood_flow_heating_g_kg_s = 1,
+      blood_flow_cooling_g_kg_s = 0.3, on_lethal_dehydration = "rehydrate")
+  do.call(add, c(list("lizard_week_limbs", summer_week, "transient", "lizard"), limbs, on_lethal_dehydration = "rehydrate"))
+  do.call(add, c(list("frog_week_all_nodes", summer_week, "transient", "frog"), limbs, shell, blood,
+                 on_lethal_dehydration = "rehydrate"))
+  do.call(add, c(list("lizard_steady_all_nodes", sample_rows, "steady_state", "lizard"), limbs, shell, blood))
+  do.call(add, c(list("lizard_week_behaviour_all_nodes", NULL, "transient", "lizard"), limbs, shell, blood,
+                 list(regulation = "temperature", on_lethal_dehydration = "rehydrate", microclimate = summer_week_climate)))
+  # convection turbulence at the animal's height, cooled exhaled air, Brutsaert's sky and a
+  # grey ground (where the environment gives no long-wave radiation)
+  add("lizard_week_turbulence", summer_week, "transient", "lizard", turbulence = "kowalski_mitchell",
+      height_above_ground_m = 0.02, on_lethal_dehydration = "rehydrate")
+  add("frog_steady_nasal_cooling", sample_rows, "steady_state", "frog", exhaled_temperature_fraction = 0.5)
+  no_longwave <- sample_rows
+  no_longwave$longwave_sky_W_m2 <- NA
+  no_longwave$longwave_ground_W_m2 <- NA
+  add("frog_steady_brutsaert_grey_ground", no_longwave, "steady_state", "frog", sky_radiation = "brutsaert",
+      ground_emissivity = 0.8)
+  # the skin in the air and the submerged skin as two surfaces: the frog in water, and a
+  # half-submerged lizard with a shell and blood flow
+  add("frog_week_in_water_skin_by_medium", water_week, "transient", "frog", submerged_fraction = 0.8,
+      hydration_initial = 0.9, skin_regions = "by_medium")
+  add("lizard_week_half_submerged_skin_by_medium", water_week, "transient", "lizard", submerged_fraction = 0.5,
+      skin_regions = "by_medium", thermal_layers = "core_shell", blood_flow_cooling_g_kg_s = 0.3,
+      on_lethal_dehydration = "rehydrate")
+  # each integrator on its own (the runs above use automatic, which switches between them):
+  # a stiff body (a shell) and a frog at lethal dehydration (the event located in the step)
+  for (solver in c("dormand_prince", "rosenbrock")) {
+    add(paste0("lizard_week_core_shell_", solver), summer_week, "transient", "lizard",
+        thermal_layers = "core_shell", shell_mass_fraction = 0.2, on_lethal_dehydration = "rehydrate",
+        solver = solver)
+    add(paste0("frog_stop_", solver), summer_week, "transient", "frog", on_lethal_dehydration = "stop",
+        solver = solver)
+  }
   cases
 }
 

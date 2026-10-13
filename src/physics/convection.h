@@ -52,6 +52,11 @@ struct ConvectionInputs {
 ConvectionInputs prepare_convection(const Parameters& parameters, const ModelOptions& options,
                                     const BodyGeometry& geometry, const Conditions& conditions,
                                     const AirState& air);
+// The same for a limb, a cylinder of diameter_m in cross flow (appendages = limbs).
+ConvectionInputs prepare_limb_convection(const Parameters& parameters, const ModelOptions& options,
+                                         double diameter_m, const Conditions& conditions, const AirState& air);
+// The factor of natural turbulence on forced convection (turbulence; 1 for none).
+double turbulence_factor(const Parameters& parameters, const ModelOptions& options, double length_m);
 ConvectionCoefficients convection_coefficients(const ConvectionInputs& inputs,
                                                double temperature_skin_C);
 

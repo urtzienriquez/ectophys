@@ -58,8 +58,9 @@ struct Column {
   bool required;
 };
 
-const std::map<std::string, Column>& columns() {
-  static const std::map<std::string, Column> table = {
+// (std::less<> finds a name given as text without making a std::string of it)
+const std::map<std::string, Column, std::less<>>& columns() {
+  static const std::map<std::string, Column, std::less<>> table = {
       {"time_s", {&Conditions::time_s, 0.0, false}},
       {"temperature_air_C", {&Conditions::temperature_air_C, missing, true}},
       {"humidity_air_percent", {&Conditions::humidity_air_percent, missing, true}},

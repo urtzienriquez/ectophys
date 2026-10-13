@@ -82,6 +82,7 @@ struct Behaviour::Hour {
   // rules predict the coming hour) or its start (the threshold rules use the steady state
   // of the hour)
   double conditions_time_s;
+  BodyNodes nodes;  // the shell and limbs (NaN: none, or at the core temperature)
 };
 
 Behaviour::Behaviour(const Parameters& p, const Animal& animal, const PlaceConditions& places)
@@ -215,17 +216,22 @@ Behaviour::Option Behaviour::predict(const Hour& h, const Place& place) {
   const double contact = same_soil(place, h.current) ? h.time_since_contact_s + elapsed : elapsed;
   // body temperature at the end of the hour: the core balance (Eq. 7) linearised at the
   // current temperature T, dT/dt = (T_ss - T) / tau, with the time constant tau of the
-  // model (core/animal.cpp), has the steady state
+  // model (core/animal.cpp; with a shell or limbs, at their present temperatures and with
+  // the time constant of the whole body), has the steady state
   //   T_ss = T + tau dT/dt
   // and over the hour dt the solution and its mean
   //   T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau)
   //   T_mean    = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau))
-  const Fluxes now = animal_.fluxes(c, contact, h.temperature_core_C, h.body_mass_kg, place.posture, true);
+  const Fluxes now = animal_.fluxes(c, contact, h.temperature_core_C, h.body_mass_kg, place.posture, true,
+                                   SkinGuess{}, h.nodes);
   const double tau = now.time_constant_s;
   double end_temperature = h.temperature_core_C, mean_temperature = h.temperature_core_C;
   double steady_temperature = h.temperature_core_C;
+  // (with a shell or limbs the rate is that of the mean temperature of the body, the heat it
+  // gains from the environment over its whole heat capacity: the core alone would show
+  // only the heat that has reached it through the shell)
   if (tau > 0.0 && std::isfinite(tau)) {
-    const double target = h.temperature_core_C + tau * now.temperature_core_rate_K_s;
+    const double target = h.temperature_core_C + tau * now.temperature_body_rate_K_s;
     steady_temperature = target;
     const double decay = std::exp(-dt / tau);
     end_temperature = target + (h.temperature_core_C - target) * decay;
@@ -234,7 +240,7 @@ Behaviour::Option Behaviour::predict(const Hour& h, const Place& place) {
   // hydration at the end of the hour, from the net water gain m_st at the mean
   // temperature: theta(t + dt) = (m + m_st dt) / W
   const Fluxes mean = animal_.fluxes(c, contact, mean_temperature, h.body_mass_kg, place.posture, false,
-                                    now.temperature_skin_C);
+                                    guess_from(now.skin), h.nodes);
   Option option;
   option.place = place;
   option.temperature_predicted_C = end_temperature;
@@ -257,7 +263,7 @@ Behaviour::Option Behaviour::predict_steady(const Hour& h, const Place& place) {
   ++predictions_;
   const Conditions c = places_.conditions_at(place.microhabitat, position(place), h.conditions_time_s);
   const double contact = same_soil(place, h.current) ? h.time_since_contact_s : 0.0;
-  const Fluxes steady = animal_.steady_state(c, h.hydration, contact, place.posture);
+  const Fluxes steady = animal_.steady_state(c, h.hydration, contact, place.posture, h.temperature_core_C);
   Option option;
   option.place = place;
   option.temperature_predicted_C = steady.temperature_core_C;
@@ -470,8 +476,10 @@ Place Behaviour::shelter(const Hour& h) {
 }
 
 Place Behaviour::choose(size_t hour, double time_s, double next_time_s, double temperature_core_C,
-                        double body_mass_kg, const Place& current, double time_since_contact_s) {
+                        double body_mass_kg, const Place& current, double time_since_contact_s,
+                        const BodyNodes& nodes) {
   Hour h;
+  h.nodes = nodes;
   h.index = hour;
   h.time_s = time_s;
   h.duration_s = next_time_s - time_s;

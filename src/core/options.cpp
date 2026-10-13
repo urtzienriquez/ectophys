@@ -137,6 +137,46 @@ ModelOptions resolve_options(const Parameters& p) {
                                     {{"tracy_frog", Convection::tracy_frog},
                                      {"mixed", Convection::mixed}},
                                     "convection must be tracy_frog or mixed");
+  o.thermal_layers = choose<ThermalLayers>(p.thermal_layers,
+                                           {{"core", ThermalLayers::core}, {"core_shell", ThermalLayers::core_shell}},
+                                           "thermal_layers must be core or core_shell");
+  o.appendages = choose<Appendages>(p.appendages, {{"none", Appendages::none}, {"limbs", Appendages::limbs}},
+                                    "appendages must be none or limbs");
+  o.skin_regions = choose<SkinRegions>(p.skin_regions, {{"one", SkinRegions::one}, {"by_medium", SkinRegions::by_medium}},
+                                       "skin_regions must be one or by_medium");
+  o.turbulence = choose<Turbulence>(p.turbulence,
+                                    {{"none", Turbulence::none}, {"kowalski_mitchell", Turbulence::kowalski_mitchell}},
+                                    "turbulence must be none or kowalski_mitchell");
+  o.sky_radiation = choose<SkyRadiation>(p.sky_radiation,
+                                         {{"brunt", SkyRadiation::brunt}, {"brutsaert", SkyRadiation::brutsaert}},
+                                         "sky_radiation must be brunt or brutsaert");
+  if (o.thermal_layers == ThermalLayers::core_shell &&
+      !(p.shell_mass_fraction > 0.0 && p.shell_position > 0.0 && p.shell_position < 1.0)) {
+    throw std::invalid_argument("thermal_layers = core_shell needs shell_mass_fraction > 0 and 0 < shell_position < 1");
+  }
+  if (o.appendages == Appendages::limbs &&
+      !(p.appendage_area_fraction > 0.0 && p.appendage_area_fraction < 1.0 && p.appendage_mass_fraction > 0.0 &&
+        p.appendage_diameter_m > 0.0)) {
+    throw std::invalid_argument(
+        "appendages = limbs needs 0 < appendage_area_fraction < 1, appendage_mass_fraction > 0 and "
+        "appendage_diameter_m > 0");
+  }
+  const double inner_fraction = (o.thermal_layers == ThermalLayers::core_shell ? p.shell_mass_fraction : 0.0) +
+                                (o.appendages == Appendages::limbs ? p.appendage_mass_fraction : 0.0);
+  if (!(inner_fraction < 1.0)) {
+    throw std::invalid_argument("shell_mass_fraction and appendage_mass_fraction must leave mass to the core (sum < 1)");
+  }
+  if (p.blood_flow_heating_g_kg_s < 0.0 || p.blood_flow_cooling_g_kg_s < 0.0 ||
+      p.blood_flow_appendage_heating_g_kg_s < 0.0 || p.blood_flow_appendage_cooling_g_kg_s < 0.0 ||
+      p.appendage_tissue_conductance_W_K < 0.0) {
+    throw std::invalid_argument("blood flows and appendage_tissue_conductance_W_K must not be negative");
+  }
+  if (o.turbulence == Turbulence::kowalski_mitchell && !(p.height_above_ground_m > 0.0)) {
+    throw std::invalid_argument("turbulence = kowalski_mitchell needs height_above_ground_m > 0");
+  }
+  if (!(p.exhaled_temperature_fraction >= 0.0 && p.exhaled_temperature_fraction <= 1.0)) {
+    throw std::invalid_argument("exhaled_temperature_fraction must be between 0 and 1");
+  }
   o.orientation = choose<Orientation>(p.orientation,
                                      {{"normal_to_sun", Orientation::normal_to_sun},
                                       {"parallel_to_sun", Orientation::parallel_to_sun},
@@ -219,6 +259,12 @@ ModelOptions resolve_options(const Parameters& p) {
   o.water_profile = choose<WaterProfile>(p.water_profile,
                                          {{"linear", WaterProfile::linear}, {"mixed", WaterProfile::mixed}},
                                          "water_profile must be linear or mixed");
+  o.solver = choose<IntegrationMethod>(
+      p.solver,
+      {{"automatic", IntegrationMethod::automatic},
+       {"dormand_prince", IntegrationMethod::dormand_prince},
+       {"rosenbrock", IntegrationMethod::rosenbrock}},
+      "solver must be automatic, dormand_prince or rosenbrock");
   o.on_dry_pond = choose<OnDryPond>(p.on_dry_pond, {{"stop", OnDryPond::stop}, {"surface", OnDryPond::surface}},
                                     "on_dry_pond must be stop or surface");
   o.drinking = choose<Drinking>(p.drinking,

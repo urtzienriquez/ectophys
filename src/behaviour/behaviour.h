@@ -110,7 +110,8 @@ class Behaviour {
   // microclimate), given the body state at time_s, the current place and the time since
   // the animal came onto its soil.
   Place choose(size_t hour, double time_s, double next_time_s, double temperature_core_C,
-               double body_mass_kg, const Place& current, double time_since_contact_s);
+               double body_mass_kg, const Place& current, double time_since_contact_s,
+               const BodyNodes& nodes = BodyNodes{});
 
   // Whether the animal is active: in one of its active places (the surface, the water),
   // within its voluntary temperatures and above its voluntary minimum hydration.

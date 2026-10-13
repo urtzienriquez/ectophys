@@ -447,13 +447,13 @@ double EnergyBudget::reserve_density_at_birth(double egg_reserve_J) const {
   };
   auto unborn = [&](const std::vector<double>& y) { return p.deb_E_Hb - y[maturity_v]; };
   SolverOptions options;
-  options.relative_tolerance = 1.0e-10;
+  options.relative_tolerance.assign(7, 1.0e-10);
   options.absolute_tolerance = {1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
   options.initial_step = 1.0e-3;
   options.maximum_step = 5.0;
   options.minimum_step = 1.0e-12;
-  DormandPrince embryo(rhs, unborn, {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
-  if (embryo.advance_to(1.0e5) != DormandPrince::Outcome::event) return 0.0;
+  OdeIntegrator embryo(rhs, unborn, {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
+  if (embryo.advance_to(1.0e5) != OdeIntegrator::Outcome::event) return 0.0;
   const std::vector<double>& y = embryo.state();
   return y[reserve_v] / (reserve_density_max_ * y[length_v] * y[length_v] * y[length_v]);
 }
@@ -466,13 +466,13 @@ DebState EnergyBudget::born_from_egg() const {
   };
   auto unborn = [&](const std::vector<double>& y) { return p.deb_E_Hb - y[maturity_v]; };
   SolverOptions options;
-  options.relative_tolerance = 1.0e-10;
+  options.relative_tolerance.assign(7, 1.0e-10);
   options.absolute_tolerance = {1.0e-10 * egg_reserve_J_, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
   options.initial_step = 1.0e-3;
   options.maximum_step = 5.0;
   options.minimum_step = 1.0e-12;
-  DormandPrince embryo(rhs, unborn, {egg_reserve_J_, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
-  if (embryo.advance_to(1.0e5) != DormandPrince::Outcome::event) {
+  OdeIntegrator embryo(rhs, unborn, {egg_reserve_J_, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
+  if (embryo.advance_to(1.0e5) != OdeIntegrator::Outcome::event) {
     throw std::runtime_error("DEB: the egg never reaches birth (deb_E_0 too small)");
   }
   const std::vector<double>& y = embryo.state();
@@ -498,15 +498,15 @@ DebState EnergyBudget::grown_to_puberty() const {
   };
   auto immature = [&](const std::vector<double>& y) { return p.deb_E_Hp - y[maturity_v]; };
   SolverOptions options;
-  options.relative_tolerance = 1.0e-10;
+  options.relative_tolerance.assign(7, 1.0e-10);
   options.absolute_tolerance = {1.0e-10 * egg_reserve_J_, 1.0e-12, 1.0e-10 * p.deb_E_Hp, 1.0,
                                 1.0e-20, 1.0e-16, 1.0e-12};
   options.initial_step = 1.0e-3;
   options.maximum_step = 5.0;
   options.minimum_step = 1.0e-12;
-  DormandPrince juvenile(rhs, immature, {birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0}, 0.0,
+  OdeIntegrator juvenile(rhs, immature, {birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0}, 0.0,
                          options);
-  if (juvenile.advance_to(1.0e6) != DormandPrince::Outcome::event) {
+  if (juvenile.advance_to(1.0e6) != OdeIntegrator::Outcome::event) {
     throw std::runtime_error("DEB: puberty is never reached at the food of deb_f and deb_X");
   }
   const std::vector<double>& y = juvenile.state();

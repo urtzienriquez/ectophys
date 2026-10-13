@@ -49,13 +49,25 @@ double forced_convection_nusselt(Shape shape, double reynolds) {
 
 }  // namespace
 
-ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
-                                    const BodyGeometry& g, const Conditions& c,
-                                    const AirState& air_now) {
-  ConvectionInputs in;
+double turbulence_factor(const Parameters& p, const ModelOptions& o, double length_m) {
+  if (o.turbulence != Turbulence::kowalski_mitchell) return 1.0;
+  // the natural turbulence of wind over sparse vegetation (Kowalski and Mitchell 1976;
+  // Mitchell 1976), as printed by Tracy (1982, Eq. 5, p. 282):
+  //   h_c = h_c* [1.64 - 0.134 ln(z / L)]
+  // h_c* the coefficient in laminar flow, z the height of the animal above the ground and L
+  // the characteristic dimension; valid for 0.5 <= z / L < 100, so z / L is held in that range
+  // (the factor is then 1.73 to 1.02)
+  const double ratio = std::min(std::max(p.height_above_ground_m / length_m, 0.5), 100.0);
+  return 1.64 - 0.134 * std::log(ratio);
+}
+
+namespace {
+
+// the dimensionless groups of a body of convection length `length` in the air
+void air_groups(ConvectionInputs& in, double length, const Conditions& c, const AirState& air_now) {
   in.temperature_air_C = c.temperature_air_C;
   const DryAirProperties& air = air_now.dry;
-  in.length = g.characteristic_length;
+  in.length = length;
   const double speed = std::max(c.wind_speed_m_s, 1.0e-4);
   // Reynolds number: Re = v L / nu
   in.reynolds = speed * in.length / air.kinematic_viscosity;
@@ -71,6 +83,15 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
                           (air.kinematic_viscosity * air.kinematic_viscosity);
   in.thermal_conductivity = air.thermal_conductivity;
   in.water_vapour_diffusivity = air.water_vapour_diffusivity;
+}
+
+}  // namespace
+
+ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
+                                    const BodyGeometry& g, const Conditions& c,
+                                    const AirState& air_now) {
+  ConvectionInputs in;
+  air_groups(in, g.characteristic_length, c, air_now);
 
   if (o.convection == Convection::tracy_frog) {
     // Tracy Eqs. 14 and 15, as printed (pp. 302-303), measured on wet plaster models:
@@ -91,6 +112,11 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
     }
     in.forced_nusselt *= p.convection_enhancement;
     in.forced_sherwood *= p.convection_enhancement;
+    if (o.turbulence != Turbulence::none) {
+      const double turbulence = turbulence_factor(p, o, in.length);
+      in.forced_nusselt *= turbulence;
+      in.forced_sherwood *= turbulence;
+    }
     // free convection from a sphere as a lower bound (still air)
     in.convection_floor = p.convection_floor;
     in.free_convection_sphere = true;
@@ -98,11 +124,29 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
     // mixed convection, Bird, Stewart and Lightfoot (2002) p. 445
     in.mixed = true;
     in.forced_nusselt = p.convection_enhancement * forced_convection_nusselt(o.shape, in.reynolds);
+    if (o.turbulence != Turbulence::none) in.forced_nusselt *= turbulence_factor(p, o, in.length);
     in.forced_sherwood = 0.0;  // from the mixed Nusselt number
     in.convection_floor = false;
     in.free_convection_sphere = o.shape == Shape::ellipsoid ||
                                 (o.shape == Shape::allometric && o.shape_solid == ShapeSolid::sphere);
   }
+  return in;
+}
+
+ConvectionInputs prepare_limb_convection(const Parameters& p, const ModelOptions& o, double diameter_m,
+                                         const Conditions& c, const AirState& air_now) {
+  // a limb as a horizontal cylinder of its diameter in cross flow, whatever the convection
+  // of the body: mixed convection of the forced (McAdams 1954 p. 260) and free (McAdams
+  // 1954 via Kreith 1965) Nusselt numbers of a cylinder, with convection_enhancement and the
+  // turbulence at the animal's height
+  ConvectionInputs in;
+  air_groups(in, diameter_m, c, air_now);
+  in.mixed = true;
+  in.forced_nusselt = p.convection_enhancement * forced_convection_nusselt(Shape::cylinder, in.reynolds);
+  if (o.turbulence != Turbulence::none) in.forced_nusselt *= turbulence_factor(p, o, in.length);
+  in.forced_sherwood = 0.0;  // from the mixed Nusselt number
+  in.convection_floor = false;
+  in.free_convection_sphere = false;
   return in;
 }
 

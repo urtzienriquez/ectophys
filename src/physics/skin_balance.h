@@ -34,7 +34,8 @@ namespace ectophys {
 struct SkinBalance {
   double temperature_skin_C;     // T_s
   double radiation_absorbed_W;   // Q_abs
-  double core_to_skin_W;         // K_cs (T_c - T_s)
+  double core_to_skin_W;         // K_cs (T_c - T_s), with the blood flow (K_cs + K_b) (T_c - T_s)
+  double blood_to_skin_W;        // K_b (T_c - T_s), the blood's part (0 without blood flow)
   double water_to_skin_W;        // h_w A_w (T_w - T_s) (0 out of water)
   double longwave_emitted_W;     // epsilon sigma F A_s T_s^4
   double convection_W;           // h_c A_s (T_s - T_a)
@@ -44,7 +45,17 @@ struct SkinBalance {
   double humidity_skin_percent;  // h_s
   ConvectionCoefficients convection;
   AbsorbedRadiation radiation;
+  // d(residual of Eq. 6)/dT_s near the root, W/K (NaN if not known), to start the next solve
+  double residual_slope_W_K = std::numeric_limits<double>::quiet_NaN();
 };
+
+// Where to start solving Eq. 6 for T_s: a guess of T_s (NaN: none) and the slope of the
+// residual of Eq. 6 near it (NaN: not known), for example those of the previous solve.
+struct SkinGuess {
+  double temperature_C = std::numeric_limits<double>::quiet_NaN();
+  double slope_W_K = std::numeric_limits<double>::quiet_NaN();
+};
+inline SkinGuess guess_from(const SkinBalance& solved) { return {solved.temperature_skin_C, solved.residual_slope_W_K}; }
 
 // The parts of Eq. 6 that do not depend on T_s, for a given environment, core
 // temperature and body water potential.
@@ -55,6 +66,10 @@ struct SkinBalanceInputs {
   double temperature_air_C;
   double temperature_substrate_C;
   double core_to_skin_conductance;  // K_cs, W / K
+  // blood flow from the inner node (temperature_core_C) to the skin, m_b c_b (W/K), while the
+  // skin is warmer than the inner node (heating) and while it is cooler (cooling)
+  double blood_heating_W_K = 0.0;
+  double blood_cooling_W_K = 0.0;
   double emission_factor;           // epsilon sigma F A_s, W / K4
   double exposed_area;              // A_s, m2 (in air)
   EvaporationInputs evaporation;
@@ -73,12 +88,10 @@ SkinBalanceInputs prepare_skin_balance(const Parameters& parameters,
                                        double temperature_core_C,
                                        double body_water_potential_J_kg);
 SkinBalance evaluate_skin_balance(const SkinBalanceInputs& inputs, double temperature_skin_C);
-// Solves Eq. 6 for T_s. With a guess (for example the T_s of the previous solve) the
-// root is searched near it, which takes about half the evaluations; with none (NaN) it
-// is searched in a wide bracket around the core, air and substrate temperatures.
-SkinBalance solve_skin_balance(const SkinBalanceInputs& inputs,
-                               double temperature_skin_guess_C =
-                                   std::numeric_limits<double>::quiet_NaN());
+// Solves Eq. 6 for T_s, from a guess (for example that of the previous solve, which
+// takes the fewest evaluations of the balance) or, without one, from the temperature of
+// the inner node.
+SkinBalance solve_skin_balance(const SkinBalanceInputs& inputs, const SkinGuess& guess = SkinGuess{});
 
 }  // namespace ectophys
 

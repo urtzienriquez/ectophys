@@ -111,17 +111,19 @@ const std::vector<Entry>& entries() {
       TEXT(mode, "run", "how the body temperature is found: transient (integrated through time), steady_state (the steady state of every row or hour) or given (read from temperature_core_C)"),
       NUMBER(output_interval_s, "run", "output interval (s); 0 = at the environment times"),
       NUMBER(temperature_initial_C, "run", "initial core temperature (C); -999 = air temperature at the start"),
-      NUMBER(hydration_initial, "run", "initial body mass / standard mass"),
+      NUMBER(hydration_initial, "run", "initial body mass / standard mass (at most 1: a transient run sets a body above full hydration to it)"),
       TEXT(on_lethal_dehydration, "run", "stop, or rehydrate (reset to full hydration, count the event and continue)"),
       TEXT(on_dry_pond, "run", "an animal in the water when the pond dries (water_depth_cm 0): stop the run, or surface (on the dry bed until the water returns)"),
-      NUMBER(solver_tolerance, "run", "relative tolerance of the ODE integrator"),
-      NUMBER(solver_tolerance_C, "run", "absolute tolerance of the core temperature in the ODE integrator (C)"),
+      TEXT(solver, "run", "the ODE integrator of transient runs: automatic (each of the other two by the stiffness of the moment), dormand_prince (explicit Runge-Kutta 5(4), whose steps stay below about 3 time constants of the body) or rosenbrock (Rodas4, implicit and stable at any step: fast when the body has short time constants, small, wet, in water or with a shell)"),
+      NUMBER(solver_tolerance, "run", "relative tolerance of the temperatures in the ODE integrator (NicheMapR's 1e-3)"),
+      NUMBER(solver_tolerance_C, "run", "absolute tolerance of the temperatures in the ODE integrator (C; NicheMapR's 1e-3)"),
+      NUMBER(solver_tolerance_water, "run", "relative tolerance of the body mass, the water totals and the physiological time in the ODE integrator, and absolute as a fraction of the standard mass"),
       NUMBER(solver_step_max_s, "run", "maximum integration step (s)"),
       // size, shape and posture
       NUMBER(standard_mass_g, "body", "standard (fully hydrated) mass W (g)"),
       TEXT(shape, "body", "how the areas are computed: allometric (power functions of the mass, the coefficients below; defaults Tracy's leopard frog), cylinder or ellipsoid (geometric solids)"),
       NUMBER(body_density_kg_m3, "body", "body density (kg/m3)"),
-      NUMBER(shape_ratio_b, "body", "cylinder length/radius ratio; ellipsoid b/a"),
+      NUMBER(shape_ratio_b, "body", "cylinder length/diameter ratio, L = 2 R b; ellipsoid b/a"),
       NUMBER(shape_ratio_c, "body", "ellipsoid c/a"),
       NUMBER(area_contact_fraction, "body", "cylinder and ellipsoid: contact area / total area"),
       TEXT(orientation, "body", "orientation to the sun, which sets the silhouette (all shapes but allometric with silhouette = zenith): normal_to_sun, parallel_to_sun or average"),
@@ -152,14 +154,33 @@ const std::vector<Entry>& entries() {
       NUMBER(substrate_soil_node, "conduction", "with a NicheMapR micro output and no behaviour: the soil node of the substrate at the surface (1 = the surface)"),
       NUMBER(solar_diffuse_fraction, "radiation", "with a NicheMapR micro output: the fraction of the global solar radiation that is diffuse"),
       NUMBER(specific_heat_J_kg_K, "conduction", "specific heat of the body (J/(kg K))"),
+      // thermal layers, blood flow and appendages
+      TEXT(thermal_layers, "layers", "core (one node, a skin of no heat capacity) or core_shell (a shell node with its own heat capacity between the core and the skin; Tracy 1982 Fig. 4)"),
+      NUMBER(shell_mass_fraction, "layers", "core_shell: the shell's part of the body mass"),
+      NUMBER(shell_position, "layers", "core_shell: the shell node's place on the conduction path from the core (0) to the skin (1)"),
+      NUMBER(blood_flow_heating_g_kg_s, "layers", "blood flow core - shell (core_shell) or core - skin (core) while the outer node is warmer than the core, per kg body mass (g/(kg s)); 0 = none"),
+      NUMBER(blood_flow_cooling_g_kg_s, "layers", "the same while the outer node is cooler than the core (g/(kg s))"),
+      NUMBER(blood_specific_heat_J_kg_K, "layers", "specific heat of blood (J/(kg K))"),
+      TEXT(skin_regions, "layers", "one (the exposed skin at one temperature) or by_medium (at the water surface, the skin in the air and the submerged skin as two surfaces, each with its share of the core-to-skin conductance and blood flow)"),
+      TEXT(appendages, "layers", "none or limbs (a node of its own, exchanging heat with the environment and with the core; Tracy 1982 Fig. 6)"),
+      NUMBER(appendage_area_fraction, "layers", "limbs: their part of the total area"),
+      NUMBER(appendage_mass_fraction, "layers", "limbs: their part of the body mass"),
+      NUMBER(appendage_diameter_m, "layers", "limbs: diameter of a limb, the convection length (m)"),
+      NUMBER(appendage_tissue_conductance_W_K, "layers", "limbs: tissue conductance between the core and the limbs (W/K)"),
+      NUMBER(blood_flow_appendage_heating_g_kg_s, "layers", "limbs: blood flow core - limbs while the limbs are warmer than the core, per kg body mass (g/(kg s))"),
+      NUMBER(blood_flow_appendage_cooling_g_kg_s, "layers", "limbs: the same while the limbs are cooler than the core (g/(kg s))"),
       // radiation
       NUMBER(solar_absorptivity, "radiation", "solar absorptivity"),
       NUMBER(longwave_absorptivity, "radiation", "thermal (long-wave) absorptivity"),
       NUMBER(longwave_emissivity, "radiation", "thermal emissivity"),
       NUMBER(view_factor, "radiation", "view factor F of the exposed skin to the environment"),
+      NUMBER(ground_emissivity, "radiation", "emissivity of the ground where its long-wave radiation is computed from the substrate temperature (1 = black body; Tracy 1982 D7: 1 - ground reflectivity)"),
+      TEXT(sky_radiation, "radiation", "the clear sky where the environment gives none: brunt (Brunt 1932) or brutsaert (Brutsaert 1975)"),
       // convection
       TEXT(convection, "convection", "tracy_frog (Eqs. 14, 15) or mixed (free and forced by shape)"),
       NUMBER(convection_enhancement, "convection", "multiplier of the forced-convection coefficients"),
+      TEXT(turbulence, "convection", "none or kowalski_mitchell (forced convection times 1.64 - 0.134 ln(z/L) at the animal's height z; Tracy 1982 Eq. 5)"),
+      NUMBER(height_above_ground_m, "convection", "kowalski_mitchell: height z of the animal above the ground (m)"),
       FLAG(convection_floor, "convection", "tracy_frog: free convection as a lower bound (still air)"),
       NUMBER(reynolds_transition, "convection", "tracy_frog: Reynolds number between the two correlations"),
       NUMBER(sherwood_a_low, "convection", "tracy_frog: Sh = a Re^b, a for low Re"),
@@ -186,6 +207,7 @@ const std::vector<Entry>& entries() {
       FLAG(respiration, "metabolism", "include respiratory water and heat loss"),
       NUMBER(oxygen_extraction_percent, "metabolism", "oxygen extraction efficiency (%)"),
       NUMBER(respiratory_quotient, "metabolism", "respiratory quotient"),
+      NUMBER(exhaled_temperature_fraction, "metabolism", "exhaled air saturated at T_a + f (T_c - T_a): 1 at the core temperature, below 1 cooled by the nasal passages"),
       // water
       TEXT(water_potential, "water", "polynomial (Tracy Eq. 19) or specific_hydration (ln of hydration)"),
       NUMBERS(water_potential_polynomial, "water", "polynomial: suction (bar) = c0 + c1 h + c2 h^2 + c3 h^3, h = hydration (%)"),
@@ -411,20 +433,21 @@ const char* parameter_kind(const std::string& name) {
   // physics formulations not fitted to an animal, the starting state, and what to do at
   // lethal dehydration or when the pond dries (the usual place is a trait of the animal)
   static const std::set<std::string> settings = {
-      "mode", "output_interval_s", "solver_tolerance", "solver_tolerance_C", "solver_step_max_s",
+      "mode", "output_interval_s", "solver", "solver_tolerance", "solver_tolerance_C", "solver_tolerance_water",
+      "solver_step_max_s",
       "temperature_initial_C", "hydration_initial", "on_lethal_dehydration", "on_dry_pond",
       "regulation", "shade_step_percent", "metabolism", "respiration", "skin_humidity", "skin_below_zero",
       "uptake_radius", "soil_hydraulics", "convection_floor", "drinking",
       "deb", "feeding", "deb_start", "deb_reserve_scaled_initial", "deb_structure_initial_cm3",
       "deb_maturity_initial_J", "deb_reproduction_initial_J", "deb_stomach_initial_J", "deb_c_T",
-      "deb_hydrogen_from_potential"};
+      "deb_hydrogen_from_potential", "sky_radiation"};
   // conditions of the environment that a microclimate does not give
   static const std::set<std::string> environment = {
       "soil_air_entry_J_kg", "soil_campbell_b", "soil_saturated_conductivity_kg_s_m3",
       "soil_bulk_density_Mg_m3", "soil_mineral_density_Mg_m3", "substrate_conductivity_W_m_K",
       "substrate_depth_m", "substrate_soil_node", "solar_diffuse_fraction", "water_profile",
       "temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm", "water_speed_m_s",
-      "convection_enhancement", "deb_f", "deb_X", "deb_X_surface", "deb_X_retreat", "deb_X_water",
+      "convection_enhancement", "turbulence", "ground_emissivity", "deb_f", "deb_X", "deb_X_surface", "deb_X_retreat", "deb_X_water",
       "drinking_water", "drinking_rain_mm", "drinking_rain_hours", "drinking_dew_hours", "drinking_hours",
       "drinking_water_available"};
   if (settings.count(name)) return "settings";

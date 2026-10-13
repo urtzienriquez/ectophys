@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../io/parameters.h"
+#include "../numerics/ode_solver.h"
 
 namespace ectophys {
 
@@ -21,6 +22,11 @@ enum class Shape { allometric, cylinder, ellipsoid };
 enum class ShapeSolid { sphere, cylinder };  // the allometric body in internal conduction and free convection
 enum class Conduction { tracy_hemisphere, uniform_heat_generation };
 enum class Convection { tracy_frog, mixed };
+enum class ThermalLayers { core, core_shell };     // the nodes of the body (thermal_layers)
+enum class Appendages { none, limbs };             // appendages as a node of their own
+enum class SkinRegions { one, by_medium };         // the skin as one surface or by medium (air, water)
+enum class Turbulence { none, kowalski_mitchell };  // natural turbulence in forced convection
+enum class SkyRadiation { brunt, brutsaert };      // the clear sky where none is given
 enum class Orientation { normal_to_sun, parallel_to_sun, average };
 enum class Silhouette { zenith, normal_parallel, allometric };
 enum class SkinHumidity { saturated, water_potential };
@@ -74,6 +80,11 @@ struct ModelOptions {
   ShapeSolid shape_solid;
   Conduction conduction;
   Convection convection;
+  ThermalLayers thermal_layers;
+  Appendages appendages;
+  SkinRegions skin_regions;
+  Turbulence turbulence;
+  SkyRadiation sky_radiation;
   Orientation orientation;
   Silhouette silhouette;
   SkinHumidity skin_humidity;
@@ -94,6 +105,7 @@ struct ModelOptions {
   WaterProfile water_profile;
   OnDryPond on_dry_pond;
   Drinking drinking;
+  IntegrationMethod solver;  // of transient runs
   std::vector<DrinkingWater> drinking_water;  // water is available when any holds
   // the body states: [0] "usual" (no change), those of body_states in their order, and
   // "pressed" (contact x 1.2, NicheMapR's, for the threshold rules) unless body_states

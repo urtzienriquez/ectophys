@@ -114,11 +114,27 @@ struct LifeOutput {
 
 // The output columns, in order: each line gives the name of a column and its value, so
 // that names and values cannot get out of step. `column` is called once per column.
+// The columns of the other nodes of the body (Tracy 1982), when any stage has them: the
+// shell, blood flow to the shell or skin, and the limbs.
+struct NodeColumns {
+  bool shell = false, blood = false, limbs = false;
+};
+void add_node_columns(const Parameters& s, NodeColumns& n) {
+  n.shell = n.shell || s.thermal_layers == "core_shell";
+  n.blood = n.blood || s.blood_flow_heating_g_kg_s > 0.0 || s.blood_flow_cooling_g_kg_s > 0.0;
+  n.limbs = n.limbs || s.appendages == "limbs";
+}
+NodeColumns node_columns(const LifeCycle& cycle) {
+  NodeColumns n;
+  for (size_t i = 0; i < cycle.sets(); ++i) add_node_columns(cycle.set(i), n);
+  return n;
+}
+
 template <class Column>
 void flux_columns(double time_s, double standard_mass_g, const Fluxes& f, const Conditions& c,
                   const std::vector<double>* state, double rehydration_events,
                   double rehydration_g, const BehaviourOutput* behaviour, const DebOutput* deb,
-                  const LifeOutput* life, const DrinkingOutput* drinking, Column column) {
+                  const LifeOutput* life, const DrinkingOutput* drinking, const NodeColumns* nodes, Column column) {
   const double g_per_min = 1000.0 * seconds_per_minute;  // kg/s -> g/min
   const AbsorbedRadiation& q = f.skin.radiation;
   // the water exchanged since the start (g), from the cumulative states
@@ -148,6 +164,25 @@ void flux_columns(double time_s, double standard_mass_g, const Fluxes& f, const 
   column("substrate_to_core_W", f.substrate_to_core_W);
   column("metabolism_W", f.metabolism_W);
   column("respiration_W", f.respiration_W);
+  if (nodes && nodes->shell) {
+    // the shell: T_sh, the heat from the core (tissue and blood) and the blood's part
+    column("temperature_shell_C", f.temperature_shell_C);
+    column("core_to_shell_W", f.core_to_shell_W);
+  }
+  if (nodes && (nodes->shell || nodes->blood)) column(nodes->shell ? "blood_to_shell_W" : "blood_to_skin_W", f.blood_to_shell_W);
+  if (nodes && nodes->limbs) {
+    // the limbs: T_l, the heat from the core (tissue and blood), the blood's part, and the
+    // terms of the energy balance of their surface
+    column("temperature_limbs_C", f.temperature_limbs_C);
+    column("core_to_limbs_W", f.core_to_limbs_W);
+    column("blood_to_limbs_W", f.blood_to_limbs_W);
+    column("limbs_radiation_absorbed_W", f.limbs.radiation_absorbed_W);
+    column("limbs_longwave_emitted_W", f.limbs.longwave_emitted_W);
+    column("limbs_convection_W", f.limbs.convection_W);
+    column("limbs_evaporation_W", f.limbs.evaporation_W);
+    column("limbs_water_to_skin_W", f.limbs.water_to_skin_W);
+    column("limbs_evaporation_g_min", f.limbs.evaporation_kg_s * 1000.0 * seconds_per_minute);
+  }
   // water (g/min): Eq. 1, storage = uptake - evaporation - eyes - respiration - urination
   column("evaporation_g_min", f.evaporation_kg_s * g_per_min);
   column("eyes_g_min", f.eyes_kg_s * g_per_min);
@@ -209,13 +244,14 @@ void flux_columns(double time_s, double standard_mass_g, const Fluxes& f, const 
 }
 
 std::vector<std::string> flux_column_names(bool with_behaviour = false, const DebOutput* deb = nullptr,
-                                           const LifeOutput* life = nullptr, bool with_drinking = false) {
+                                           const LifeOutput* life = nullptr, bool with_drinking = false,
+                                           const NodeColumns* nodes = nullptr) {
   std::vector<std::string> names;
   const Place place;
   const BehaviourOutput behaviour{&place, 0.0, false};
   const DrinkingOutput drinking{0.0};
   flux_columns(0.0, 0.0, Fluxes{}, Conditions{}, nullptr, 0.0, 0.0, with_behaviour ? &behaviour : nullptr, deb, life,
-               with_drinking ? &drinking : nullptr, [&](const char* name, double) { names.push_back(name); });
+               with_drinking ? &drinking : nullptr, nodes, [&](const char* name, double) { names.push_back(name); });
   return names;
 }
 
@@ -225,11 +261,11 @@ std::vector<double> flux_row(double time_s, double standard_mass_g, const Fluxes
                              double rehydration_g = missing_value,
                              const BehaviourOutput* behaviour = nullptr,
                              const DebOutput* deb = nullptr, const LifeOutput* life = nullptr,
-                             const DrinkingOutput* drinking = nullptr) {
+                             const DrinkingOutput* drinking = nullptr, const NodeColumns* nodes = nullptr) {
   std::vector<double> values;
   values.reserve(100);
   flux_columns(time_s, standard_mass_g, f, c, state, rehydration_events, rehydration_g,
-               behaviour, deb, life, drinking, [&](const char*, double value) { values.push_back(value); });
+               behaviour, deb, life, drinking, nodes, [&](const char*, double value) { values.push_back(value); });
   return values;
 }
 
@@ -468,7 +504,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
   if (!behaviour) place.posture = animal->default_posture();
   double contact_start = start;  // with behaviour: when the animal came onto its soil
   auto conditions_at = [&](double t) {
-    return behaviour ? environment.places->at(place.microhabitat, position(place), t)
+    return behaviour ? environment.places->conditions_at(place.microhabitat, position(place), t)
                      : environment.table->at(t);
   };
   auto contact_time = [&](const Conditions& c, double t) {
@@ -481,19 +517,42 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
   const bool drinking = drinks(cycle), drinking_at_rate = drinks(cycle, true);
   const long drinking_state = drinking_at_rate ? static_cast<long>(number_of_states) + (budget ? 1 : 0) : -1;
   animal->set_drinking_state(drinking_state);
-  const size_t states = number_of_states + (budget ? 1 : 0) + (drinking_at_rate ? 1 : 0);
+  // the shell and the limbs (when any stage has them): one more state each, their
+  // temperatures, starting at the initial core temperature
+  const NodeColumns node_layout = node_columns(cycle);
+  size_t states = number_of_states + (budget ? 1 : 0) + (drinking_at_rate ? 1 : 0);
+  const long shell_state = node_layout.shell ? static_cast<long>(states++) : -1;
+  const long limbs_state = node_layout.limbs ? static_cast<long>(states++) : -1;
+  animal->set_node_states(shell_state, limbs_state);
   std::vector<double> state(states, 0.0);
   const Conditions first = conditions_at(start);
   state[temperature_core_state] =
       p.temperature_initial_C <= -998.0 ? first.temperature_air_C : p.temperature_initial_C;
   state[body_mass_state] = p.hydration_initial * animal->standard_mass_kg();
+  if (shell_state >= 0) state[shell_state] = state[temperature_core_state];
+  if (limbs_state >= 0) state[limbs_state] = state[temperature_core_state];
 
   SolverOptions options;
-  options.relative_tolerance = p.solver_tolerance;
+  options.method = animal->options().solver;
+  // the states the rates depend on: the temperatures and the body mass (the others are
+  // totals since the start)
+  options.coupled_states = {temperature_core_state, body_mass_state};
+  if (shell_state >= 0) options.coupled_states.push_back(static_cast<size_t>(shell_state));
+  if (limbs_state >= 0) options.coupled_states.push_back(static_cast<size_t>(limbs_state));
   options.maximum_step = p.solver_step_max_s;
-  options.absolute_tolerance.assign(states, animal->standard_mass_kg() * 1e-9);
-  options.absolute_tolerance[temperature_core_state] = p.solver_tolerance_C;
+  // the temperatures: solver_tolerance (relative) and solver_tolerance_C (absolute), as
+  // NicheMapR's transient model; the body mass, the water totals since the start and the
+  // physiological time: solver_tolerance_water (relative, and absolute as a fraction of the
+  // standard mass: the totals start at 0, where a relative tolerance alone would ask for
+  // every digit).
+  options.relative_tolerance.assign(states, p.solver_tolerance_water);
+  options.absolute_tolerance.assign(states, p.solver_tolerance_water * animal->standard_mass_kg());
   if (budget) options.absolute_tolerance[deb_time_state] = 1.0e-8;  // d
+  for (long node : {static_cast<long>(temperature_core_state), shell_state, limbs_state}) {
+    if (node < 0) continue;
+    options.relative_tolerance[node] = p.solver_tolerance;
+    options.absolute_tolerance[node] = p.solver_tolerance_C;
+  }
 
   // the energy budget over the last hour, for the outputs
   DebStep deb_step;
@@ -503,16 +562,23 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
   double deb_temperature_C = p.temperature_initial_C;  // and the body temperature at its start (kappa(T), romoli)
   const DebOutput deb_output{budget.get(), &deb_state, &deb_step, 0.0, false};
   const LifeOutput life_output = life.output(budget.get(), deb_state);
-  out.columns = flux_column_names(behaviour != nullptr, budget ? &deb_output : nullptr, &life_output, drinking);
+  const NodeColumns nodes = node_columns(cycle);
+  out.columns = flux_column_names(behaviour != nullptr, budget ? &deb_output : nullptr, &life_output, drinking, &nodes);
   // each solve of the skin balance (Eq. 6) starts from the T_s of the previous evaluation
-  double temperature_skin_C = std::numeric_limits<double>::quiet_NaN();
+  SkinGuess skin_guess;
   DerivativeFunction rhs = [&](double t, const std::vector<double>& y, std::vector<double>& dydt) {
     const Conditions c = conditions_at(t);
-    animal->derivatives(c, contact_time(c, t), y, place.posture, dydt, temperature_skin_C);
+    animal->derivatives(c, contact_time(c, t), y, place.posture, dydt, skin_guess);
   };
   // the event of lethal dehydration, where m / W - hydration_lethal crosses zero
-  StopFunction lethal_dehydration = [&](const std::vector<double>& y) {
-    return y[body_mass_state] / animal->standard_mass_kg() - q->hydration_lethal;
+  // and of full hydration: the body cannot hold more water than its standard mass. Drinking
+  // and urination switch there, and a long step could carry the body past it, so where
+  // 1 - m / W crosses a little below zero the step stops (located as lethal dehydration)
+  // and the body is set to full hydration, m = W
+  const double overfull = 1.0e-9;
+  StopFunction lethal_or_full = [&](const std::vector<double>& y) {
+    const double hydration = y[body_mass_state] / animal->standard_mass_kg();
+    return std::min(hydration - q->hydration_lethal, 1.0 + overfull - hydration);
   };
   // "rehydrate": at lethal dehydration the body mass is reset to the standard mass and
   // the run continues; the events and the water added are reported
@@ -521,6 +587,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
     throw std::invalid_argument("on_lethal_dehydration must be stop or rehydrate");
   }
   int events = 0;
+  long full_events = 0;
   double rehydration_water_kg = 0.0;
   std::vector<double> event_times;
   // drinking: thirsty in the coming hour, and the water drunk in refills
@@ -533,7 +600,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
   auto record = [&](double t, const std::vector<double>& y) {
     const Conditions c = conditions_at(t);
     const Fluxes f = animal->fluxes(c, contact_time(c, t), y[temperature_core_state], y[body_mass_state],
-                                  place.posture);
+                                  place.posture, true, SkinGuess{}, animal->nodes_in(y));
     const double standard_mass_g = animal->standard_mass_kg() / kilograms_per_gram;
     const DebOutput deb{budget.get(), &deb_state, &deb_step, deb_seconds, foraging};
     const DebOutput* with_deb = budget ? &deb : nullptr;
@@ -542,18 +609,18 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
     const DrinkingOutput* with_drinking = drinking ? &drank : nullptr;
     if (!behaviour) {
       out.rows.push_back(flux_row(t, standard_mass_g, f, c, &y, events, rehydration_water_kg * 1000.0, nullptr,
-                                  with_deb, &where_in_life, with_drinking));
+                                  with_deb, &where_in_life, with_drinking, &nodes));
       return;
     }
     const BehaviourOutput where{&place, environment.places->climate().depths_cm[place.microhabitat.node],
                                 behaviour->active(place, y[temperature_core_state], y[body_mass_state])};
     out.rows.push_back(flux_row(t, standard_mass_g, f, c, &y, events, rehydration_water_kg * 1000.0, &where,
-                                with_deb, &where_in_life, with_drinking));
+                                with_deb, &where_in_life, with_drinking, &nodes));
   };
 
   const IntegrationTargets targets = integration_targets(output_times, knots, start);
   options.time_tolerance = targets.time_tolerance;
-  DormandPrince integrator(rhs, lethal_dehydration, state, start, options);
+  OdeIntegrator integrator(rhs, lethal_or_full, state, start, options);
   bool stopped = false;
   double stop_time = 0.0;
   std::string stop_reason = "none";
@@ -561,6 +628,13 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
   // last output at the event.
   auto continue_after_event = [&] {
     const double t = integrator.time();
+    if (integrator.state()[body_mass_state] > animal->standard_mass_kg()) {  // full hydration
+      std::vector<double> y = integrator.state();
+      y[body_mass_state] = animal->standard_mass_kg();
+      ++full_events;
+      integrator.set_state(y);
+      return true;
+    }
     if (!rehydrate) {
       record(t, integrator.state());
       stopped = true;
@@ -596,7 +670,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
     const std::vector<double>& y = integrator.state();
     const double t = knots[knot], hours = (knots[knot + 1] - t) / 3600.0;
     Place next = behaviour->choose(knot, t, knots[knot + 1], y[temperature_core_state],
-                                   y[body_mass_state], place, t - contact_start);
+                                   y[body_mass_state], place, t - contact_start, animal->nodes_in(y));
     // an animal in the water when the pond is dry: it dies (stop), or waits on the dry bed
     // until the water returns
     const bool dry = !environment.places->climate().water_present(knot);
@@ -681,6 +755,10 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
     Animal* next = life.animal();
     if (budget) next->set_standard_mass(budget->masses(deb_state).total_g);
     next->set_drinking_state(drinking_state);
+    next->set_node_states(shell_state, limbs_state);
+    // a node the last stage did not have starts at the core temperature
+    if (shell_state >= 0 && next->has_shell() && !animal->has_shell()) y[shell_state] = y[temperature_core_state];
+    if (limbs_state >= 0 && next->has_limbs() && !animal->has_limbs()) y[limbs_state] = y[temperature_core_state];
     y[body_mass_state] = hydration * next->standard_mass_kg();
     if (behaviour) life.behaviour()->carry_over(*behaviour);
     // the posture of the new animal: with behaviour, the same orientation and body state
@@ -732,7 +810,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
   // the animal can start below the lethal hydration
   bool running = true;
   try {
-    while (running && integrator.advance_to(start) == DormandPrince::Outcome::event) {
+    while (running && integrator.advance_to(start) == OdeIntegrator::Outcome::event) {
       running = continue_after_event();
     }
     if (running && budget) plan_energy_budget();  // for the first output, then for the first hour
@@ -743,7 +821,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
     if (running && budget) plan_energy_budget();
     for (size_t i = 0; running && i < targets.times.size(); ++i) {
       const double target = targets.times[i];
-      while (running && integrator.advance_to(target) == DormandPrince::Outcome::event) {
+      while (running && integrator.advance_to(target) == OdeIntegrator::Outcome::event) {
         running = continue_after_event();
       }
       const long knot = behaviour || budget || life.changes() || drinking ? knot_of(target) : -1;
@@ -760,6 +838,7 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
                              format_number(integrator.time()) + " s)");
   }
   const long accepted = integrator.accepted_steps(), rejected = integrator.rejected_steps();
+  const long evaluations = integrator.evaluations(), rosenbrock_steps = integrator.rosenbrock_steps();
 
   std::ostringstream times;
   for (size_t i = 0; i < event_times.size(); ++i) times << (i ? ";" : "") << event_times[i];
@@ -774,7 +853,10 @@ void run_transient(const LifeCycle& cycle, RunEnvironment environment, Simulatio
               {"rehydration_g", format_number(rehydration_water_kg * 1000.0)},
               {"rehydration_times_s", times.str()},
               {"steps_accepted", std::to_string(accepted)},
-              {"steps_rejected", std::to_string(rejected)}};
+              {"steps_rejected", std::to_string(rejected)},
+              {"evaluations", std::to_string(evaluations)},
+              {"full_hydration_events", std::to_string(full_events)},
+              {"steps_rosenbrock", std::to_string(rosenbrock_steps)}};
   if (life.changes()) out.info.push_back({"animal_changes", std::to_string(animal_changes)});
   if (drinking) {
     out.info.push_back({"drinking_g", format_number(drunk_g(integrator.state()))});
@@ -861,7 +943,9 @@ void run_given(const Parameters& p, const EnvironmentTable& environment, Simulat
   const bool drinking = fluxes && p.drinking != "none";
   const DrinkingOutput drank{missing_value};
   if (fluxes) {
-    out.columns = flux_column_names(false, budget ? &deb_output : nullptr, nullptr, drinking);
+    NodeColumns nodes;
+    add_node_columns(p, nodes);
+    out.columns = flux_column_names(false, budget ? &deb_output : nullptr, nullptr, drinking, &nodes);
   } else {
     budget_columns(Conditions{}, [&](const char* name, double) { out.columns.push_back(name); });
   }
@@ -902,8 +986,10 @@ void run_given(const Parameters& p, const EnvironmentTable& environment, Simulat
       const Fluxes f = animal->fluxes(c, contact, c.temperature_core_C, hydration * animal->standard_mass_kg(),
                                       animal->default_posture());
       const DebOutput deb{budget.get(), &s, &step, seconds, foraging};
+      NodeColumns nodes;
+      add_node_columns(p, nodes);
       row = flux_row(c.time_s, animal->standard_mass_kg() / kilograms_per_gram, f, c, nullptr, missing_value,
-                     missing_value, nullptr, budget ? &deb : nullptr, nullptr, drinking ? &drank : nullptr);
+                     missing_value, nullptr, budget ? &deb : nullptr, nullptr, drinking ? &drank : nullptr, &nodes);
     } else {
       budget_columns(c, [&](const char*, double value) { row.push_back(value); });
     }
@@ -978,7 +1064,8 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
     const Drinking how = animal->options().drinking;
     animal->set_drinking(how == Drinking::rate && drinking_thirsty(*q, false, hydration, temperature_C));
   };
-  out.columns = flux_column_names(behaviour != nullptr, budget ? &deb_output : nullptr, &life_output, drinking);
+  const NodeColumns nodes = node_columns(cycle);
+  out.columns = flux_column_names(behaviour != nullptr, budget ? &deb_output : nullptr, &life_output, drinking, &nodes);
   Place place = behaviour ? behaviour->default_place() : Place{};
   if (!behaviour) place.posture = animal->default_posture();
   double temperature_core_C = p.temperature_initial_C;
@@ -1021,7 +1108,7 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
       double standard_mass_g = budget ? animal->standard_mass_kg() / kilograms_per_gram : q->standard_mass_g;
       if (behaviour) {
         if (temperature_core_C <= -998.0) {
-          temperature_core_C = places->at(place.microhabitat, position(place), t).temperature_air_C;
+          temperature_core_C = places->conditions_at(place.microhabitat, position(place), t).temperature_air_C;
         }
         behaviour->set_satiated(satiated);
         plan_drinking(hydration, temperature_core_C);
@@ -1047,7 +1134,7 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
           if (k > 0) ++place_changes;
           place = chosen;
         }
-        c = places->at(place.microhabitat, position(place), t);
+        c = places->conditions_at(place.microhabitat, position(place), t);
       } else {
         c = table->row(k);
         hydration = row_or_default(c.hydration, p.hydration_initial);
@@ -1058,7 +1145,9 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
         if (!std::isnan(c.soil_contact_start_s)) contact = c.time_s - c.soil_contact_start_s;
         plan_drinking(hydration, temperature_core_C);
       }
-      const Fluxes f = animal->steady_state(c, hydration, contact, place.posture);
+      // searched from the steady state of the hour before
+      const Fluxes f = animal->steady_state(c, hydration, contact, place.posture,
+                                            temperature_core_C <= -998.0 ? missing_value : temperature_core_C);
       temperature_core_C = f.temperature_core_C;
       const double body_mass_kg = hydration * animal->standard_mass_kg();
       const bool active = behaviour ? behaviour->active(place, temperature_core_C, body_mass_kg)
@@ -1073,10 +1162,10 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
         if (active) hours_active += hours;
         const BehaviourOutput where{&place, places->climate().depths_cm[place.microhabitat.node], active};
         out.rows.push_back(flux_row(t, standard_mass_g, f, c, nullptr, missing_value, missing_value, &where,
-                                    budget ? &deb : nullptr, &where_in_life, with_drinking));
+                                    budget ? &deb : nullptr, &where_in_life, with_drinking, &nodes));
       } else {
         out.rows.push_back(flux_row(c.time_s, standard_mass_g, f, c, nullptr, missing_value, missing_value, nullptr,
-                                    budget ? &deb : nullptr, &where_in_life, with_drinking));
+                                    budget ? &deb : nullptr, &where_in_life, with_drinking, &nodes));
       }
       if (budget) {
         // the interval to the next row at the steady-state body temperature, then the new mass

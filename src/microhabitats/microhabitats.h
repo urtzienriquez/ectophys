@@ -120,16 +120,15 @@ std::vector<std::pair<std::string, std::vector<double>>> microhabitat_environmen
     WaterProfile profile);
 
 // The conditions of a place through time, interpolated between the hourly rows as the
-// environment table does (io/environment.h). at() keeps the rows of the two most recent
-// hour intervals, because the integrator asks for the same hour many times; conditions_at()
-// computes them every time (for predictions of other places). `position` is the shade
-// (percent) at the surface and the depth fraction in water; it is not used in a retreat.
+// environment table does (io/environment.h). The rows built last are kept, because the
+// integrator asks for the same hour many times and behaviour for the same places in
+// consecutive hours. `position` is the shade (percent) at the surface and the depth
+// fraction in water; it is not used in a retreat.
 class PlaceConditions {
  public:
   PlaceConditions(const Microclimate& climate, WaterProfile water_profile);
   const std::vector<double>& times() const { return times_; }
   const Microclimate& climate() const { return climate_; }
-  Conditions at(const Microhabitat& place, double position, double time_s);
   Conditions conditions_at(const Microhabitat& place, double position, double time_s) const;
   Conditions row(const Microhabitat& place, double position, size_t hour) const;
   // drinking: the water to drink at the surface in every hour (physiology/drinking.h); in
@@ -137,19 +136,20 @@ class PlaceConditions {
   void set_drinking_water(std::vector<double> surface) { drinking_surface_ = std::move(surface); }
 
  private:
-  struct Interval {
-    bool valid = false;
+  struct KeptRow {
     Microhabitat place;
-    double position = 0.0;
-    size_t upper = 0;
-    Conditions start, end;
+    double position;
+    size_t hour;
+    Conditions row;
   };
+  // the row of a place and hour, from those kept (the 64 built last) or built now
+  const Conditions& kept_row(const Microhabitat& place, double position, size_t hour) const;
   const Microclimate& climate_;
   WaterProfile water_profile_;
   std::vector<double> times_;
   std::vector<double> drinking_surface_;
-  Interval recent_[2];
-  int next_ = 0;
+  mutable std::vector<KeptRow> kept_;
+  mutable size_t next_kept_ = 0;
 };
 
 }  // namespace ectophys
