@@ -3,7 +3,9 @@
 //
 // Columns (header names), SI units. Required: temperature_air_C,
 // humidity_air_percent, wind_speed_m_s, and time_s in transient mode.
-// Optional (default):
+// Optional (default). The substrate is what the ventral surface touches and the soil is
+// what the skin takes water from: in water (from a microclimate) both are the water, at its
+// temperature and conductivity and at the potential of free water, 0.
 //   temperature_substrate_C        T_v (air temperature)
 //   pressure_Pa                    (101325)
 //   radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables
@@ -35,6 +37,9 @@
 //                                  where the animal is (NA = out of water)
 //   water_depth_fraction           in water: where the animal is, 0 at the surface (partly
 //                                  emerged, submerged_fraction) to 1 at the bottom (0)
+//   submersion_depth_m             in water: the depth of the animal below the water
+//                                  surface, m (NA; from a microclimate, water_depth_fraction
+//                                  times the pond depth), for water_light = attenuated
 //   deb_X                          the food density of the hour (energy budget; NA = the
 //                                  condition of the place, deb_X_surface, ..., or deb_X)
 //   rainfall_mm, dew_mm_h          the rain of the hour (mm) and the dew fall (mm/h), for
@@ -84,6 +89,7 @@ struct Conditions {
   // in water (microhabitat "water"): the water temperature; missing (NaN) out of water
   double temperature_water_C;
   double water_depth_fraction;  // in water: 0 at the surface, 1 at the bottom
+  double submersion_depth_m;    // in water: the depth below the water surface (NaN = not known)
   // the food density of the hour where the animal is (the energy budget); missing (NaN)
   // = the environment conditions deb_X_surface, deb_X_retreat, deb_X_water or deb_X
   double deb_X;
@@ -92,6 +98,9 @@ struct Conditions {
   double rainfall_mm;
   double dew_mm_h;
   double drinking_water_available;
+  // the day of the year (1-365, column doy; NaN = not given): the breeding season of the
+  // energy budget
+  double day_of_year;
   // mode given: the body temperature, and whether the animal forages (1) or not (0)
   double temperature_core_C;
   double foraging;
@@ -115,28 +124,20 @@ Conditions interpolate_conditions(const Conditions& a, const Conditions& b, doub
 // take their defaults, as in the table.
 Conditions conditions_from_row(const std::vector<std::pair<const char*, double>>& row);
 
-class EnvironmentTable {
- public:
-  // needs_weather = false: the air temperature, humidity and wind are not required (mode given)
-  EnvironmentTable(const std::string& csv_path, bool needs_time, bool needs_weather = true);
-  // from named columns in memory (used by the R interface); same names and defaults
-  EnvironmentTable(const std::map<std::string, std::vector<double>>& columns, bool needs_time,
-                   bool needs_weather = true);
-  size_t rows() const { return rows_.size(); }
-  const Conditions& row(size_t i) const { return rows_[i]; }
-  // Linear interpolation in time (transient mode); outside the table the end rows are used.
-  Conditions at(double time_s) const;
-  std::vector<double> times() const;
-  // the water to drink of every row (drinking, found once before a run)
-  void set_drinking_water_available(const std::vector<double>& available) {
-    for (size_t i = 0; i < rows_.size(); ++i) rows_[i].drinking_water_available = available[i];
-  }
-
- private:
-  void build(const std::map<std::string, std::vector<double>>& columns, bool needs_time, bool needs_weather);
-  std::vector<Conditions> rows_;
-  std::vector<double> times_;  // time_s of every row, contiguous for the search in at()
+// The environment of a run as a table: one row of conditions per time, and the times
+// again, contiguous for the search of conditions_at().
+struct EnvironmentTable {
+  std::vector<Conditions> rows;
+  std::vector<double> times;
 };
+// from a CSV file; needs_weather = false: the air temperature, humidity and wind are not
+// required (mode given)
+EnvironmentTable read_environment_table(const std::string& csv_path, bool needs_time, bool needs_weather = true);
+// from named columns in memory (used by the R interface); same names and defaults
+EnvironmentTable environment_table(const std::map<std::string, std::vector<double>>& columns, bool needs_time,
+                                   bool needs_weather = true);
+// Linear interpolation in time (transient mode); outside the table the end rows are used.
+Conditions conditions_at(const EnvironmentTable& table, double time_s);
 
 }  // namespace ectophys
 

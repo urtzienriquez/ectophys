@@ -5,9 +5,10 @@
 //                            areas (Fig. 2), core area A_c from area_core_coefficient
 //   uniform_heat_generation  T_core - T_skin = G R^2 / (n k) with G = heat / volume, the
 //                            profile of a body with uniform heat generation (Bird,
-//                            Stewart and Lightfoot 1960; ellipsoid derived by W. Porter);
-//                            substrate conduction through a layer 2.5 cm deep. Both are
-//                            taken from NicheMapR (Kearney and Porter 2020).
+//                            Stewart and Lightfoot 1960, as cited in NicheMapR), with the
+//                            ellipsoid of W. Porter and the substrate conduction through a
+//                            layer 2.5 cm deep of NicheMapR's ectotherm model (Kearney and
+//                            Porter 2020).
 // The fluxes are conductance * temperature difference (skin_balance.cpp and
 // core/animal.cpp).
 

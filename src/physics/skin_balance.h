@@ -30,7 +30,12 @@ namespace ectophys {
 // (Conditions::temperature_water_C given), the submerged part of the body
 // (submerged_fraction of the total area, A_w) also exchanges heat with the water,
 // h_w A_w (T_w - T_s), and the terms with the air above (radiation, convection,
-// evaporation) apply to the rest.
+// evaporation) apply to the rest. The submerged part receives sunlight only with
+// water_light = attenuated: the light at the depth z of the body, by the Beer-Lambert law,
+// I(z) = I(0) exp(-K_d z), K_d the attenuation coefficient of the water (z = 0 at the
+// surface, where the submerged part has the full sunlight). Evaluated on the absorbed
+// direct, scattered and reflected sunlight of the body, without the reflection at the water
+// surface and the refraction of the beam (which changes the silhouette the beam meets).
 struct SkinBalance {
   double temperature_skin_C;     // T_s
   double radiation_absorbed_W;   // Q_abs
@@ -79,6 +84,10 @@ struct SkinBalanceInputs {
   double submerged_area = 0.0;      // A_w, m2
   double water_length = 0.0;        // convection length for h_w, m
   double water_speed_m_s = 0.0;
+  WaterProperties water_properties = WaterProperties::polynomials;  // of liquid water, in h_w
+  // the share of the absorbed sunlight (direct, scattered, reflected) that falls on the
+  // submerged part (water_light = attenuated; 0 with none)
+  double submerged_solar_share = 0.0;
 };
 SkinBalanceInputs prepare_skin_balance(const Parameters& parameters,
                                        const ModelOptions& options,

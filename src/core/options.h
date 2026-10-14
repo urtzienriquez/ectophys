@@ -44,6 +44,8 @@ enum class ActivePeriod { day, twilight, night };
 enum class PlaceKind { surface, retreat, water };  // foraging_places, spawning_places
 enum class ActivePlace { surface, water };
 enum class WaterProfile { linear, mixed };
+enum class WaterLight { none, attenuated };             // the sunlight on the submerged body
+enum class WaterProperties { polynomials, reference };  // of liquid water, in h_w
 enum class OnDryPond { stop, surface };
 enum class Drinking { none, rate, refill };
 enum class DrinkingWater { always, rain, dew, hours, given };  // drinking_water
@@ -103,12 +105,14 @@ struct ModelOptions {
   std::vector<PlaceKind> spawning_places;
   std::vector<ActivePlace> active_places;  // in the order tried
   WaterProfile water_profile;
+  WaterLight water_light;
+  WaterProperties water_properties;
   OnDryPond on_dry_pond;
   Drinking drinking;
   IntegrationMethod solver;  // of transient runs
   std::vector<DrinkingWater> drinking_water;  // water is available when any holds
   // the body states: [0] "usual" (no change), those of body_states in their order, and
-  // "pressed" (contact x 1.2, NicheMapR's, for the threshold rules) unless body_states
+  // "pressed" (contact x 1.2, of NicheMapR's thermoregulation, for the threshold rules) unless body_states
   // defines it; the usual state of the animal (body_state) and the index of "pressed"
   std::vector<BodyState> body_states;
   size_t body_state;

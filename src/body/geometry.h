@@ -7,7 +7,7 @@
 //   cylinder     from mass, density and the length/radius ratio
 //   ellipsoid    from mass, density and the axis ratios
 // (the cylinder and ellipsoid, and the allometric lizard of presets/lizard.txt, are those
-// of NicheMapR, Kearney and Porter 2020)
+// of NicheMapR's ectotherm model, Kearney and Porter 2020)
 // Areas are computed once from the standard (fully hydrated) mass, as in Tracy, for each
 // posture the animal can take (Posture: an orientation to the sun and a body state).
 

@@ -12,13 +12,14 @@ DryAirProperties dry_air_properties(double air_temperature, double pressure,
                                     double carbon_dioxide_percent) {
   DryAirProperties air;
   const double temperature_kelvin = celsius_to_kelvin(air_temperature);
-  // molar mass of the air from its gas fractions (%):
+  // density: printed (Tracy et al. 2016, Fig. 2) rho = P / (287.04 T); evaluated as their
+  // DRYAIR, by the ideal gas law with the molar mass of the air from its gas fractions (%):
   //   M_air = (0.031998 x_O2 + 0.02802 x_N2 + 0.04401 x_CO2) / 100   (kg/mol)
   const double molar_mass_air = (0.031998 * oxygen_percent + 0.02802 * nitrogen_percent +
                                  0.04401 * carbon_dioxide_percent) / 100.0;  // kg / mol
   // ideal gas law: rho = P M_air / (R T)
   air.density = pressure * (molar_mass_air / universal_gas_constant) / temperature_kelvin;
-  // Sutherland's law (Tracy et al. 2016; NicheMapR DRYAIR):
+  // dynamic viscosity, Sutherland's law, as printed (Tracy et al. 2016, Fig. 5):
   //   mu = mu_0 (T_0 + C) / (T + C) (T / T_0)^(3/2),  mu_0 = 1.8325e-5 kg/(m s),
   //   T_0 = 296.16 K, C = 120 K
   const double reference_viscosity = 1.8325e-5;
@@ -30,13 +31,18 @@ DryAirProperties dry_air_properties(double air_temperature, double pressure,
                           std::pow(temperature_kelvin / reference_temperature, 1.5);
   // nu = mu / rho
   air.kinematic_viscosity = air.dynamic_viscosity / air.density;
-  // diffusivity of water vapour in air: D_a = 2.26e-5 (T / 273.15)^1.81 (1e5 / P)  (m2/s)
+  // diffusivity of water vapour in air (Tracy et al. 2016, Fig. 4, D = D_0 (T / T_0)^n at
+  // D_0 = 2.26e-5 m2/s and n = 1.81, scaled with the pressure; the figure's reference
+  // "rho_0 = 2.26 x 10^5" is evaluated as their DRYAIR, P_0 = 1e5 Pa):
+  //   D_a = 2.26e-5 (T / 273.15)^1.81 (1e5 / P)  (m2/s)
   air.water_vapour_diffusivity =
       2.26e-5 * std::pow(temperature_kelvin / kelvin_offset, 1.81) * (1.0e5 / pressure);
-  // thermal conductivity of air: k_a = 0.02425 + 7.038e-5 T_a  (W/(m K), T_a in C)
+  // thermal conductivity of air (Tracy et al. 2016, Fig. 14, a regression; printed
+  // "(2.425 x 10^2) + 7.038 x 10^-5 t", whose first term is 2.425 x 10^-2):
+  //   k_a = 0.02425 + 7.038e-5 T_a  (W/(m K), T_a in C)
   air.thermal_conductivity = 0.02425 + 7.038e-5 * air_temperature;
   air.latent_heat_of_vaporisation = latent_heat_of_vaporisation(air_temperature);
-  // thermal expansion coefficient of an ideal gas: beta = 1 / T
+  // thermal expansion coefficient of an ideal gas: beta = 1 / T (Tracy et al. 2016, Fig. 13)
   air.thermal_expansion_coefficient = 1.0 / temperature_kelvin;
   return air;
 }
@@ -49,7 +55,8 @@ double power_of_ten(double x) { return std::exp(2.302585092994045684 * x); }
 }  // namespace
 
 double saturation_vapour_pressure(double temperature) {
-  // Goff-Gratch formulation, e_sat in hPa, T in K (note the 273.16 offset); NicheMapR VAPPRS
+  // the Goff-Gratch equation, evaluated as the VAPPRS of Tracy et al. (2016), e_sat in hPa,
+  // T in K (note the 273.16 offset)
   const double t = temperature + 273.16;
   double log10_pressure_hpa;
   if (t <= 273.16) {
@@ -90,27 +97,33 @@ double vapour_density(double temperature, double humidity_percent) {
 }
 
 double vapour_density_from_pressure(double vapour_pressure, double temperature) {
-  // rho_v = e M_w / (0.998 R T)  (0.998: the compressibility of moist air; NicheMapR WETAIR)
+  // vapour density: printed (Tracy et al. 2016, Fig. 15) rho_v = e / (461.5 T), i.e. e M_w /
+  // (R T); evaluated as their WETAIR, with the compressibility of moist air 0.998:
+  //   rho_v = e M_w / (0.998 R T)
   return vapour_pressure * molar_mass_water /
          (0.998 * universal_gas_constant * celsius_to_kelvin(temperature));
 }
 
 double moist_air_specific_heat(double vapour_pressure, double pressure) {
-  // NicheMapR WETAIR: mixing ratio r = 0.62439 f e / (P - f e), with the ratio of the
-  // molar masses of water and air 0.62439 and the enhancement factor f = 1.0053;
-  //   c_p = (1004.84 + 1864.40 r) / (1 + r)   (J/(kg K))
+  // specific heat of moist air, as printed (Tracy et al. 2016, Fig. 10):
+  //   c_p = (1004.84 + 1864.40 r) / (1 + r)   (J/(kg K)),
+  // with the mixing ratio printed (Fig. 9) r = 0.62570 e / (p - 1.0060 e) and evaluated as
+  // their WETAIR, r = 0.62439 f e / (P - f e), with the ratio of the molar masses of water
+  // and air 0.62439 and the enhancement factor f = 1.0053
   const double mixing_ratio =
       (0.6243881628537143 * 1.0053 * vapour_pressure) / (pressure - 1.0053 * vapour_pressure);
   return (1004.84 + mixing_ratio * 1864.40) / (1.0 + mixing_ratio);
 }
 
 double latent_heat_of_vaporisation(double temperature) {
-  // L = 2.5012e6 - 2378.7 T  (J/kg, T in C; NicheMapR DRYAIR)
+  // latent heat of vaporisation, as printed (Tracy et al. 2016, Fig. 8, a regression):
+  //   L = 2.5012e6 - 2378.7 T  (J/kg, T in C)
   return 2.5012e6 - 2.3787e3 * temperature;
 }
 
 double pressure_at_elevation(double elevation) {
-  // standard atmosphere: P = 101325 (1 - 0.0065 z / 288)^5.2558  (Pa, z in m)
+  // standard atmosphere: printed (Tracy et al. 2016, Fig. 11) P = 101325 (1 - 2.2569e-5 z)^5.2553;
+  // evaluated as their DRYAIR, P = 101325 (1 - 0.0065 z / 288)^5.2558  (Pa, z in m)
   return standard_pressure * std::pow(1.0 - 0.0065 * elevation / 288.0, 5.255785959124322);
 }
 

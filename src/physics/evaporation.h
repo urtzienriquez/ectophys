@@ -6,7 +6,8 @@
 //                   = at_zero_C        evaluated at 0 C
 // Skin evaporation has the boundary layer in series with a skin resistance; the open
 // eyes evaporate as free water. The skin humidity from the water potential, the skin at
-// 0 C below zero and the eyes are taken from NicheMapR (Kearney and Porter 2020).
+// 0 C below zero and the eyes are those of NicheMapR's ectotherm model (Kearney and Porter
+// 2020).
 // Respiratory water loss is in physiology/metabolism_respiration.h.
 
 #ifndef ECTOPHYS_PHYSICS_EVAPORATION_H
@@ -62,7 +63,7 @@ inline Evaporation evaporation(const EvaporationInputs& in, double temperature_s
                         : humidity_skin_from_potential(in.body_water_potential_J_kg, temperature_skin_C);
   // vapour density at the skin, rho_s = h_s rho_sat(T_s). Below 0 C rho_sat is that over
   // ice at the actual skin temperature by default; skin_below_zero = at_zero_C evaluates
-  // it at 0 C, as NicheMapR does for a living animal, which greatly overestimates the
+  // it at 0 C (NicheMapR's rule for a living animal), which greatly overestimates the
   // winter water loss of an exposed amphibian.
   const double vapour_temperature_C =
       in.skin_vapour_at_zero_below_zero ? std::max(temperature_skin_C, 0.0) : temperature_skin_C;

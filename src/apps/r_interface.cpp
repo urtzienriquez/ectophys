@@ -32,6 +32,7 @@
 #include "../physics/evaporation.h"
 #include "../physics/radiation.h"
 #include "../physics/soil_water_uptake.h"
+#include "../physics/water_properties.h"
 #include "../physics/skin_balance.h"
 #include "../physiology/metabolism_respiration.h"
 #include "../physiology/water_potential.h"
@@ -98,6 +99,10 @@ ectophys::Microclimate microclimate_from_list(const Rcpp::List& list) {
     if (!hourly->empty() && hourly->size() != m.solar_global_W_m2.size()) {
       throw std::invalid_argument("the rain, the dew and the water to drink need one value per hour of the microclimate");
     }
+  }
+  m.day_of_year = numbers_or_empty(list, "day_of_year");
+  if (!m.day_of_year.empty() && m.day_of_year.size() != m.solar_global_W_m2.size()) {
+    throw std::invalid_argument("the day of the year needs one value per hour of the microclimate");
   }
   for (const char* side : {"open", "shaded"}) {
     const std::string prefix = std::string(side) + "_";
@@ -201,8 +206,8 @@ Rcpp::List model_run_cpp(Rcpp::CharacterVector parameters, Rcpp::Nullable<Rcpp::
     }
     if (environment.isNull()) Rcpp::stop("ectophys: a run needs an environment or a microclimate");
     // time is needed by a transient run and mode given; the weather is optional in mode given
-    const ectophys::EnvironmentTable table(columns_from(Rcpp::List(environment.get())),
-                                           p.mode == "transient" || p.mode == "given", p.mode != "given");
+    const ectophys::EnvironmentTable table = ectophys::environment_table(
+        columns_from(Rcpp::List(environment.get())), p.mode == "transient" || p.mode == "given", p.mode != "given");
     return result_to_list(ectophys::run_simulation(cycle, &table));
   } catch (const std::exception& error) {
     Rcpp::stop(std::string("ectophys: ") + error.what());
@@ -224,7 +229,7 @@ Rcpp::List body_geometry_cpp(Rcpp::CharacterVector parameters, Rcpp::NumericVect
 // [[Rcpp::export]]
 Rcpp::List core_from_skin_cpp(Rcpp::CharacterVector parameters, Rcpp::List environment) {
   try {
-    const ectophys::EnvironmentTable table(columns_from(environment), false);
+    const ectophys::EnvironmentTable table = ectophys::environment_table(columns_from(environment), false);
     return result_to_list(ectophys::core_from_skin(parameters_from(parameters), table));
   } catch (const std::exception& error) {
     Rcpp::stop(std::string("ectophys: ") + error.what());
@@ -235,20 +240,23 @@ Rcpp::List core_from_skin_cpp(Rcpp::CharacterVector parameters, Rcpp::List envir
 // "retreat_shade_<d>cm") built from a microclimate (a list prepared by
 // R/ectophys.R from a microclimate model output). surface_node is the soil node of the
 // substrate at the surface (0 = surface); in water, the animal is at water_depth_fraction
-// of the pond, whose profile is water_profile. Returns list(columns = <named list>,
+// of the pond, whose profile is water_profile, and the water's conductivity that of
+// water_properties. Returns list(columns = <named list>,
 // soil_node = <0-based node of the substrate>).
 // [[Rcpp::export]]
 Rcpp::List microhabitat_environment_cpp(Rcpp::List microclimate, std::string microhabitat,
                                         double shade_percent, int surface_node, double water_depth_fraction,
-                                        std::string water_profile) {
+                                        std::string water_profile, std::string water_properties) {
   try {
     const ectophys::Microclimate climate = microclimate_from_list(microclimate);
     const ectophys::Microhabitat place =
         ectophys::parse_microhabitat(microhabitat, climate, static_cast<size_t>(surface_node));
     ectophys::Parameters p;
     p.water_profile = water_profile;
+    p.water_properties = water_properties;
+    const ectophys::ModelOptions options = ectophys::resolve_options(p);
     const auto columns = ectophys::microhabitat_environment(climate, place, shade_percent, water_depth_fraction,
-                                                            ectophys::resolve_options(p).water_profile);
+                                                            {options.water_profile, options.water_properties});
     Rcpp::List output(columns.size());
     Rcpp::CharacterVector names(columns.size());
     for (size_t j = 0; j < columns.size(); ++j) {
@@ -275,20 +283,26 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
   try {
     const ectophys::Parameters p = parameters_from(parameters);
     const ectophys::Microclimate climate = microclimate_from_list(microclimate);
-    ectophys::PlaceConditions places(climate, ectophys::resolve_options(p).water_profile);
-    const ectophys::Animal animal(p, p.standard_mass_g);
-    ectophys::Behaviour behaviour(p, animal, places);
+    const ectophys::ModelOptions model_options = ectophys::resolve_options(p);
+    const ectophys::PlaceConditions places =
+        ectophys::make_place_conditions(climate, {model_options.water_profile, model_options.water_properties});
+    ectophys::PlaceRows rows;
+    const ectophys::Animal animal = ectophys::make_animal(p, p.standard_mass_g);
+    const ectophys::BodyInputs inputs;  // no energy budget, not drinking
+    const ectophys::BehaviourRules rules = ectophys::make_behaviour_rules(p, animal, places);
     ectophys::Place current;
     current.microhabitat = ectophys::parse_microhabitat(microhabitat, climate);
     current.shade_percent = shade_percent;
     current.water_depth_fraction = water_depth_fraction;
-    current.posture = animal.default_posture();
-    ectophys::Behaviour::Explanation explanation;
-    behaviour.explain(&explanation);
-    const std::vector<double>& times = places.times();
+    current.posture = animal.default_posture;
+    ectophys::BehaviourExplanation explanation;
+    ectophys::BehaviourMemory memory;
+    memory.explanation = &explanation;
+    const std::vector<double>& times = places.times;
     if (hour < 0 || hour + 1 >= static_cast<int>(times.size())) Rcpp::stop("hour outside the microclimate");
-    const ectophys::Place chosen = behaviour.choose(hour, times[hour], times[hour + 1], temperature_core_C,
-                                                body_mass_kg, current, time_since_contact_s);
+    const ectophys::Place chosen = ectophys::choose_place(rules, memory, animal, inputs, places, rows, hour,
+                                                          times[hour], times[hour + 1], temperature_core_C,
+                                                          body_mass_kg, current, time_since_contact_s);
     const size_t n = explanation.options.size();
     Rcpp::CharacterVector place_name(n), step(n);
     Rcpp::CharacterVector state_name(n);
@@ -296,7 +310,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
         hydric(n);
     int chosen_row = NA_INTEGER;
     for (size_t i = 0; i < n; ++i) {
-      const ectophys::Behaviour::Option& o = explanation.options[i].option;
+      const ectophys::BehaviourOption& o = explanation.options[i].option;
       step[i] = explanation.options[i].step;
       const bool retreat = o.place.microhabitat.kind == ectophys::MicrohabitatKind::retreat;
       const bool in_water = o.place.microhabitat.kind == ectophys::MicrohabitatKind::water;
@@ -312,7 +326,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
       depth[i] = in_water ? o.place.water_depth_fraction : NA_REAL;
       const ectophys::Orientation s = o.place.posture.orientation;
       orientation[i] = s == ectophys::Orientation::normal_to_sun ? 1 : s == ectophys::Orientation::parallel_to_sun ? 2 : 0;
-      state_name[i] = animal.options().body_states.at(o.place.posture.body_state).name;
+      state_name[i] = animal.options.body_states.at(o.place.posture.body_state).name;
       temperature[i] = o.temperature_predicted_C;
       steady[i] = o.temperature_steady_C;
       hydration[i] = o.hydration_predicted;
@@ -331,7 +345,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
     Rcpp::CharacterVector steps(explanation.steps.begin(), explanation.steps.end());
     return Rcpp::List::create(Rcpp::Named("steps") = steps, Rcpp::Named("options") = options,
                               Rcpp::Named("chosen") = chosen_row,
-                              Rcpp::Named("place") = ectophys::describe_place(chosen, climate, animal.options()));
+                              Rcpp::Named("place") = ectophys::describe_place(chosen, climate, animal.options));
   } catch (const std::exception& error) {
     Rcpp::stop(std::string("ectophys: ") + error.what());
   }

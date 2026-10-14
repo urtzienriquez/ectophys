@@ -1,7 +1,10 @@
-// Properties of dry and moist air.
-// Ported from the air-property routines of NicheMapR (Kearney and Porter 2017), which
-// follow Tracy, Welch, Pinshow, Kearney and Porter (2016) "Properties of air" and, for the
-// saturation vapour pressure, Goff and Gratch.
+// Properties of dry and moist air, after Tracy, Welch, Pinshow, Kearney and Porter (2016),
+// Properties of air: a manual for use in biophysical ecology, 5th edition (University of
+// Wisconsin, Madison): the equations printed on its figures (from the Smithsonian
+// Meteorological Tables, List 1971, but for two regressions) and its routines DRYAIR,
+// WETAIR and VAPPRS, which come with the manual and which are evaluated here where they
+// differ from the printed equations (air_properties.cpp). The saturation vapour pressure is
+// the Goff-Gratch equation, which the manual uses but does not print.
 
 #ifndef ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_AIR_PROPERTIES_H

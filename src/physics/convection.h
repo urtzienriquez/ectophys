@@ -3,9 +3,10 @@
 //   tracy_frog  Tracy's measured correlations (Eqs. 14, 15; Fig. 10), with free
 //               convection from a sphere as a lower bound in still air
 //   mixed       free and forced Nusselt numbers by shape, combined as mixed convection,
-//               Sherwood number from the Colburn analogy (the convection of NicheMapR,
-//               Kearney and Porter 2020, with the correlations it takes from McAdams 1954,
-//               Kreith 1965 and Bird, Stewart and Lightfoot 1960, 2002)
+//               Sherwood number from the Colburn analogy (the formulation of NicheMapR's
+//               ectotherm model, Kearney and Porter 2020, with correlations of McAdams
+//               1954, Kreith 1965 and Bird, Stewart and Lightfoot 1960, 2002, as cited
+//               there)
 // and convection between the skin and the water around it (water microhabitat).
 
 #ifndef ECTOPHYS_PHYSICS_CONVECTION_H
@@ -63,9 +64,9 @@ ConvectionCoefficients convection_coefficients(const ConvectionInputs& inputs,
 // Heat transfer coefficient h_w (W / (m2 K)) between a body of convection length L and
 // the water around it: free convection from a sphere (Churchill 1983) and forced
 // convection past a sphere (Whitaker 1972) combined as mixed convection (Nu^3 = Nu_free^3
-// + Nu_forced^3), with the properties of water at the mean of the skin and water
-// temperatures.
-double water_heat_transfer_coefficient(double length_m, double temperature_skin_C,
+// + Nu_forced^3), with the properties of liquid water at the mean of the skin and water
+// temperatures, by the setting water_properties (water_properties.h).
+double water_heat_transfer_coefficient(WaterProperties properties, double length_m, double temperature_skin_C,
                                        double temperature_water_C, double water_speed_m_s);
 
 }  // namespace ectophys

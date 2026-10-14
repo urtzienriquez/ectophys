@@ -16,12 +16,12 @@
 //                   steps are limited by accuracy, Rosenbrock while they would be limited
 //                   by stability (as LSODA chooses, Petzold 1983).
 //
-//   OdeIntegrator integrator(derivatives, stop_condition, state, start_time, options);
+//   OdeIntegrator integrator = make_ode_integrator(derivatives, stop_condition, state, start_time, options);
 //   for (double t : targets) {
-//     while (integrator.advance_to(t) == OdeIntegrator::Outcome::event) {
-//       ... handle the event, e.g. integrator.set_state(changed_state) ...
+//     while (advance_to(integrator, t) == IntegrationOutcome::event) {
+//       ... handle the event, e.g. set_state(integrator, changed_state) ...
 //     }
-//     ... output at t: integrator.state() ...
+//     ... output at t: integrator.state ...
 //   }
 
 #ifndef ECTOPHYS_NUMERICS_ODE_SOLVER_H
@@ -56,82 +56,59 @@ using DerivativeFunction =
 // The event happens where this function first becomes negative.
 using StopFunction = std::function<double(const std::vector<double>& state)>;
 
-class OdeIntegrator {
- public:
-  enum class Outcome { reached_target, event };
+enum class IntegrationOutcome { reached_target, event };
 
-  OdeIntegrator(DerivativeFunction derivatives, StopFunction stop_condition,
-                std::vector<double> initial_state, double start_time, SolverOptions options);
-
-  // Integrates to target_time (steps never cross it). Returns event, with time() and
-  // state() at the event, if the stop condition becomes negative first, or is negative at
-  // the start (after construction or set_state()).
-  // A trial step in which the derivative function throws (for example at an
-  // unphysical intermediate state of a too long step) is rejected and retried shorter.
-  Outcome advance_to(double target_time);
-  // Replaces the state at the current time (for example after an event); the
-  // integration continues from it with the same step size.
-  void set_state(const std::vector<double>& state);
-  // Starts the step-size control again from the initial step (when the dynamics change,
-  // for example when the derivative function changes).
-  void restart_step();
-
-  double time() const { return time_; }
-  const std::vector<double>& state() const { return state_; }
-  long accepted_steps() const { return accepted_steps_; }
-  long rejected_steps() const { return rejected_steps_; }
-  long evaluations() const { return evaluations_; }            // of the derivative function
-  long rosenbrock_steps() const { return rosenbrock_steps_; }  // of the accepted steps
-  long method_switches() const { return method_switches_; }    // automatic
-
- private:
-  // what a step of size h needs at its base point: f (and for rosenbrock the Jacobian and
-  // df/dt)
-  void start_at_base(double h);
-  void compute_jacobian();       // rosenbrock: J at the base point
-  void time_rate_for(double h);  // rosenbrock: df/dt at the base point, for a step of size h
-  // trial step of size h from the base point, into trial_; returns the scaled error norm
-  double attempt(double h);
-  double attempt_dormand_prince(double h);
-  double attempt_rosenbrock(double h);
-  void evaluate(double t, const std::vector<double>& y, std::vector<double>& rates);
-  // automatic: the method of the next steps, from the stiffness h |lambda| of a step of
-  // size h (ode_solver.cpp)
-  void choose_method(double stiffness);
-  // rosenbrock: an upper bound of the fastest rate |lambda| of the system, from J
-  double fastest_rate() const;
-
-  DerivativeFunction derivatives_;
-  StopFunction stop_condition_;
-  SolverOptions options_;
-  IntegrationMethod method_;  // of the next step: dormand_prince or rosenbrock
-  double time_;
-  std::vector<double> state_;
-  double base_time_;    // time of the base point of the steps (time_ can be snapped to a
-                        // target within the time tolerance)
-  double step_;         // the step the error control asks for; a step shortened to land
-                        // on a target does not reduce it
-  bool new_state_ = true;    // the state is new (construction, set_state, event): check the stop condition
-  bool needs_start_ = true;  // what the base point needs must be (re)computed
-  long accepted_steps_ = 0, rejected_steps_ = 0, evaluations_ = 0;
-  long rosenbrock_steps_ = 0, method_switches_ = 0;
+// An integration in progress: what is integrated, where it is, the step-size control and
+// what the steps reuse. Read anything; change it through the functions below.
+struct OdeIntegrator {
+  DerivativeFunction derivatives;
+  StopFunction stop_condition;
+  SolverOptions options;
+  IntegrationMethod method = IntegrationMethod::dormand_prince;  // of the next step: dormand_prince or rosenbrock
+  double time = 0.0;
+  std::vector<double> state;
+  double base_time = 0.0;  // time of the base point of the steps (time can be snapped to a
+                           // target within the time tolerance)
+  double step = 0.0;       // the step the error control asks for; a step shortened to land
+                           // on a target does not reduce it
+  bool new_state = true;    // the state is new (construction, set_state, event): check the stop condition
+  bool needs_start = true;  // what the base point needs must be (re)computed
+  // what the integration cost: accepted and rejected steps, evaluations of the derivative
+  // function, accepted Rosenbrock steps and, with automatic, the switches of method
+  long accepted_steps = 0, rejected_steps = 0, evaluations = 0;
+  long rosenbrock_steps = 0, method_switches = 0;
   // automatic: the explicit steps since the last test of stiffness and between tests, the
-  // implicit steps since the switch and the short ones among the last (choose_method())
-  int explicit_steps_since_test_ = 0, explicit_steps_between_tests_ = 15;
-  int implicit_steps_ = 0, short_implicit_steps_ = 0;
+  // implicit steps since the switch and the short ones among the last (ode_solver.cpp)
+  int explicit_steps_since_test = 0, explicit_steps_between_tests = 15;
+  int implicit_steps = 0, short_implicit_steps = 0;
   // the rates at the base point (f), the stages, the trial state and its error estimate
-  std::vector<double> rates_, stage_, trial_, error_;
-  std::vector<std::vector<double>> k_;  // the stages k_1 ... k_7
+  std::vector<double> rates, stage, trial, error;
+  std::vector<std::vector<double>> k;  // the stages k_1 ... k_7
   // rosenbrock: the coupled states (indices), the Jacobian J (one row per state, one column
   // per coupled state), df/dt, and the factorised matrix I / (gamma h) - J of the coupled
-  // states for the step size h_factorised_
-  std::vector<size_t> coupled_;
-  std::vector<char> is_coupled_;
-  std::vector<double> jacobian_, time_rate_;
-  LuDecomposition implicit_matrix_;
-  double h_factorised_ = 0.0;
-  double h_time_rate_ = 0.0;  // the step size df/dt was computed for
+  // states for the step size h_factorised
+  std::vector<size_t> coupled;
+  std::vector<char> is_coupled;
+  std::vector<double> jacobian, time_rate;
+  LuFactors implicit_matrix;
+  double h_factorised = 0.0;
+  double h_time_rate = 0.0;  // the step size df/dt was computed for
 };
+
+OdeIntegrator make_ode_integrator(DerivativeFunction derivatives, StopFunction stop_condition,
+                                  std::vector<double> initial_state, double start_time, SolverOptions options);
+// Integrates to target_time (steps never cross it). Returns event, with time and state at
+// the event, if the stop condition becomes negative first, or is negative at the start
+// (after make_ode_integrator() or set_state()). A trial step in which the derivative
+// function throws (for example at an unphysical intermediate state of a too long step) is
+// rejected and retried shorter.
+IntegrationOutcome advance_to(OdeIntegrator& integrator, double target_time);
+// Replaces the state at the current time (for example after an event); the integration
+// continues from it with the same step size.
+void set_state(OdeIntegrator& integrator, const std::vector<double>& state);
+// Starts the step-size control again from the initial step (when the dynamics change, for
+// example when the derivative function changes).
+void restart_step(OdeIntegrator& integrator);
 
 }  // namespace ectophys
 

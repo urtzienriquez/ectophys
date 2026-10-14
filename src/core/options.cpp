@@ -259,6 +259,16 @@ ModelOptions resolve_options(const Parameters& p) {
   o.water_profile = choose<WaterProfile>(p.water_profile,
                                          {{"linear", WaterProfile::linear}, {"mixed", WaterProfile::mixed}},
                                          "water_profile must be linear or mixed");
+  o.water_light = choose<WaterLight>(p.water_light,
+                                     {{"none", WaterLight::none}, {"attenuated", WaterLight::attenuated}},
+                                     "water_light must be none or attenuated");
+  if (o.water_light == WaterLight::attenuated &&
+      !(p.water_light_attenuation_per_m >= 0.0 && std::isfinite(p.water_light_attenuation_per_m))) {
+    throw std::invalid_argument("water_light = attenuated needs water_light_attenuation_per_m (K_d, 1/m, at least 0)");
+  }
+  o.water_properties = choose<WaterProperties>(
+      p.water_properties, {{"polynomials", WaterProperties::polynomials}, {"reference", WaterProperties::reference}},
+      "water_properties must be polynomials or reference");
   o.solver = choose<IntegrationMethod>(
       p.solver,
       {{"automatic", IntegrationMethod::automatic},
@@ -279,8 +289,8 @@ ModelOptions resolve_options(const Parameters& p) {
                                                 "always, rain, dew, hours and/or given");
   if (o.drinking != Drinking::none && !(p.drinking_rate > 0.0)) throw std::invalid_argument("drinking_rate must be positive");
 
-  // the body states: usual, those of the parameter, and pressed (NicheMapR's contact x 1.2,
-  // THERMO.f: PTCOND = PTCOND_ORIG * 1.2) unless the parameter defines it
+  // the body states: usual, those of the parameter, and pressed (the contact x 1.2 of
+  // NicheMapR's thermoregulation) unless the parameter defines it
   BodyState usual;
   usual.name = "usual";
   o.body_states.push_back(usual);

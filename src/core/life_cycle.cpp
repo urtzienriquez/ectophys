@@ -50,10 +50,10 @@ bool changes(const LifeCycle& cycle) {
 }
 
 Stage life_stage(const EnergyBudget& budget, const DebState& state) {
-  const int stage = budget.stage(state);  // 0 embryo (E_H < E_Hb), 1 juvenile, 2 adult (E_H >= E_Hp)
+  const int stage = life_stage_index(budget, state);  // 0 embryo (E_H < E_Hb), 1 juvenile, 2 adult (E_H >= E_Hp)
   if (stage == 0) return Stage::embryo;
   if (stage == 2) return Stage::adult;
-  const double metamorphosis = budget.parameters().deb_E_Hj;
+  const double metamorphosis = budget.parameters.deb_E_Hj;
   return metamorphosis > 0.0 && state.maturity_J < metamorphosis ? Stage::larva : Stage::juvenile;
 }
 

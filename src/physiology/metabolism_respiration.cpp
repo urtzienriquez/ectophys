@@ -11,7 +11,7 @@ namespace ectophys {
 double metabolic_heat(const Parameters& p, double temperature_core_C, double body_mass_g) {
   if (temperature_core_C < 0.0) return 0.0001;  // too cold: minimal metabolism
   const double temperature = std::min(std::max(temperature_core_C, 1.0), 50.0);
-  // Andrews and Pough (1985), as in NicheMapR: oxygen consumption
+  // Andrews and Pough (1985, as cited in NicheMapR): oxygen consumption
   //   VO2 = a m_g^b 10^(c T)  (ml/h; a = 0.013, b = 0.8, c = 0.038 by default)
   // and M = 20.1 J/ml VO2 / 3600 s/h  (W)
   return (20.1 / 3600.0) * std::pow(10.0, p.metabolic_temperature_coefficient * temperature) *
@@ -24,6 +24,9 @@ Respiration respiration(const Parameters& p, double metabolism_W, double respira
   // supplies the oxygen demand, with water vapour in and out.
   Respiration result{0.0, 0.0};
   if (!p.respiration || metabolism_W <= 0.0) return result;
+  // below the water surface (water_depth_fraction > 0) there is no air to breathe: no
+  // respiratory exchange of water or heat (at the surface the animal breathes the air above)
+  if (!std::isnan(c.temperature_water_C) && c.water_depth_fraction > 0.0) return result;
 
   const double gas_constant_litres = 8314.46;  // R, Pa L / (mol K)
   const double oxygen_fraction = 0.2095, nitrogen_fraction = 0.7902, carbon_dioxide_fraction = 0.0003;
@@ -53,7 +56,7 @@ Respiration respiration(const Parameters& p, double metabolism_W, double respira
   //   n_out = (n_O2,in - n_O2) + n_N2,in + (RQ n_O2 + n_CO2,in)
   const double air_out = (oxygen_in - oxygen_consumed) + nitrogen_in +
                          (respiratory_quotient * oxygen_consumed + carbon_dioxide_in);
-  // the exhaled air leaves at T_ex = T_lung (exhaled_temperature_fraction f = 1, NicheMapR)
+  // the exhaled air leaves at T_ex = T_lung (exhaled_temperature_fraction f = 1)
   // or, cooled in the nasal passages (Welch and Tracy 1977; Tracy 1982, p. 291), at
   //   T_ex = T_a + f (T_lung - T_a)
   // saturated: n_w,out = n_out e_sat(T_ex) / (P - e_sat(T_ex)). Tracy's Eq. 14, as printed,

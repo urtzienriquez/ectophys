@@ -58,23 +58,22 @@ BodyGeometry compute_body_geometry(const Parameters& p, const ModelOptions& o, d
   if (o.shape == Shape::allometric) {
     // power functions of the standard mass W (g), in cm2 and cm, then in m2 and m. The
     // defaults are Tracy's Eqs. 8-10, evaluated as printed:
-    //   Eq. 9:  (A_s + A_v) = 12.39 W^0.559, castings in the sitting posture (NicheMapR's
-    //           leopard frog, GEOMETRY = 4, uses instead 12.79 W^0.606 of Tracy's Fig. 5,
-    //           the excised skins of four ranid frogs)
+    //   Eq. 9:  (A_s + A_v) = 12.39 W^0.559, castings in the sitting posture (Tracy's Fig. 5
+    //           gives instead 12.79 W^0.606, the excised skins of four ranid frogs)
     //   Eq. 8:  A_v = 0.425 W^0.85
     //   Eq. 10: L_sv = 2.68 W^0.288 (cm), the convection length of Tracy's correlations
-    // (presets/lizard.txt gives the desert iguana of NicheMapR's GEOMETRY = 3)
+    // (presets/lizard.txt gives the desert iguana of NicheMapR's ectotherm model)
     g.total_area = p.area_total_coefficient * std::pow(w, p.area_total_exponent) * cm2;
     g.contact_area = p.area_contact_coefficient * std::pow(w, p.area_contact_exponent) * cm2;
     // the length the convection correlations were fitted with: L_sv for Tracy's, V^(1/3) for
-    // the mixed convection (as NicheMapR's)
+    // the mixed convection
     g.characteristic_length =
         o.convection == Convection::tracy_frog
             ? p.snout_vent_coefficient * std::pow(w, p.snout_vent_exponent) * metres_per_centimetre
             : cube_root_volume;
     if (o.silhouette == Silhouette::allometric) {
       // A_normal = a W^b, A_parallel = c W^d (the lizard: 3.798 W^0.683 and 0.694 W^0.743,
-      // NicheMapR's GEOM.f, after Porter and Tracy 1984)
+      // Porter and Tracy 1984, as cited in NicheMapR)
       if (!(p.silhouette_normal_coefficient > 0.0 && p.silhouette_parallel_coefficient > 0.0)) {
         throw std::invalid_argument(
             "silhouette = allometric needs silhouette_normal_coefficient and silhouette_parallel_coefficient (> 0)");
@@ -88,7 +87,8 @@ BodyGeometry compute_body_geometry(const Parameters& p, const ModelOptions& o, d
       g.silhouette_parallel = tracy_silhouette_percent(p, 90.0) / 100.0 * g.total_area;
     }
     // the radius of the solid in conduction = uniform_heat_generation: a sphere,
-    // V = 4/3 pi R^3, or a cylinder of length 4 R, V = 4 pi R^3 (NicheMapR's lizard)
+    // V = 4/3 pi R^3, or a cylinder of length 4 R, V = 4 pi R^3 (the lizard of NicheMapR's
+    // ectotherm model)
     g.conduction_radius = o.shape_solid == ShapeSolid::sphere ? sphere_radius : std::cbrt(g.volume / (4.0 * pi));
   } else if (o.shape == Shape::cylinder) {
     // V = pi R^2 L with L = 2 R b (b = shape_ratio_b): R = (V / (2 pi b))^(1/3);
@@ -103,7 +103,7 @@ BodyGeometry compute_body_geometry(const Parameters& p, const ModelOptions& o, d
     g.conduction_radius = radius;
   } else {  // Shape::ellipsoid
     // semi-axes a, b = a shape_ratio_b, c = a shape_ratio_c with V = 4/3 pi a b c;
-    // Knud Thomsen's approximation of the surface area, p = 1.6075 (as NicheMapR's GEOM.f):
+    // Knud Thomsen's approximation of the surface area, p = 1.6075 (as cited in NicheMapR):
     //   A = 4 pi [((a b)^p + (a c)^p + (b c)^p) / 3]^(1/p)
     // and the term of the conduction (conduction.cpp) S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
     const double a = std::cbrt(0.75 * g.volume / (pi * p.shape_ratio_b * p.shape_ratio_c));
@@ -116,11 +116,9 @@ BodyGeometry compute_body_geometry(const Parameters& p, const ModelOptions& o, d
     g.contact_area = p.area_contact_fraction * g.total_area;
     // The view along an axis is pi times the other two semi-axes. With the semi-axes sorted,
     // s1 >= s2 >= s3, the largest silhouette (the body normal to the beam) is pi s1 s2 and
-    // the smallest (pointing at the sun) pi s2 s3. NicheMapR's GEOM.f takes pi a c and pi b c
-    // (ORIENT = 0), which with its default b = 3 a, c = 2/3 a are the smallest view and a
-    // middle one, while its thermoregulation turns a cold animal normal to the sun to warm
-    // up (THERMO.f): the largest view is used here. The convection length is the smallest
-    // semi-axis, at most V^(1/3) (NicheMapR: min(a, c, V^(1/3)), the same with its defaults).
+    // the smallest (pointing at the sun) pi s2 s3: a cold animal turns normal to the sun to
+    // warm up, which shows it its largest view. The convection length is the smallest
+    // semi-axis, at most V^(1/3).
     double axes[3] = {a, b, c};
     std::sort(axes, axes + 3, [](double x, double y) { return x > y; });
     g.silhouette_normal = pi * axes[0] * axes[1];

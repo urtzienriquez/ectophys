@@ -5,6 +5,7 @@
 
 #include "air_properties.h"
 #include "constants.h"
+#include "water_properties.h"
 
 namespace ectophys {
 
@@ -101,7 +102,7 @@ ConvectionInputs prepare_convection(const Parameters& p, const ModelOptions& o,
     // 0.216, 0.667, 0.258, 0.667 for Re > 2000. Evaluated as printed, then multiplied by
     // convection_enhancement (1 by default) and bounded below by free convection from a
     // sphere (convection_floor; in still air the printed forms go to zero); the air
-    // properties are those of NicheMapR (air_properties.h), where Tracy used tables
+    // properties are those of Tracy et al. 2016 (air_properties.h), where Tracy used tables
     in.mixed = false;
     if (in.reynolds < p.reynolds_transition) {
       in.forced_sherwood = p.sherwood_a_low * std::pow(in.reynolds, p.sherwood_b_low);
@@ -184,35 +185,53 @@ ConvectionCoefficients convection_coefficients(const ConvectionInputs& in,
   return result;
 }
 
-double water_heat_transfer_coefficient(double length_m, double temperature_skin_C,
-                                       double temperature_water_C, double water_speed_m_s) {
-  // properties of liquid water at the film temperature T_f = (T_s + T_w) / 2 (0-40 C,
-  // fits to standard tables): conductivity k_w, kinematic viscosity nu_w, thermal
-  // diffusivity kappa_w and expansion coefficient beta_w
-  const double t = std::min(std::max(0.5 * (temperature_skin_C + temperature_water_C), 0.0), 40.0);
-  const double conductivity = 0.5694 + 1.876e-3 * t - 7.97e-6 * t * t;            // W / (m K)
-  const double viscosity = 1.792e-6 / (1.0 + 0.03368 * t + 2.21e-4 * t * t);       // kinematic, m2 / s
-  const double diffusivity = 1.33e-7 * (1.0 + 2.6e-3 * t);                          // thermal, m2 / s
-  const double expansion = std::max((-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);  // 1 / K
-  // Pr = nu_w / kappa_w
-  const double prandtl = viscosity / diffusivity;
-  const double gravity = 9.80665;
-  const double difference = std::max(std::fabs(temperature_skin_C - temperature_water_C), 1.0e-3);
-  // Ra = g beta_w |T_s - T_w| L^3 / (nu_w kappa_w)
-  const double rayleigh = gravity * expansion * difference * length_m * length_m * length_m /
-                          (viscosity * diffusivity);
-  // free convection from a sphere, Churchill (1983):
-  //   Nu_free = 2 + 0.589 Ra^(1/4) / [1 + (0.469 / Pr)^(9/16)]^(4/9)
+namespace {
+
+// The Nusselt number of a sphere in water, from Ra, Re and Pr: free convection, Churchill
+// (1983):
+//   Nu_free = 2 + 0.589 Ra^(1/4) / [1 + (0.469 / Pr)^(9/16)]^(4/9)
+// forced convection, Whitaker (1972), without the viscosity ratio:
+//   Nu_forced = 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Pr^0.4
+// mixed convection: Nu = (Nu_free^3 + Nu_forced^3)^(1/3)
+double water_nusselt(double rayleigh, double reynolds, double prandtl) {
   const double free = 2.0 + 0.589 * std::pow(rayleigh, 0.25) /
                                 std::pow(1.0 + std::pow(0.469 / prandtl, 9.0 / 16.0), 4.0 / 9.0);
-  // forced convection past a sphere, Whitaker (1972), without the viscosity ratio:
-  //   Re = v_w L / nu_w,  Nu_forced = 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Pr^0.4
-  const double reynolds = std::max(water_speed_m_s, 0.0) * length_m / viscosity;
   const double forced = 2.0 + (0.4 * std::sqrt(reynolds) + 0.06 * std::pow(reynolds, 2.0 / 3.0)) *
                                   std::pow(prandtl, 0.4);
-  // mixed convection: Nu = (Nu_free^3 + Nu_forced^3)^(1/3);  h_w = Nu k_w / L
-  const double nusselt = std::cbrt(free * free * free + forced * forced * forced);
-  return nusselt * conductivity / length_m;
+  return std::cbrt(free * free * free + forced * forced * forced);
+}
+
+}  // namespace
+
+double water_heat_transfer_coefficient(WaterProperties properties, double length_m, double temperature_skin_C,
+                                       double temperature_water_C, double water_speed_m_s) {
+  const double gravity = 9.80665;
+  // the properties of liquid water at the film temperature T_f = (T_s + T_w) / 2
+  // (water_properties.h)
+  const double film = 0.5 * (temperature_skin_C + temperature_water_C);
+  const LiquidWater w = liquid_water(properties, film);
+  const double viscosity = w.viscosity_m2_s, diffusivity = w.diffusivity_m2_s;
+  // Pr = nu_w / kappa_w;  Re = v_w L / nu_w
+  const double prandtl = viscosity / diffusivity;
+  const double reynolds = std::max(water_speed_m_s, 0.0) * length_m / viscosity;
+  double rayleigh;
+  if (properties == WaterProperties::polynomials) {
+    // Ra = g beta_w |T_s - T_w| L^3 / (nu_w kappa_w)
+    const double difference = std::max(std::fabs(temperature_skin_C - temperature_water_C), 1.0e-3);
+    rayleigh = gravity * w.expansion_per_K * difference * length_m * length_m * length_m / (viscosity * diffusivity);
+  } else {
+    // Churchill's Ra, as printed g beta |T_s - T_w| L^3 / (nu kappa), with beta |T_s - T_w|
+    // the relative density difference, which is evaluated from Kell's densities,
+    // |rho(T_w) - rho(T_s)| / rho(T_f): near the density maximum of water (about 4 C) beta
+    // changes sign and beta |T_s - T_w| would not give it
+    auto in_range = [](double t) { return std::min(std::max(t, 0.0), 96.85); };
+    const double buoyancy = std::fabs(water_density_kg_m3(in_range(temperature_water_C)) -
+                                      water_density_kg_m3(in_range(temperature_skin_C))) /
+                            water_density_kg_m3(in_range(film));
+    rayleigh = gravity * buoyancy * length_m * length_m * length_m / (viscosity * diffusivity);
+  }
+  // h_w = Nu k_w / L
+  return water_nusselt(rayleigh, reynolds, prandtl) * w.conductivity_W_m_K / length_m;
 }
 
 }  // namespace ectophys

@@ -36,7 +36,7 @@
 //   after puberty (sections 2.5 and 2.7; Eq. 2.56 prints the rate of egg production,
 //     R = kappa_R p_R / E_0): evaluated as a buffer, dE_R/dt = kappa_R p_R, emptied into
 //     clutches of E_0 per egg (below); the overhead of reproduction, (1 - kappa_R) p_R,
-//     is dissipated (as NicheMapR's DEB())
+//     is dissipated (only kappa_R of p_R becomes eggs in Eq. 2.56)
 // Starvation (kappa p_C < p_S): structure stops growing and the deficit p_S - kappa p_C
 // is paid from the reproduction buffer, or, when it is empty, by burning structure
 // (dV/dt = -deficit / (mu_V M_V)); a maturity maintenance not covered after puberty is
@@ -44,7 +44,7 @@
 // Ageing, after birth, Eq. 6.2, as printed (r = (dV/dt) / V):
 //   dq/dt = (q L^3 / L_m^3 s_G + h_a) e (v / L - r) - r q;  dh/dt = q - r h
 // and the survival, dS/dt = -h S (section 6.1). Evaluated in real time with h_a c_T^2 and
-// the other rates times c_T (as NicheMapR and DEBtool), which in physiological time, with
+// the other rates times c_T (as DEBtool), which in physiological time, with
 // c the mean c_T of the step, is
 //   dq/d tau = (q (L / L_m)^3 s_G + h_a c^2) e (v / L - r) - r q,
 //   dh/d tau = q / c - r h,  dS/d tau = -h S / c
@@ -54,9 +54,8 @@
 // {p_Am} L^2 / kappa_X; then p_A = {p_Am} L^2 while the stomach holds food, and
 // kappa_X times the food eaten when it is empty. Over a step the stomach is filled and
 // emptied exactly (it is linear in time at fixed L).
-// Reproduction (deb_reproduction), where and when the animal can spawn: "clutches", a
-// clutch of n eggs when the buffer E_R exceeds n E_0; "continuous" (males), the whole
-// buffer released every time, counted as reproductive output (J), not eggs.
+// Reproduction (deb/reproduction.h): the breeding season and its cues, the batch buffer,
+// the clutches or the live young, and the males' release of the buffer.
 //
 // deb = "romoli" (Romoli et al. 2025, Ecol. Model. 501: 110936, and its
 // supplement): the standard model (p_S = [p_M] L^3 there; {p_T} is kept here) with two
@@ -78,9 +77,9 @@
 // and g = [E_G] / (kappa(T) [E_m]) and L_m = kappa(T) {p_Am} / [p_M] in p_C. The rates
 // follow the Arrhenius correction c_T (their Eq. 5; T_AL = T_AH = 0 for it alone).
 //
-// Zoom (deb_zoom, NicheMapR's z.mult): the budget is that of the species zoomed by the
+// Zoom (deb_zoom): the budget is that of the species zoomed by the
 // covariation rules, {p_Am} and {p_Xm} times z, the maturity levels times z^3 and a given
-// E_0 times z^4; parameters() returns the zoomed values.
+// E_0 times z^4; the budget's parameters are the zoomed values.
 //
 // Temperature correction factor c_T, T in K. Kooijman (2010), as printed: the Arrhenius
 // relation, Eq. 1.2,
@@ -88,7 +87,7 @@
 // times the fraction of active enzyme outside T_L - T_H (Sharpe and DeMichele 1977), Eq. 1.3,
 //   s(T) / s(T_1),  s(T) = (1 + exp(T_AL / T - T_AL / T_L) + exp(T_AH / T_H - T_AH / T))^-1
 // evaluated as DEBtool's functions, with s' = 1 / s (so s(T) / s(T_ref) = s'(T_ref) / s'(T)):
-//   tempcorr_old (NicheMapR):  c_T = exp(T_A / T_ref - T_A / T) s'(T_ref) / s'(T),
+//   tempcorr_old (DEBtool's former function):  c_T = exp(T_A / T_ref - T_A / T) s'(T_ref) / s'(T),
 //                              s'(T) = 1 + exp(T_AL / T - T_AL / T_L) + exp(T_AH / T_H - T_AH / T)
 //                              (Eqs. 1.2 and 1.3 as printed)
 //   tempcorr (Lika and Kooijman 2019, used for the Add-my-Pet parameters; not in the
@@ -99,9 +98,11 @@
 #define ECTOPHYS_DEB_ENERGY_BUDGET_H
 
 #include <cmath>
+#include <limits>
 
 #include "../io/parameters.h"
 #include "mass_balance.h"
+#include "reproduction.h"
 
 namespace ectophys {
 
@@ -118,6 +119,18 @@ struct DebState {
   double clutches = 0.0;
   double reproduction_released_J = 0.0;  // released since the start (deb_reproduction continuous)
   bool starved = false;               // e fell below 0.1
+  // reproduction (deb/reproduction.h): the breeding season (set by the first hour's update),
+  // the mean body temperature of its temperature cues, the batch buffer E_B and its lambda,
+  // whether the batch exhausted the buffer in the last step, and a pregnancy: the litter's
+  // energy and the reserve, structural length and maturity of one of the young
+  bool in_season = true, season_set = false;
+  double temperature_mean_C = std::numeric_limits<double>::quiet_NaN();
+  double batch_J = 0.0;
+  double lambda = 1.0;
+  bool buffer_exhausted = false;
+  bool pregnant = false;
+  double litter_J = 0.0;
+  double young_reserve_J = 0.0, young_length_cm = 0.0, young_maturity_J = 0.0;
 };
 
 // What happened over a step (totals), or the rates at a moment (per physiological day).
@@ -134,7 +147,7 @@ struct DebStep {
   MassFluxes mass;                     // food, faeces, minerals, heat
 };
 
-// Wet masses (g)
+// Wet masses (g); reproduction: the reproduction and batch buffers
 struct DebMasses {
   double structure_g, reserve_g, reproduction_g, stomach_g, total_g;
 };
@@ -147,67 +160,67 @@ inline double functional_response(const Parameters& p, double food_density) {
 
 enum class DebModel { standard, romoli };  // the setting deb: std, romoli
 
-class EnergyBudget {
- public:
-  explicit EnergyBudget(const Parameters& parameters);
+// The batch's filling over a step of the integration: whether it fills (an adult in the
+// season, not pregnant; reproduction.h), its lambda and the length of the step
+// (physiological days).
+struct BatchFilling {
+  bool on = false;
+  double lambda = 1.0, step_d = 0.0;
+};
 
-  double temperature_correction(double temperature_C) const;  // c_T
-  // the initial state of deb_start
-  DebState initial_state() const;
-  double egg_reserve_J() const { return egg_reserve_J_; }  // E_0
-  // Advances the state by tau physiological days (d at T_ref), foraging or not at the scaled
-  // functional response f (food_f, functional_response()), at the mean temperature
-  // correction c (for ageing; tau over the real duration of the step) and the body
-  // temperature of the step (for kappa(T) of romoli). Returns the totals over the step.
-  DebStep advance(DebState& state, double tau_d, bool foraging, double correction, double food_f,
-                  double temperature_C) const;
-  // The rates (per physiological day) at the state, foraging or not at f, at the body temperature.
-  DebStep rates(const DebState& state, bool foraging, double food_f, double temperature_C) const;
+// kappa and the compound parameters that depend on it over a step, and whether it is the
+// climax: those of the parameters for std; for romoli kappa(T) from birth to the end of the
+// climax
+struct Allocation {
+  double kappa, investment_ratio, length_max;
+  bool climax;
+};
+
+// The energy budget of a species: its parameters and the constants that follow from them,
+// built once (make_energy_budget()) and read by the functions below. The state is DebState.
+struct EnergyBudget {
+  Parameters parameters;  // zoomed (deb_zoom)
   // f of the constant food of the start states (birth, puberty) and of the egg reserve:
   // that of the food density deb_X
-  double constant_food_f() const { return constant_food_f_; }
-  // Lays a clutch if the buffer holds one (adults); returns whether it did.
-  bool spawn(DebState& state) const;
-  bool continuous_reproduction() const { return continuous_reproduction_; }
-
-  int stage(const DebState& state) const;  // 0 embryo, 1 juvenile, 2 adult
-  // romoli: whether the tadpole is in the metamorphosis climax (it does not feed)
-  bool climax(const DebState& state) const;
-  DebMasses masses(const DebState& state) const;
-  double reserve_density_max_J_cm3() const { return reserve_density_max_; }  // [E_m]
-  const MassBalance& mass_balance() const { return mass_balance_; }
-  const Parameters& parameters() const { return parameters_; }
-
- private:
-  struct Rates;
-  // kappa and the compound parameters that depend on it over a step, and whether it is the
-  // climax: those of the parameters for std; for romoli kappa(T) from birth to the end of
-  // the climax
-  struct Allocation {
-    double kappa, investment_ratio, length_max;
-    bool climax;
-  };
-  Allocation allocation(double maturity_J, double temperature_C) const;
-  Rates derivatives(const double* y, double assimilation_J_d, int stage, double correction,
-                    const Allocation& allocation) const;
-  double assimilation_and_stomach(DebState& state, double tau_d, bool foraging, double food_f, double& eaten_J) const;
-  DebState born_from_egg() const;
-  DebState grown_to_puberty() const;
-  double reserve_density_at_birth(double egg_reserve_J) const;
-
-  Parameters parameters_;
-  double constant_food_f_;
-  MassBalance mass_balance_;
-  double reserve_density_max_;  // [E_m]
-  double investment_ratio_;     // g
-  double length_max_;           // L_m
-  double length_heating_;       // L_T
-  double egg_reserve_J_;        // E_0
-  bool tempcorr_old_;           // deb_c_T = tempcorr_old
-  DebModel model_;              // the setting deb
-  bool continuous_reproduction_; // deb_reproduction = continuous
-  Allocation standard_;         // kappa, g and L_m of the parameters
+  double constant_food_f;
+  MassBalance mass_balance;
+  double reserve_density_max;  // [E_m]
+  double investment_ratio;     // g
+  double length_max;           // L_m
+  double length_heating;       // L_T
+  double egg_reserve_J;        // E_0
+  bool tempcorr_old;           // deb_c_T = tempcorr_old
+  DebModel model;              // the setting deb
+  Allocation standard;         // kappa, g and L_m of the parameters
+  ReproductionRules reproduction;
 };
+
+EnergyBudget make_energy_budget(const Parameters& parameters);
+
+double temperature_correction(const EnergyBudget& budget, double temperature_C);  // c_T
+// the initial state of deb_start
+DebState initial_state(const EnergyBudget& budget);
+// Advances the state by tau physiological days (d at T_ref), foraging or not at the scaled
+// functional response f (food_f, functional_response()), at the mean temperature
+// correction c (for ageing; tau over the real duration of the step) and the body
+// temperature of the step (for kappa(T) of romoli); the batch fills, and a pregnancy
+// begins and goes on, by the reproduction rules. Returns the totals over the step.
+DebStep advance(const EnergyBudget& budget, DebState& state, double tau_d, bool foraging, double correction,
+                double food_f, double temperature_C);
+// The rates (per physiological day) at the state, foraging or not at f, at the body temperature.
+DebStep rates_at(const EnergyBudget& budget, const DebState& state, bool foraging, double food_f,
+                 double temperature_C);
+// Where and when the animal can spawn: a clutch, a birth or the males' release
+// (reproduction.h). Returns whether it did.
+bool spawn(const EnergyBudget& budget, DebState& state);
+int life_stage_index(const EnergyBudget& budget, const DebState& state);  // 0 embryo, 1 juvenile, 2 adult
+// romoli: whether the tadpole is in the metamorphosis climax (it does not feed)
+bool in_climax(const EnergyBudget& budget, const DebState& state);
+DebMasses masses(const EnergyBudget& budget, const DebState& state);
+
+inline bool has_batch(const EnergyBudget& b) { return b.reproduction.batch == BatchRule::pecquerie; }
+inline bool viviparous(const EnergyBudget& b) { return b.reproduction.mode == ReproductionMode::viviparous; }
+inline bool continuous_reproduction(const EnergyBudget& b) { return b.reproduction.continuous; }
 
 }  // namespace ectophys
 

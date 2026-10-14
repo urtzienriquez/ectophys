@@ -3,7 +3,7 @@
 
 standard_mass_g = 40
 
-# ---- body: NicheMapR's lizard (GEOM.f, GEOMETRY = 3, the desert iguana; silhouettes after Porter and Tracy 1984) ----
+# ---- body: the lizard of NicheMapR's ectotherm model (the desert iguana; silhouettes of Porter and Tracy 1984, as cited there) ----
 shape = allometric
 area_total_coefficient = 10.4713          # A = 10.4713 W^0.688
 area_total_exponent = 0.688

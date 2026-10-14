@@ -504,10 +504,14 @@ run_model <- function(environment, parameters, settings) {
       climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
     } else {
       usual <- parameters
-      table <- .environment_from_micro(environment, usual$shade_percent, usual$microhabitat, usual$water_depth_fraction)
+      table <- .environment_from_micro(environment, usual$shade_percent, usual$microhabitat, usual$water_depth_fraction,
+                                       settings$water_properties)
       soil_node <- attr(table, "soil_node")
     }
-    conditions <- .run_conditions(environment, .soil_parameters_from_micro(micro, soil_node))
+    # the site: the soil, and the latitude (the breeding season of the energy budget), unless given
+    site <- c(.soil_parameters_from_micro(micro, soil_node),
+              if (length(micro$longlat) >= 2) list(latitude_deg = micro$longlat[[2]]))
+    conditions <- .run_conditions(environment, site)
   } else {
     if (length(.pond(environment))) stop("run_model: a pond goes with a NicheMapR micro output; an environment table gives the water temperature where the animal is (temperature_water_C)", call. = FALSE)
     table <- environment$data
@@ -546,6 +550,43 @@ run_model <- function(environment, parameters, settings) {
                     as.numeric(info[["stop_time_s"]]) / 3600, hint))
   }
   output
+}
+
+# Many runs at once, each independent of the others, spread over `cores` processes. Each of
+# the three arguments is one object or a list of them, recycled to the longest (as in
+# mapply): for example one environment, a list of animals of several sizes and one
+# settings. Returns a list of the outputs of run_model(), named as the longest list (or
+# numbered); a run that fails gives its error (a condition) in its place, with a warning
+# that names it. The processes are forked copies of this R session (parallel::mclapply);
+# where that is not possible (Windows) or with cores = 1, the runs are made one after the
+# other.
+run_models <- function(environment, parameters, settings, cores = parallel::detectCores()) {
+  as_list <- function(x, class_names) if (inherits(x, class_names)) list(x) else x
+  environments <- as_list(environment, "ectophys_environment")
+  animals <- as_list(parameters, c("ectophys_parameters", "ectophys_life_cycle"))
+  runs <- as_list(settings, "ectophys_settings")
+  lengths <- c(length(environments), length(animals), length(runs))
+  if (any(lengths == 0)) stop("run_models: give at least one environment, animal and settings", call. = FALSE)
+  n <- max(lengths)
+  if (any(n %% lengths != 0)) stop("run_models: the lists must have lengths that divide the longest", call. = FALSE)
+  pick <- function(x, i) x[[(i - 1) %% length(x) + 1]]
+  one_run <- function(i) {
+    tryCatch(run_model(pick(environments, i), pick(animals, i), pick(runs, i)), error = function(e) e)
+  }
+  cores <- max(1L, min(as.integer(cores), n))
+  outputs <- if (cores > 1 && .Platform$OS.type == "unix") {
+    parallel::mclapply(seq_len(n), one_run, mc.cores = cores, mc.preschedule = FALSE)
+  } else {
+    lapply(seq_len(n), one_run)
+  }
+  longest <- list(environments, animals, runs)[[which.max(lengths)]]
+  names(outputs) <- if (is.null(names(longest))) seq_len(n) else names(longest)
+  failed <- vapply(outputs, inherits, logical(1), what = "condition")
+  if (any(failed)) {
+    warning("run_models: ", sum(failed), " of ", n, " runs failed: ",
+            paste(names(outputs)[failed], collapse = ", "), call. = FALSE)
+  }
+  outputs
 }
 
 # Runs the energy budget (the DEB model, src/deb/) alone from a series of body
@@ -691,13 +732,17 @@ print.ectophys_explanation <- function(x, ...) {
 # The environment table where an animal is when it does not move (its usual place: the
 # parameters microhabitat, shade_percent and water_depth_fraction), from a micro
 # environment, with the soil hydraulic parameters of its soil as attribute
-# "soil_parameters": what run_model() runs without behaviour. See .environment_from_micro().
-environment_at <- function(environment, parameters) {
+# "soil_parameters": what run_model() runs without behaviour with these settings (in water
+# the substrate conductivity is that of the water by the setting water_properties). See
+# .environment_from_micro().
+environment_at <- function(environment, parameters, settings = model_settings()) {
   if (!inherits(environment, "ectophys_environment") || !.is_micro(environment)) {
     stop("environment_at: the environment must be model_environment() of a NicheMapR micro output", call. = FALSE)
   }
   if (!inherits(parameters, "ectophys_parameters")) stop("environment_at: parameters must come from model_parameters()", call. = FALSE)
-  .environment_from_micro(environment, parameters$shade_percent, parameters$microhabitat, parameters$water_depth_fraction)
+  if (!inherits(settings, "ectophys_settings")) stop("environment_at: settings must come from model_settings()", call. = FALSE)
+  .environment_from_micro(environment, parameters$shade_percent, parameters$microhabitat, parameters$water_depth_fraction,
+                          settings$water_properties)
 }
 
 # ---- running (internal) ----
@@ -876,7 +921,7 @@ amp_entry <- function(species, file = Sys.getenv("AMP_ALLSTAT", path.expand("~/D
 # (it follows from the parameters), and the food level f of the entry's data is not
 # taken (the food is a condition of the environment, deb_f).
 # `sex = "male"` gives the male of an entry with a male zoom factor z_m (deb_z_m), as
-# Add-my-Pet estimates males (and as NicheMapR's DEB is run for males): the surface-
+# Add-my-Pet estimates males: the surface-
 # specific rates times z_m / z ({p_Am}, so [E_m] = {p_Am} / v too, and the gut's {p_Xm}),
 # the puberty threshold of the males E_Hpm when the entry has it, and the reproduction
 # buffer released continuously (deb_reproduction = continuous), not as clutches. When
@@ -922,9 +967,10 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 # A pond approximated from the soil of a NicheMapR micro output, without a pond model, as
 # the conditions of model_environment(): the water temperature at the surface and at the
 # bottom are those of the soil at surface_cm and depth_cm (nodes of micro$DEP), under open
-# or shaded ground, and not below ice_C (water under ice); with depth_from_pool = TRUE
-# also the depth of the water pooled on the surface (metout POOLDEP, mm, up to depth_cm;
-# 0 = dry), with the bottom at the deepest node within the water each hour:
+# or shaded ground, and not below ice_C (water under ice); the depth of the pond is depth_cm,
+# or with depth_from_pool = TRUE that of the water pooled on the surface (metout POOLDEP,
+# mm, up to depth_cm; 0 = dry), with the bottom at the deepest node within the water each
+# hour:
 #   model_environment(micro, pond_from_soil(micro, depth_cm = 30))
 # Soil conducts heat but does not mix as water does, so this is a proxy: measured water
 # temperatures (loggers) or a pond model replace it, given as the same conditions
@@ -953,10 +999,12 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
     # the deepest node within the water, and at least the surface node
     bottom_node <- vapply(pool_cm, function(d) max(surface_node, which(depths <= d + 1e-9)), numeric(1))
     pond$water_depth_cm <- pool_cm
+  } else {
+    pond$water_depth_cm <- rep(depth_cm, nrow(temperatures))
   }
   pond$temperature_water_surface_C <- pmax(temperatures[, surface_node], ice_C)
   pond$temperature_water_bottom_C <- pmax(temperatures[cbind(seq_len(nrow(temperatures)), bottom_node)], ice_C)
-  pond[c("temperature_water_surface_C", "temperature_water_bottom_C", intersect("water_depth_cm", names(pond)))]
+  pond[c("temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm")]
 }
 
 # ---- the micro output as the C++ code reads it (internal) ----
@@ -965,7 +1013,8 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
 # the C++ code, src/microhabitats/), with the conditions substrate_soil_node,
 # solar_diffuse_fraction, water_profile and the pond of the environment:
 #   microhabitat: "surface", "water" (the pond, at depth fraction water_depth_fraction, 0
-#     surface to 1 bottom, with the profile water_profile), or a retreat (burrow) at a soil
+#     surface to 1 bottom, with the profile water_profile; the water is the substrate, with
+#     the conductivity of the setting water_properties), or a retreat (burrow) at a soil
 #     node, "retreat_open_<d>cm" under open ground or "retreat_shade_<d>cm" under shaded
 #     ground, for a depth d of micro$DEP (0, 2.5, 5, 10, 15, 20, 30, 50, 100, 200 cm for
 #     micro_global). In a retreat the air and the substrate are at the soil temperature of
@@ -974,18 +1023,19 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
 #   shade: percent, between micro's minimum and maximum shade (surface only). Air
 #     temperature, humidity, wind, sky temperature, soil surface temperature, soil water
 #     potential and soil thermal conductivity are interpolated between the minimum-shade
-#     (metout, soil, ...) and maximum-shade (shadmet, shadsoil, ...) outputs, as NicheMapR
-#     does; solar radiation is reduced by the shade.
+#     (metout, soil, ...) and maximum-shade (shadmet, shadsoil, ...) outputs, as NicheMapR's
+#     ectotherm model does; solar radiation is reduced by the shade.
 # Global radiation is split into the direct beam on a surface normal to the sun,
 # S = SOLR (1 - d) / cos(z) (limited to 1367 W/m2), and scattered skylight, s = SOLR d.
 # Attributes: "soil_node" (1 = surface) and "soil_parameters", the soil hydraulic
 # parameters of the node in contact with the animal.
-.environment_from_micro <- function(environment, shade, microhabitat, water_depth_fraction) {
+.environment_from_micro <- function(environment, shade, microhabitat, water_depth_fraction, water_properties) {
   micro <- environment$data
   climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
   result <- .ectophys$microhabitat_environment_cpp(climate, microhabitat, shade,
                                                    .condition(environment, "substrate_soil_node") - 1,
-                                                   water_depth_fraction, .condition(environment, "water_profile"))
+                                                   water_depth_fraction, .condition(environment, "water_profile"),
+                                                   water_properties)
   met <- as.data.frame(micro$metout)
   table <- data.frame(doy = met$DOY, hour = met$TIME / 60, result$columns)
   if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(table)) {
@@ -1067,7 +1117,8 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
          # evenly over the hours of the day, as micro_global gives it) and the dew fall
          # (mm/h, metout DEW)
          rainfall_mm = .hourly_rainfall(micro$RAINFALL, hours, day),
-         dew_mm_h = if (is.null(met$DEW)) numeric(0) else met$DEW),
+         dew_mm_h = if (is.null(met$DEW)) numeric(0) else met$DEW,
+         day_of_year = if (is.null(met$DOY)) numeric(0) else met$DOY),
     side("open_", micro$metout, "soil", "humid", "soilpot", "tcond"),
     side("shaded_", micro$shadmet, "shadsoil", "shadhumid", "shadpot", "shadtcond"))
 }
@@ -1080,8 +1131,8 @@ g_cm_min_mb_to_kg_s_m3 <- function(x) x * 1e-3 / (1e-2 * 60 * 0.1)
 cm2_min_to_m2_s <- function(x) x * 1e-4 / 60
 blackbody_W_m2 <- function(temperature_C) 5.670367e-8 * (temperature_C + 273.15)^4
 
-# Relative humidity (%) from dry- and wet-bulb temperatures (psychrometer equation, as in
-# the air-property routines of NicheMapR).
+# Relative humidity (%) from dry- and wet-bulb temperatures (the psychrometer equation of
+# the routine WETAIR of Tracy et al. 2016, Properties of air).
 relative_humidity_from_wet_bulb <- function(dry_bulb_C, wet_bulb_C, pressure_Pa = 101325) {
   saturation <- function(t) {   # Goff-Gratch, t > 0 C
     tk <- t + 273.16

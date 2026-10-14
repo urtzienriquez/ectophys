@@ -86,16 +86,18 @@ const std::map<std::string, Column, std::less<>>& columns() {
       {"temperature_skin_C", {&Conditions::temperature_skin_C, missing, false}},
       {"temperature_water_C", {&Conditions::temperature_water_C, missing, false}},
       {"water_depth_fraction", {&Conditions::water_depth_fraction, 0.0, false}},
+      {"submersion_depth_m", {&Conditions::submersion_depth_m, missing, false}},
       {"deb_X", {&Conditions::deb_X, missing, false}},
       {"rainfall_mm", {&Conditions::rainfall_mm, missing, false}},
       {"dew_mm_h", {&Conditions::dew_mm_h, missing, false}},
       {"drinking_water_available", {&Conditions::drinking_water_available, missing, false}},
+      {"doy", {&Conditions::day_of_year, missing, false}},
       {"temperature_core_C", {&Conditions::temperature_core_C, missing, false}},
       {"foraging", {&Conditions::foraging, 1.0, false}}};
   return table;
 }
 
-// the members of Conditions, as a plain list for the interpolation in at()
+// the members of Conditions, as a plain list for the interpolation in conditions_at()
 const std::vector<double Conditions::*>& members() {
   static const std::vector<double Conditions::*> list = [] {
     std::vector<double Conditions::*> result;
@@ -107,7 +109,7 @@ const std::vector<double Conditions::*>& members() {
 
 }  // namespace
 
-EnvironmentTable::EnvironmentTable(const std::string& csv_path, bool needs_time, bool needs_weather) {
+EnvironmentTable read_environment_table(const std::string& csv_path, bool needs_time, bool needs_weather) {
   std::ifstream file(csv_path);
   if (!file) throw std::runtime_error("cannot open environment file: " + csv_path);
   std::string line;
@@ -132,16 +134,13 @@ EnvironmentTable::EnvironmentTable(const std::string& csv_path, bool needs_time,
       column_of_field[i]->push_back(value);
     }
   }
-  build(data, needs_time, needs_weather);
+  return environment_table(data, needs_time, needs_weather);
 }
 
-EnvironmentTable::EnvironmentTable(const std::map<std::string, std::vector<double>>& data,
-                                   bool needs_time, bool needs_weather) {
-  build(data, needs_time, needs_weather);
-}
-
-void EnvironmentTable::build(const std::map<std::string, std::vector<double>>& data,
-                             bool needs_time, bool needs_weather) {
+EnvironmentTable environment_table(const std::map<std::string, std::vector<double>>& data, bool needs_time,
+                                   bool needs_weather) {
+  EnvironmentTable table;
+  std::vector<Conditions>& rows = table.rows;
   // the number of rows is that of the known columns given; unknown columns are ignored
   size_t n = 0;
   bool first = true;
@@ -161,7 +160,7 @@ void EnvironmentTable::build(const std::map<std::string, std::vector<double>>& d
     }
   }
   if (n == 0) throw std::runtime_error("environment has no rows");
-  rows_.assign(n, Conditions());
+  rows.assign(n, Conditions());
   for (const auto& column : columns()) {
     const auto found = data.find(column.first);
     for (size_t i = 0; i < n; ++i) {
@@ -173,26 +172,24 @@ void EnvironmentTable::build(const std::map<std::string, std::vector<double>>& d
         }
         if (std::isnan(value)) value = column.second.default_value;
       }
-      rows_[i].*(column.second.member) = value;
+      rows[i].*(column.second.member) = value;
     }
   }
-  for (Conditions& conditions : rows_) {
+  for (Conditions& conditions : rows) {
     if (std::isnan(conditions.temperature_substrate_C)) {
       conditions.temperature_substrate_C = conditions.temperature_air_C;
     }
   }
-  times_.clear();
-  for (const Conditions& conditions : rows_) times_.push_back(conditions.time_s);
+  for (const Conditions& conditions : rows) table.times.push_back(conditions.time_s);
   if (needs_time) {
-    for (size_t i = 1; i < rows_.size(); ++i) {
-      if (!(rows_[i].time_s > rows_[i - 1].time_s)) {
+    for (size_t i = 1; i < rows.size(); ++i) {
+      if (!(rows[i].time_s > rows[i - 1].time_s)) {
         throw std::runtime_error("environment time_s must be strictly increasing");
       }
     }
   }
+  return table;
 }
-
-std::vector<double> EnvironmentTable::times() const { return times_; }
 
 TimeInterval find_time_interval(const std::vector<double>& times, double time_s) {
   if (times.size() == 1 || time_s <= times.front()) return {0, TimeInterval::Position::first_row};
@@ -223,6 +220,7 @@ Conditions interpolate_conditions(const Conditions& a, const Conditions& b, doub
   result.time_s = time_s;
   // the water to drink holds over the hour that starts at the row (not interpolated)
   result.drinking_water_available = weight < 1.0 ? a.drinking_water_available : b.drinking_water_available;
+  result.day_of_year = weight < 1.0 ? a.day_of_year : b.day_of_year;  // and so does the day
   return result;
 }
 
@@ -240,10 +238,10 @@ Conditions conditions_from_row(const std::vector<std::pair<const char*, double>>
   return conditions;
 }
 
-Conditions EnvironmentTable::at(double time_s) const {
-  const TimeInterval interval = find_time_interval(times_, time_s);
-  if (interval.position != TimeInterval::Position::between) return rows_[interval.upper];
-  return interpolate_conditions(rows_[interval.upper - 1], rows_[interval.upper], time_s);
+Conditions conditions_at(const EnvironmentTable& table, double time_s) {
+  const TimeInterval interval = find_time_interval(table.times, time_s);
+  if (interval.position != TimeInterval::Position::between) return table.rows[interval.upper];
+  return interpolate_conditions(table.rows[interval.upper - 1], table.rows[interval.upper], time_s);
 }
 
 }  // namespace ectophys

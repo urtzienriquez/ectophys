@@ -1,6 +1,6 @@
 // ectophys: the water and energy model of Tracy (1976) for a terrestrial
-// amphibian, with formulations taken from NicheMapR (Kearney and Porter 2020) where Tracy
-// gives none. Other body shapes (allometric with any species's coefficients, cylinder,
+// amphibian, with formulations from NicheMapR's ectotherm model (Kearney and Porter 2020)
+// and the sources it cites where Tracy gives none. Other body shapes (allometric with any species's coefficients, cylinder,
 // ellipsoid) and other formulations of convection, internal conduction and water
 // relations can be selected through the parameters, so the same program simulates frogs,
 // newts and lizards.
@@ -38,37 +38,40 @@ namespace {
 
 const double missing = std::numeric_limits<double>::quiet_NaN();
 
-class CsvWriter {
- public:
-  explicit CsvWriter(const std::string& path) : file_(path) {
-    if (!file_) throw std::runtime_error("cannot write output file: " + path);
-  }
-  void header(const std::vector<std::string>& names) {
-    for (size_t i = 0; i < names.size(); ++i) file_ << (i ? "," : "") << names[i];
-    file_ << "\n";
-  }
-  // 10 significant digits (as std::setprecision(10)), formatted with std::to_chars
-  void row(const std::vector<double>& values) {
-    line_.clear();
-    char number[32];
-    for (size_t i = 0; i < values.size(); ++i) {
-      if (i) line_ += ',';
-      if (std::isnan(values[i])) {
-        line_ += "NA";
-      } else {
-        const auto end = std::to_chars(number, number + sizeof number, values[i],
-                                       std::chars_format::general, 10).ptr;
-        line_.append(number, end);
-      }
-    }
-    line_ += '\n';
-    file_ << line_;
-  }
-
- private:
-  std::ofstream file_;
-  std::string line_;
+// An output CSV file, and the line being written (reused, so that writing a row does not
+// allocate).
+struct CsvFile {
+  std::ofstream file;
+  std::string line;
 };
+
+void open_csv(CsvFile& csv, const std::string& path) {
+  csv.file.open(path);
+  if (!csv.file) throw std::runtime_error("cannot write output file: " + path);
+}
+
+void write_header(CsvFile& csv, const std::vector<std::string>& names) {
+  for (size_t i = 0; i < names.size(); ++i) csv.file << (i ? "," : "") << names[i];
+  csv.file << "\n";
+}
+
+// 10 significant digits (as std::setprecision(10)), formatted with std::to_chars
+void write_row(CsvFile& csv, const std::vector<double>& values) {
+  std::string& line = csv.line;
+  line.clear();
+  char number[32];
+  for (size_t i = 0; i < values.size(); ++i) {
+    if (i) line += ',';
+    if (std::isnan(values[i])) {
+      line += "NA";
+    } else {
+      const auto end = std::to_chars(number, number + sizeof number, values[i], std::chars_format::general, 10).ptr;
+      line.append(number, end);
+    }
+  }
+  line += '\n';
+  csv.file << line;
+}
 
 void write_info(const std::string& path, const Parameters& p,
                 const std::vector<std::pair<std::string, std::string>>& info) {
@@ -78,9 +81,10 @@ void write_info(const std::string& path, const Parameters& p,
 }
 
 void write_result(const std::string& path, const Parameters& p, const SimulationResult& result) {
-  CsvWriter csv(path);
-  csv.header(result.columns);
-  for (const std::vector<double>& row : result.rows) csv.row(row);
+  CsvFile csv;
+  open_csv(csv, path);
+  write_header(csv, result.columns);
+  for (const std::vector<double>& row : result.rows) write_row(csv, row);
   write_info(path, p, result.info);
   if (result.stopped_early) {
     std::cerr << "stopped at t = " << result.stop_time_s << " s: " << result.stop_reason << "\n";
@@ -130,10 +134,10 @@ int main(int argc, char** argv) {
     if (calculation == "geometry") {
       std::vector<double> masses{parameters.standard_mass_g};
       if (environment_path != "-") {
-        const EnvironmentTable table(environment_path, false, false);
+        const EnvironmentTable table = read_environment_table(environment_path, false, false);
         masses.clear();
-        for (size_t i = 0; i < table.rows(); ++i) {
-          const double mass = table.row(i).standard_mass_g;
+        for (const Conditions& row : table.rows) {
+          const double mass = row.standard_mass_g;
           masses.push_back(std::isnan(mass) ? parameters.standard_mass_g : mass);
         }
       }
@@ -141,11 +145,11 @@ int main(int argc, char** argv) {
     } else if (environment_path == "-") {
       throw std::invalid_argument("an environment file is needed");
     } else if (calculation == "core_from_skin") {
-      write_result(output_path, parameters, core_from_skin(parameters, EnvironmentTable(environment_path, false)));
+      write_result(output_path, parameters, core_from_skin(parameters, read_environment_table(environment_path, false)));
     } else {
       // time is needed by a transient run and mode given; the weather is optional in mode given
       const bool needs_time = parameters.mode == "transient" || parameters.mode == "given";
-      const EnvironmentTable environment(environment_path, needs_time, parameters.mode != "given");
+      const EnvironmentTable environment = read_environment_table(environment_path, needs_time, parameters.mode != "given");
       write_result(output_path, parameters, run_simulation(parameters, &environment));
     }
   } catch (const std::exception& error) {

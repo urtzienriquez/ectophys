@@ -1,7 +1,8 @@
 // Metabolic heat M(T_c, W) and respiratory evaporation L V (rho_l - rho_a) of Tracy's
-// Eq. 7. Tracy gives no formulation (he notes both are small and nearly cancel), so
-// those of NicheMapR (Kearney and Porter 2020) are used: metabolism from the squamate
-// allometry of Andrews and Pough (1985), respiration from the oxygen demand.
+// Eq. 7. Tracy gives no formulation (he notes both are small and nearly cancel): the
+// metabolism is the squamate allometry of Andrews and Pough (1985, as cited in NicheMapR),
+// and the respiration supplies the oxygen demand as in the respiratory exchange of
+// NicheMapR's ectotherm model (Kearney and Porter 2020).
 
 #ifndef ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 #define ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
@@ -19,6 +20,7 @@ double metabolic_heat(const Parameters& parameters, double temperature_core_C, d
 // oxygen demand -> air flow; inhaled air at ambient humidity, exhaled air saturated at
 // core temperature; heat loss is latent heat minus the sensible warming of inhaled air.
 // respiratory_quotient: mol CO2 per mol O2 (the parameter, or that of the energy budget).
+// Below the water surface (water_depth_fraction > 0) there is no respiratory exchange.
 struct Respiration {
   double water_kg_s;  // m_o
   double heat_W;      // L V (rho_l - rho_a)

@@ -96,120 +96,70 @@ bool same_soil(const Place& a, const Place& b);
 // (to explain choices; the body state by its name unless usual)
 std::string describe_place(const Place& place, const Microclimate& climate, const ModelOptions& options);
 
-class Behaviour {
- public:
-  Behaviour(const Parameters& parameters, const Animal& animal, const PlaceConditions& places);
-
-  // The place of the parameters (microhabitat, shade_percent and posture).
-  const Place& default_place() const { return default_place_; }
-  // The place of an animal in the water when the pond has dried (on_dry_pond = surface):
-  // the dry bed, the surface at the shade of the parameters.
-  Place dry_bed() const { return surface_place(parameters_.shade_percent, animal_.default_posture()); }
-
-  // The place for the hour from time_s to next_time_s (hour = index of time_s in the
-  // microclimate), given the body state at time_s, the current place and the time since
-  // the animal came onto its soil.
-  Place choose(size_t hour, double time_s, double next_time_s, double temperature_core_C,
-               double body_mass_kg, const Place& current, double time_since_contact_s,
-               const BodyNodes& nodes = BodyNodes{});
-
-  // Whether the animal is active: in one of its active places (the surface, the water),
-  // within its voluntary temperatures and above its voluntary minimum hydration.
-  bool active(const Place& place, double temperature_core_C, double body_mass_kg) const;
-
-  long predictions() const { return predictions_; }  // options predicted so far
-
-  // An option and its prediction for the end of the hour.
-  struct Option {
-    Place place;
-    double temperature_predicted_C;  // T_c at the end of the hour
-    double hydration_predicted;      // theta at the end of the hour
-    double temperature_shortfall_C;  // distance of T_c outside the target range, C
-    double hydration_shortfall;      // distance of theta below its target
-    double temperature_steady_C;     // T_ss of the linearised balance
-  };
-  // The record of a decision (explain_behaviour): every option predicted, with the step of
-  // the rules that predicted it, and every step of the rules in words, in the order taken,
-  // including the checks that predict nothing (the activity period, the emergence of the
-  // threshold rules, the soil temperatures of NicheMapR's burrow depth).
-  struct Explanation {
-    struct Predicted {
-      Option option;
-      std::string step;
-    };
-    std::vector<Predicted> options;
-    std::vector<std::string> steps;
-  };
-  // When set, choose() records its decisions in `explanation` (nullptr: no record, no cost).
-  void explain(Explanation* explanation) { explanation_ = explanation; }
-  // A satiated animal (the stomach of the DEB model is full enough, deb_stomach_satiation)
-  // does not forage; with the threshold rules it goes to its burrow unless its body
-  // temperature has reached T_pref and T_RB_min.
-  void set_satiated(bool satiated) { satiated_ = satiated; }
-  bool satiated() const { return satiated_; }
-  // Takes over the state of the behaviour of another animal of the life cycle (the
-  // hysteresis of the hydration target), when the animal changes stage or period.
-  void carry_over(const Behaviour& other) { recovering_ = other.recovering_; }
-
- private:
-  struct Hour;  // the time, state and current place of a decision
-  // the options predicted in a decision: the best so far and that of the current place
-  struct Search {
-    Option best, current;
-    bool have_best = false, have_current = false;
-  };
-
-  Option predict(const Hour& hour, const Place& place);
-  Option predict_steady(const Hour& hour, const Place& place);  // the full steady state
-  // predicts a place, keeps it in the search, and says whether it meets the targets
-  bool consider(Search& search, const Hour& hour, const Place& place, Option* result = nullptr);
-  // the best option of the search, or the current place if that is as good
-  Place best_or_current(const Search& search, const Hour& hour) const;
-  // The refuge for the hour by behaviour_shelter (`dry`: the water-conserving posture in
-  // the retreats; `usual_first`: the usual place first if that is a refuge). False when
-  // there is no refuge, or none meets the targets (first_in_range).
-  bool choose_shelter(Search& search, const Hour& hour, bool dry, bool usual_first, Place& chosen);
-  Place shelter(const Hour& hour);  // the refuge for the hour, or the best one
-  bool can_shelter() const;         // whether the animal has a refuge for behaviour_shelter
-  Place refuge_place(const Microhabitat& refuge, bool dry) const;
-  Place water_place(double depth_fraction) const;  // in water at a depth, the posture of the parameters
-  bool available(const Place& place, size_t hour) const;  // false for the water of a dry pond
-  // the options at the surface (staying, a posture, the shade) and in the water (staying,
-  // the depth) of the target-range rules: true, with the place, when one meets the targets;
-  // `usual` is the option of the usual place (if it was predicted), `dry` is set when the
-  // animal is short of water there
-  bool surface_options(Search& search, const Hour& hour, const Option* usual, Place& chosen, bool& dry);
-  bool water_options(Search& search, const Hour& hour, const Option* usual, Place& chosen, bool& dry);
-  Place choose_by_thresholds(const Hour& hour);
-  bool in_active_period(size_t hour) const;
-  bool in_threshold_active_period(size_t hour) const;  // with the crepuscular rule
-  double soil_temperature_C(const Microhabitat& retreat, size_t hour) const;
-  Place burrow_by_soil_temperature(size_t hour) const;
-  bool acceptable(const Option& option) const;
-  bool better(const Option& a, const Option& b) const;  // a strictly better than b
-  Place surface_place(double shade_percent, const Posture& posture) const;
-  // the record of a decision, only when explaining
-  bool explaining() const { return explanation_ != nullptr; }
-  void note(const std::string& text) const { explanation_->steps.push_back(text); }
-  std::string describe(const Place& place) const { return describe_place(place, places_.climate(), animal_.options()); }
-  std::string verdict(const Option& option) const;  // the prediction of an option and how it meets the targets
-  std::string period_of(size_t hour) const;         // the period of an hour and why
-
-  const Parameters& parameters_;
-  const Animal& animal_;
-  const PlaceConditions& places_;
-  Place default_place_;
-  std::vector<Microhabitat> retreats_;  // the soil refuges, shallowest first
-  std::vector<Microhabitat> refuges_;   // all refuges, in the order of the parameter refuges
-  double target_low_C_, target_high_C_;
-  double water_depth_min_ = 0.0, water_depth_max_ = 1.0;  // water_depth_range
-  bool active_at_surface_ = true, active_in_water_ = false;  // active_places
-  bool recovering_ = false;  // below the minimum hydration, until back at hydration_resume
-  long predictions_ = 0;
-  Explanation* explanation_ = nullptr;
-  const char* step_ = "";  // the step of the rules whose options are being predicted
-  bool satiated_ = false;
+// The rules of an animal's behaviour: what its parameters fix, built once. Plain data; the
+// functions below decide with it.
+struct BehaviourRules {
+  Place default_place;                 // the place of the parameters (microhabitat, shade, posture)
+  std::vector<Microhabitat> retreats;  // the soil refuges, shallowest first
+  std::vector<Microhabitat> refuges;   // all refuges, in the order of the parameter refuges
+  double target_low_C = 0.0, target_high_C = 0.0;     // the target range of the body temperature
+  double water_depth_min = 0.0, water_depth_max = 1.0;  // water_depth_range
+  bool active_at_surface = true, active_in_water = false;  // active_places
 };
+BehaviourRules make_behaviour_rules(const Parameters& parameters, const Animal& animal, const PlaceConditions& places);
+
+// An option and its prediction for the end of the hour.
+struct BehaviourOption {
+  Place place;
+  double temperature_predicted_C;  // T_c at the end of the hour
+  double hydration_predicted;      // theta at the end of the hour
+  double temperature_shortfall_C;  // distance of T_c outside the target range, C
+  double hydration_shortfall;      // distance of theta below its target
+  double temperature_steady_C;     // T_ss of the linearised balance
+};
+// The record of a decision (explain_behaviour): every option predicted, with the step of
+// the rules that predicted it, and every step of the rules in words, in the order taken,
+// including the checks that predict nothing (the activity period, the emergence of the
+// threshold rules, the soil temperatures of NicheMapR's burrow depth).
+struct BehaviourExplanation {
+  struct Predicted {
+    BehaviourOption option;
+    std::string step;
+  };
+  std::vector<Predicted> options;
+  std::vector<std::string> steps;
+};
+
+// What behaviour carries from one hour to the next: one per run, through every stage and
+// period of a life cycle.
+struct BehaviourMemory {
+  // below the minimum hydration, until back at hydration_resume (the hysteresis of the
+  // hydration target)
+  bool recovering = false;
+  // the stomach of the DEB model is full enough (deb_stomach_satiation): the animal does not
+  // forage, and with the threshold rules it goes to its burrow unless its body temperature
+  // has reached T_pref and T_RB_min
+  bool satiated = false;
+  long predictions = 0;  // options predicted so far
+  // when set, each decision is recorded there (nullptr: no record, no cost)
+  BehaviourExplanation* explanation = nullptr;
+};
+
+// The place for the hour from time_s to next_time_s (hour = index of time_s in the
+// microclimate), given the body state at time_s, the current place and the time since the
+// animal came onto its soil. `inputs` is what the body brings to an evaluation (its energy
+// budget, drinking), for the predictions; `rows`, the rows of places the run keeps.
+Place choose_place(const BehaviourRules& rules, BehaviourMemory& memory, const Animal& animal,
+                   const BodyInputs& inputs, const PlaceConditions& places, PlaceRows& rows, size_t hour,
+                   double time_s, double next_time_s, double temperature_core_C, double body_mass_kg,
+                   const Place& current, double time_since_contact_s, const BodyNodes& nodes = BodyNodes{});
+// The place of an animal in the water when the pond has dried (on_dry_pond = surface): the
+// dry bed, the surface at the shade of the parameters.
+Place dry_bed(const Animal& animal);
+// Whether the animal is active: in one of its active places (the surface, the water),
+// within its voluntary temperatures and above its voluntary minimum hydration.
+bool is_active(const BehaviourRules& rules, const Animal& animal, const Place& place, double temperature_core_C,
+               double body_mass_kg);
 
 }  // namespace ectophys
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "../numerics/root_finding.h"
 #include "constants.h"
@@ -36,13 +37,36 @@ SkinBalanceInputs prepare_skin_balance(const Parameters& p, const ModelOptions& 
     in.submerged_area = submerged * g.total_area;
     in.water_length = g.characteristic_length;
     in.water_speed_m_s = p.water_speed_m_s;
+    in.water_properties = o.water_properties;
     AbsorbedRadiation& r = in.radiation;
-    r.solar_direct *= in_air;
-    r.solar_scattered *= in_air;
-    r.solar_reflected *= in_air;
-    r.longwave_sky *= in_air;
-    r.longwave_ground *= in_air;
-    r.total *= in_air;
+    if (o.water_light == WaterLight::attenuated && submerged > 0.0) {
+      // the sunlight on the submerged part, I(z) = I(0) exp(-K_d z) at the depth z of the
+      // body (skin_balance.h): the solar terms times (1 - f_sub) + f_sub exp(-K_d z), the
+      // long-wave terms times 1 - f_sub (water is opaque to them)
+      const double depth = c.water_depth_fraction > 0.0 ? c.submersion_depth_m : 0.0;
+      if (std::isnan(depth)) {
+        throw std::invalid_argument("water_light = attenuated needs the depth of the animal under water: the pond "
+                                    "depth (water_depth_cm) or the environment column submersion_depth_m");
+      }
+      const double under_water = submerged * std::exp(-p.water_light_attenuation_per_m * std::max(depth, 0.0));
+      const double sunlit = in_air + under_water;
+      const double solar = r.solar_direct + r.solar_scattered + r.solar_reflected;
+      r.solar_direct *= sunlit;
+      r.solar_scattered *= sunlit;
+      r.solar_reflected *= sunlit;
+      r.longwave_sky *= in_air;
+      r.longwave_ground *= in_air;
+      // the given total (radiation_absorbed_W_m2, no solar terms) as above the water
+      r.total = in_air * (r.total - solar) + sunlit * solar;
+      in.submerged_solar_share = sunlit > 0.0 ? under_water / sunlit : 0.0;
+    } else {
+      r.solar_direct *= in_air;
+      r.solar_scattered *= in_air;
+      r.solar_reflected *= in_air;
+      r.longwave_sky *= in_air;
+      r.longwave_ground *= in_air;
+      r.total *= in_air;
+    }
     in.emission_factor *= in_air;
     in.exposed_area *= in_air;
     in.evaporation.wet_area *= in_air;
@@ -83,7 +107,8 @@ SkinBalance evaluate_skin_balance(const SkinBalanceInputs& in, double temperatur
   s.evaporation_kg_s = e.evaporation_kg_s;
   s.evaporation_W = e.evaporation_W;
   // in water: h_w A_w (T_w - T_s), h_w from free and forced convection in water (convection.h)
-  s.water_to_skin_W = in.in_water ? water_heat_transfer_coefficient(in.water_length, temperature_skin_C,
+  s.water_to_skin_W = in.in_water ? water_heat_transfer_coefficient(in.water_properties, in.water_length,
+                                                                    temperature_skin_C,
                                                                     in.temperature_water_C, in.water_speed_m_s) *
                                         in.submerged_area * (in.temperature_water_C - temperature_skin_C)
                                   : 0.0;

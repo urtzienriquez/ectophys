@@ -32,7 +32,8 @@ double core_to_skin_conductance(const Parameters& p, const ModelOptions& o, cons
     const double j = p.conduction_correction;
     return j * hemisphere_shape_factor(g.core_area, g.exposed_area) * k;
   }
-  // Conduction::uniform_heat_generation (Bird, Stewart and Lightfoot 1960; NicheMapR):
+  // Conduction::uniform_heat_generation (Bird, Stewart and Lightfoot 1960, as cited in
+  // NicheMapR; the ellipsoid of NicheMapR's ectotherm model):
   // with uniform heat generation G (W/m3) the profile is parabolic,
   //   T_c - T_s = G R^2 / (n k_t),  n = 4 (cylinder), 6 (sphere),
   // and all the heat, G V, crosses the skin, so K_cs = G V / (T_c - T_s) = n k_t V / R^2;
@@ -61,7 +62,8 @@ double substrate_to_core_hemisphere_conductance(const Parameters& p, const Model
 double substrate_to_core_conductance(const Parameters& p, const ModelOptions& o, const BodyGeometry& g,
                                      double substrate_conductivity_W_m_K) {
   if (o.conduction == Conduction::tracy_hemisphere) return g.substrate_to_core_hemisphere;
-  // conduction through the contact area into a layer of substrate of depth d (NicheMapR):
+  // conduction through the contact area into a layer of substrate of depth d (NicheMapR's
+  // ectotherm model):
   //   K_vc = A_v k_sub / d
   return g.contact_area * substrate_conductivity_W_m_K / p.substrate_depth_m;
 }

@@ -2,8 +2,8 @@
 // mass). Both formulations, selected by the "water_potential" parameter, are in
 // water_potential.cpp:
 //   polynomial          Tracy (1976) Eq. 19 (Fig. 15)
-//   specific_hydration  psi = psi_full + ln(hydration) / s (from NicheMapR, Kearney and
-//                       Porter 2020)
+//   specific_hydration  psi = psi_full + ln(hydration) / s (NicheMapR's ectotherm model,
+//                       Kearney and Porter 2020)
 // The water budget itself (Eq. 1) is integrated in core/animal.cpp.
 
 #ifndef ECTOPHYS_PHYSIOLOGY_WATER_POTENTIAL_H
