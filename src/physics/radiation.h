@@ -9,7 +9,8 @@
 #include "../io/parameters.h"
 #include "air_properties.h"
 
-namespace ectophys {
+namespace ectophys
+{
 
 // Q_abs, total radiation absorbed by the animal (W).
 //
@@ -47,17 +48,17 @@ namespace ectophys {
 //   - no sigma in the thermal term: R_g and R_s are fluxes (Symbols: cal / (cm2 min)), and
 //     Tracy's own R_s (Brunt) already contains sigma T_a^4, so the printed sigma is taken as
 //     a misprint.
-struct AbsorbedRadiation {
-  double solar_direct;     // a S A_silhouette, W
-  double solar_scattered;  // a s F A_upper, W
-  double solar_reflected;  // a r (S cos z + s) F A_lower, W
-  double longwave_sky;     // alpha F A_upper R_sky, W
-  double longwave_ground;  // alpha F A_lower R_g, W
-  double total;            // Q_abs, W
+struct AbsorbedRadiation
+{
+    double solar_direct;    // a S A_silhouette, W
+    double solar_scattered; // a s F A_upper, W
+    double solar_reflected; // a r (S cos z + s) F A_lower, W
+    double longwave_sky;    // alpha F A_upper R_sky, W
+    double longwave_ground; // alpha F A_lower R_g, W
+    double total;           // Q_abs, W
 };
-AbsorbedRadiation absorbed_radiation(const Parameters& parameters, const ModelOptions& options,
-                                     const BodyGeometry& geometry, const Conditions& conditions,
-                                     const AirState& air);
+AbsorbedRadiation absorbed_radiation(const Parameters &parameters, const ModelOptions &options,
+                                     const BodyGeometry &geometry, const Conditions &conditions, const AirState &air);
 
 // Brunt (1932) clear-sky thermal radiation, as Tracy used it:
 //   R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb
@@ -66,6 +67,6 @@ double brunt_sky_radiation(double temperature_air_C, double vapour_pressure_Pa);
 // Brutsaert's (1975) clear sky as printed by Tracy (1982, Eq. D8), W/m2.
 double brutsaert_sky_radiation(double temperature_air_C, double vapour_pressure_Pa);
 
-}  // namespace ectophys
+} // namespace ectophys
 
 #endif

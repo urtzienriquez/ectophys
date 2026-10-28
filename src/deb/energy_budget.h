@@ -104,139 +104,165 @@
 #include "mass_balance.h"
 #include "reproduction.h"
 
-namespace ectophys {
+namespace ectophys
+{
 
-struct DebState {
-  double reserve_J = 0.0;             // E
-  double length_cm = 0.0;             // L, structural length
-  double maturity_J = 0.0;            // E_H
-  double reproduction_J = 0.0;        // E_R
-  double stomach_J = 0.0;             // E_s
-  double ageing_acceleration = 0.0;   // q (1/d2)
-  double hazard_per_d = 0.0;          // h (1/d)
-  double survival = 1.0;              // S
-  double eggs = 0.0;                  // laid since the start
-  double clutches = 0.0;
-  double reproduction_released_J = 0.0;  // released since the start (deb_reproduction continuous)
-  bool starved = false;               // e fell below 0.1
-  // reproduction (deb/reproduction.h): the breeding season (set by the first hour's update),
-  // the mean body temperature of its temperature cues, the batch buffer E_B and its lambda,
-  // whether the batch exhausted the buffer in the last step, and a pregnancy: the litter's
-  // energy and the reserve, structural length and maturity of one of the young
-  bool in_season = true, season_set = false;
-  double temperature_mean_C = std::numeric_limits<double>::quiet_NaN();
-  double batch_J = 0.0;
-  double lambda = 1.0;
-  bool buffer_exhausted = false;
-  bool pregnant = false;
-  double litter_J = 0.0;
-  double young_reserve_J = 0.0, young_length_cm = 0.0, young_maturity_J = 0.0;
+struct DebState
+{
+    double reserve_J = 0.0;           // E
+    double length_cm = 0.0;           // L, structural length
+    double maturity_J = 0.0;          // E_H
+    double reproduction_J = 0.0;      // E_R
+    double stomach_J = 0.0;           // E_s
+    double ageing_acceleration = 0.0; // q (1/d2)
+    double hazard_per_d = 0.0;        // h (1/d)
+    double survival = 1.0;            // S
+    double eggs = 0.0;                // laid since the start
+    double clutches = 0.0;
+    double reproduction_released_J = 0.0; // released since the start (deb_reproduction continuous)
+    bool starved = false;                 // e fell below 0.1
+    // reproduction (deb/reproduction.h): the breeding season (set by the first hour's update),
+    // the mean body temperature of its temperature cues, the batch buffer E_B and its lambda,
+    // whether the batch exhausted the buffer in the last step, and a pregnancy: the litter's
+    // energy and the reserve, structural length and maturity of one of the young
+    bool in_season = true, season_set = false;
+    double temperature_mean_C = std::numeric_limits<double>::quiet_NaN();
+    double batch_J = 0.0;
+    double lambda = 1.0;
+    bool buffer_exhausted = false;
+    bool pregnant = false;
+    double litter_J = 0.0;
+    double young_reserve_J = 0.0, young_length_cm = 0.0, young_maturity_J = 0.0;
 };
 
 // What happened over a step (totals), or the rates at a moment (per physiological day).
-struct DebStep {
-  double assimilation_J = 0.0;         // p_A
-  double food_eaten_J = 0.0;           // into the stomach (or processed, without one)
-  double mobilisation_J = 0.0;         // p_C
-  double somatic_maintenance_J = 0.0;  // p_S
-  double maturity_maintenance_J = 0.0; // p_J
-  double growth_J = 0.0;               // [E_G] dV (when growing)
-  double allocation_J = 0.0;           // (1 - kappa) p_C - p_J, to maturation or the buffer
-  double reserve_change_J = 0.0;       // d(E + E_R)
-  double structure_change_cm3 = 0.0;   // dV
-  MassFluxes mass;                     // food, faeces, minerals, heat
+struct DebStep
+{
+    double assimilation_J = 0.0;         // p_A
+    double food_eaten_J = 0.0;           // into the stomach (or processed, without one)
+    double mobilisation_J = 0.0;         // p_C
+    double somatic_maintenance_J = 0.0;  // p_S
+    double maturity_maintenance_J = 0.0; // p_J
+    double growth_J = 0.0;               // [E_G] dV (when growing)
+    double allocation_J = 0.0;           // (1 - kappa) p_C - p_J, to maturation or the buffer
+    double reserve_change_J = 0.0;       // d(E + E_R)
+    double structure_change_cm3 = 0.0;   // dV
+    MassFluxes mass;                     // food, faeces, minerals, heat
 };
 
 // Wet masses (g); reproduction: the reproduction and batch buffers
-struct DebMasses {
-  double structure_g, reserve_g, reproduction_g, stomach_g, total_g;
+struct DebMasses
+{
+    double structure_g, reserve_g, reproduction_g, stomach_g, total_g;
 };
 
 // The scaled functional response at food density X: f = deb_f X / (X + deb_K) (Holling's
 // type II; X infinite: f = deb_f), with the half-saturation coefficient of the animal.
-inline double functional_response(const Parameters& p, double food_density) {
-  return std::isinf(food_density) ? p.deb_f : p.deb_f * food_density / (food_density + p.deb_K);
+inline double functional_response(const Parameters &p, double food_density)
+{
+    return std::isinf(food_density) ? p.deb_f : p.deb_f * food_density / (food_density + p.deb_K);
 }
 
-enum class DebModel { standard, romoli };  // the setting deb: std, romoli
-enum class AgeingDeath { none, median };   // the setting deb_ageing_death
+enum class DebModel
+{
+    standard,
+    romoli
+}; // the setting deb: std, romoli
+enum class AgeingDeath
+{
+    none,
+    median
+}; // the setting deb_ageing_death
 
 // The batch's filling over a step of the integration: whether it fills (an adult in the
 // season, not pregnant; reproduction.h), its lambda and the length of the step
 // (physiological days).
-struct BatchFilling {
-  bool on = false;
-  double lambda = 1.0, step_d = 0.0;
+struct BatchFilling
+{
+    bool on = false;
+    double lambda = 1.0, step_d = 0.0;
 };
 
 // kappa and the compound parameters that depend on it over a step, and whether it is the
 // climax: those of the parameters for std; for romoli kappa(T) from birth to the end of the
 // climax
-struct Allocation {
-  double kappa, investment_ratio, length_max;
-  bool climax;
+struct Allocation
+{
+    double kappa, investment_ratio, length_max;
+    bool climax;
 };
 
 // The energy budget of a species: its parameters and the constants that follow from them,
 // built once (make_energy_budget()) and read by the functions below. The state is DebState.
-struct EnergyBudget {
-  Parameters parameters;  // zoomed (deb_zoom)
-  // f of the constant food of the start states (birth, puberty) and of the egg reserve:
-  // that of the food density deb_X
-  double constant_food_f;
-  MassBalance mass_balance;
-  double reserve_density_max;  // [E_m]
-  double investment_ratio;     // g
-  double length_max;           // L_m
-  double length_heating;       // L_T
-  double egg_reserve_J;        // E_0
-  bool tempcorr_old;           // deb_c_T = tempcorr_old
-  AgeingDeath ageing_death;    // deb_ageing_death
-  DebModel model;              // the setting deb
-  Allocation standard;         // kappa, g and L_m of the parameters
-  ReproductionRules reproduction;
+struct EnergyBudget
+{
+    Parameters parameters; // zoomed (deb_zoom)
+    // f of the constant food of the start states (birth, puberty) and of the egg reserve:
+    // that of the food density deb_X
+    double constant_food_f;
+    MassBalance mass_balance;
+    double reserve_density_max; // [E_m]
+    double investment_ratio;    // g
+    double length_max;          // L_m
+    double length_heating;      // L_T
+    double egg_reserve_J;       // E_0
+    bool tempcorr_old;          // deb_c_T = tempcorr_old
+    AgeingDeath ageing_death;   // deb_ageing_death
+    DebModel model;             // the setting deb
+    Allocation standard;        // kappa, g and L_m of the parameters
+    ReproductionRules reproduction;
 };
 
-EnergyBudget make_energy_budget(const Parameters& parameters);
+EnergyBudget make_energy_budget(const Parameters &parameters);
 
-double temperature_correction(const EnergyBudget& budget, double temperature_C);  // c_T
+double temperature_correction(const EnergyBudget &budget, double temperature_C); // c_T
 // the initial state of deb_start
-DebState initial_state(const EnergyBudget& budget);
+DebState initial_state(const EnergyBudget &budget);
 // Advances the state by tau physiological days (d at T_ref), foraging or not at the scaled
 // functional response f (food_f, functional_response()), at the mean temperature
 // correction c (for ageing; tau over the real duration of the step) and the body
 // temperature of the step (for kappa(T) of romoli); the batch fills, and a pregnancy
 // begins and goes on, by the reproduction rules. Returns the totals over the step.
-DebStep advance(const EnergyBudget& budget, DebState& state, double tau_d, bool foraging, double correction,
+DebStep advance(const EnergyBudget &budget, DebState &state, double tau_d, bool foraging, double correction,
                 double food_f, double temperature_C);
 // The rates (per physiological day) at the state, foraging or not at f, at the body temperature.
-DebStep rates_at(const EnergyBudget& budget, const DebState& state, bool foraging, double food_f,
-                 double temperature_C);
+DebStep rates_at(const EnergyBudget &budget, const DebState &state, bool foraging, double food_f, double temperature_C);
 // Where and when the animal can spawn: a clutch, a birth or the males' release
 // (reproduction.h). Returns whether it did.
-bool spawn(const EnergyBudget& budget, DebState& state);
-int life_stage_index(const EnergyBudget& budget, const DebState& state);  // 0 embryo, 1 juvenile, 2 adult
+bool spawn(const EnergyBudget &budget, DebState &state);
+int life_stage_index(const EnergyBudget &budget, const DebState &state); // 0 embryo, 1 juvenile, 2 adult
 // romoli: whether the tadpole is in the metamorphosis climax (it does not feed)
-bool in_climax(const EnergyBudget& budget, const DebState& state);
-DebMasses masses(const EnergyBudget& budget, const DebState& state);
+bool in_climax(const EnergyBudget &budget, const DebState &state);
+DebMasses masses(const EnergyBudget &budget, const DebState &state);
 
-inline bool has_batch(const EnergyBudget& b) { return b.reproduction.batch == BatchRule::pecquerie; }
-inline bool viviparous(const EnergyBudget& b) { return b.reproduction.mode == ReproductionMode::viviparous; }
-inline bool continuous_reproduction(const EnergyBudget& b) { return b.reproduction.continuous; }
+inline bool has_batch(const EnergyBudget &b)
+{
+    return b.reproduction.batch == BatchRule::pecquerie;
+}
+inline bool viviparous(const EnergyBudget &b)
+{
+    return b.reproduction.mode == ReproductionMode::viviparous;
+}
+inline bool continuous_reproduction(const EnergyBudget &b)
+{
+    return b.reproduction.continuous;
+}
 // Death from ageing (deb_ageing_death = median): the survival probability S of Kooijman
 // (2010, section 6.1; Eq. 6.2 and dS/dt = -h S, above) below 0.5, the median life span. The
 // median is that of DEBtool (get_t50_s, "scaled median age at death": the age at which
 // S - 0.5 = 0, theory in the comments on DEB3 section 6.1.1); evaluated as the death of the
 // individual at the hour its S falls below 0.5.
-inline bool died_of_ageing(const EnergyBudget& b, const DebState& s) {
-  return b.ageing_death == AgeingDeath::median && s.survival < 0.5;
+inline bool died_of_ageing(const EnergyBudget &b, const DebState &s)
+{
+    return b.ageing_death == AgeingDeath::median && s.survival < 0.5;
 }
 // A viviparous embryo (a run from an egg of a viviparous species) is carried by its mother:
 // the body of the run is the mother's while the embryo develops at her temperature
-inline bool carried_by_mother(const EnergyBudget& b, const DebState& s) {
-  return viviparous(b) && life_stage_index(b, s) == 0;
+inline bool carried_by_mother(const EnergyBudget &b, const DebState &s)
+{
+    return viviparous(b) && life_stage_index(b, s) == 0;
 }
 
-}  // namespace ectophys
+} // namespace ectophys
 
 #endif

@@ -32,67 +32,79 @@
 
 #include "linear_algebra.h"
 
-namespace ectophys {
+namespace ectophys
+{
 
-enum class IntegrationMethod { dormand_prince, rosenbrock, automatic };
+enum class IntegrationMethod
+{
+    dormand_prince,
+    rosenbrock,
+    automatic
+};
 
-struct SolverOptions {
-  IntegrationMethod method = IntegrationMethod::dormand_prince;
-  std::vector<double> relative_tolerance;  // one per state
-  std::vector<double> absolute_tolerance;  // one per state
-  double initial_step = 1.0;               // s
-  double maximum_step = 600.0;             // s
-  double minimum_step = 1.0e-6;            // s
-  double time_tolerance = 0.0;             // times closer than this are the same, s
-  long maximum_steps = 100000000;
-  // rosenbrock: the states the rates depend on, whose columns of the Jacobian are computed;
-  // the others are totals that only accumulate (for example the water lost so far), whose
-  // columns are zero. Empty: every state.
-  std::vector<size_t> coupled_states;
+struct SolverOptions
+{
+    IntegrationMethod method = IntegrationMethod::dormand_prince;
+    std::vector<double> relative_tolerance; // one per state
+    std::vector<double> absolute_tolerance; // one per state
+    double initial_step = 1.0;              // s
+    double maximum_step = 600.0;            // s
+    double minimum_step = 1.0e-6;           // s
+    double time_tolerance = 0.0;            // times closer than this are the same, s
+    long maximum_steps = 100000000;
+    // rosenbrock: the states the rates depend on, whose columns of the Jacobian are computed;
+    // the others are totals that only accumulate (for example the water lost so far), whose
+    // columns are zero. Empty: every state.
+    std::vector<size_t> coupled_states;
 };
 
 using DerivativeFunction =
-    std::function<void(double time, const std::vector<double>& state, std::vector<double>& rates)>;
+    std::function<void(double time, const std::vector<double> &state, std::vector<double> &rates)>;
 // The event happens where this function first becomes negative.
-using StopFunction = std::function<double(const std::vector<double>& state)>;
+using StopFunction = std::function<double(const std::vector<double> &state)>;
 
-enum class IntegrationOutcome { reached_target, event };
+enum class IntegrationOutcome
+{
+    reached_target,
+    event
+};
 
 // An integration in progress: what is integrated, where it is, the step-size control and
 // what the steps reuse. Read anything; change it through the functions below.
-struct OdeIntegrator {
-  DerivativeFunction derivatives;
-  StopFunction stop_condition;
-  SolverOptions options;
-  IntegrationMethod method = IntegrationMethod::dormand_prince;  // of the next step: dormand_prince or rosenbrock
-  double time = 0.0;
-  std::vector<double> state;
-  double base_time = 0.0;  // time of the base point of the steps (time can be snapped to a
-                           // target within the time tolerance)
-  double step = 0.0;       // the step the error control asks for; a step shortened to land
-                           // on a target does not reduce it
-  bool new_state = true;    // the state is new (construction, set_state, event): check the stop condition
-  bool needs_start = true;  // what the base point needs must be (re)computed
-  // what the integration cost: accepted and rejected steps, evaluations of the derivative
-  // function, accepted Rosenbrock steps and, with automatic, the switches of method
-  long accepted_steps = 0, rejected_steps = 0, evaluations = 0;
-  long rosenbrock_steps = 0, method_switches = 0;
-  // automatic: the explicit steps since the last test of stiffness and between tests, the
-  // implicit steps since the switch and the short ones among the last (ode_solver.cpp)
-  int explicit_steps_since_test = 0, explicit_steps_between_tests = 15;
-  int implicit_steps = 0, short_implicit_steps = 0;
-  // the rates at the base point (f), the stages, the trial state and its error estimate
-  std::vector<double> rates, stage, trial, error;
-  std::vector<std::vector<double>> k;  // the stages k_1 ... k_7
-  // rosenbrock: the coupled states (indices), the Jacobian J (one row per state, one column
-  // per coupled state), df/dt, and the factorised matrix I / (gamma h) - J of the coupled
-  // states for the step size h_factorised
-  std::vector<size_t> coupled;
-  std::vector<char> is_coupled;
-  std::vector<double> jacobian, time_rate;
-  LuFactors implicit_matrix;
-  double h_factorised = 0.0;
-  double h_time_rate = 0.0;  // the step size df/dt was computed for
+struct OdeIntegrator
+{
+    DerivativeFunction derivatives;
+    StopFunction stop_condition;
+    SolverOptions options;
+    IntegrationMethod method = IntegrationMethod::dormand_prince; // of the next step: dormand_prince or rosenbrock
+    double time = 0.0;
+    std::vector<double> state;
+    double base_time = 0.0;  // time of the base point of the steps (time can be snapped to a
+                             // target within the time tolerance)
+    double step = 0.0;       // the step the error control asks for; a step shortened to land
+                             // on a target does not reduce it
+    bool new_state = true;   // the state is new (construction, set_state, event): check the stop condition
+    bool needs_start = true; // what the base point needs must be (re)computed
+    // what the integration cost: accepted and rejected steps, evaluations of the derivative
+    // function, accepted Rosenbrock steps and, with automatic, the switches of method
+    long accepted_steps = 0, rejected_steps = 0, evaluations = 0;
+    long rosenbrock_steps = 0, method_switches = 0;
+    // automatic: the explicit steps since the last test of stiffness and between tests, the
+    // implicit steps since the switch and the short ones among the last (ode_solver.cpp)
+    int explicit_steps_since_test = 0, explicit_steps_between_tests = 15;
+    int implicit_steps = 0, short_implicit_steps = 0;
+    // the rates at the base point (f), the stages, the trial state and its error estimate
+    std::vector<double> rates, stage, trial, error;
+    std::vector<std::vector<double>> k; // the stages k_1 ... k_7
+    // rosenbrock: the coupled states (indices), the Jacobian J (one row per state, one column
+    // per coupled state), df/dt, and the factorised matrix I / (gamma h) - J of the coupled
+    // states for the step size h_factorised
+    std::vector<size_t> coupled;
+    std::vector<char> is_coupled;
+    std::vector<double> jacobian, time_rate;
+    LuFactors implicit_matrix;
+    double h_factorised = 0.0;
+    double h_time_rate = 0.0; // the step size df/dt was computed for
 };
 
 OdeIntegrator make_ode_integrator(DerivativeFunction derivatives, StopFunction stop_condition,
@@ -102,14 +114,14 @@ OdeIntegrator make_ode_integrator(DerivativeFunction derivatives, StopFunction s
 // (after make_ode_integrator() or set_state()). A trial step in which the derivative
 // function throws (for example at an unphysical intermediate state of a too long step) is
 // rejected and retried shorter.
-IntegrationOutcome advance_to(OdeIntegrator& integrator, double target_time);
+IntegrationOutcome advance_to(OdeIntegrator &integrator, double target_time);
 // Replaces the state at the current time (for example after an event); the integration
 // continues from it with the same step size.
-void set_state(OdeIntegrator& integrator, const std::vector<double>& state);
+void set_state(OdeIntegrator &integrator, const std::vector<double> &state);
 // Starts the step-size control again from the initial step (when the dynamics change, for
 // example when the derivative function changes).
-void restart_step(OdeIntegrator& integrator);
+void restart_step(OdeIntegrator &integrator);
 
-}  // namespace ectophys
+} // namespace ectophys
 
 #endif
