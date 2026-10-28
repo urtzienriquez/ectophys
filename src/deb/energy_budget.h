@@ -159,6 +159,7 @@ inline double functional_response(const Parameters& p, double food_density) {
 }
 
 enum class DebModel { standard, romoli };  // the setting deb: std, romoli
+enum class AgeingDeath { none, median };   // the setting deb_ageing_death
 
 // The batch's filling over a step of the integration: whether it fills (an adult in the
 // season, not pregnant; reproduction.h), its lambda and the length of the step
@@ -190,6 +191,7 @@ struct EnergyBudget {
   double length_heating;       // L_T
   double egg_reserve_J;        // E_0
   bool tempcorr_old;           // deb_c_T = tempcorr_old
+  AgeingDeath ageing_death;    // deb_ageing_death
   DebModel model;              // the setting deb
   Allocation standard;         // kappa, g and L_m of the parameters
   ReproductionRules reproduction;
@@ -221,6 +223,19 @@ DebMasses masses(const EnergyBudget& budget, const DebState& state);
 inline bool has_batch(const EnergyBudget& b) { return b.reproduction.batch == BatchRule::pecquerie; }
 inline bool viviparous(const EnergyBudget& b) { return b.reproduction.mode == ReproductionMode::viviparous; }
 inline bool continuous_reproduction(const EnergyBudget& b) { return b.reproduction.continuous; }
+// Death from ageing (deb_ageing_death = median): the survival probability S of Kooijman
+// (2010, section 6.1; Eq. 6.2 and dS/dt = -h S, above) below 0.5, the median life span. The
+// median is that of DEBtool (get_t50_s, "scaled median age at death": the age at which
+// S - 0.5 = 0, theory in the comments on DEB3 section 6.1.1); evaluated as the death of the
+// individual at the hour its S falls below 0.5.
+inline bool died_of_ageing(const EnergyBudget& b, const DebState& s) {
+  return b.ageing_death == AgeingDeath::median && s.survival < 0.5;
+}
+// A viviparous embryo (a run from an egg of a viviparous species) is carried by its mother:
+// the body of the run is the mother's while the embryo develops at her temperature
+inline bool carried_by_mother(const EnergyBudget& b, const DebState& s) {
+  return viviparous(b) && life_stage_index(b, s) == 0;
+}
 
 }  // namespace ectophys
 

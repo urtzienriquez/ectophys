@@ -48,6 +48,7 @@ enum class WaterLight { none, attenuated };             // the sunlight on the s
 enum class WaterProperties { polynomials, reference };  // of liquid water, in h_w
 enum class OnDryPond { stop, surface };
 enum class Drinking { none, rate, refill };
+enum class WetGround { none, water_available };  // the ground at the surface where there is water
 enum class DrinkingWater { always, rain, dew, hours, given };  // drinking_water
 
 // A body state (the parameter body_states): a named change of the body, a posture or a
@@ -109,6 +110,7 @@ struct ModelOptions {
   WaterProperties water_properties;
   OnDryPond on_dry_pond;
   Drinking drinking;
+  WetGround wet_ground;
   IntegrationMethod solver;  // of transient runs
   std::vector<DrinkingWater> drinking_water;  // water is available when any holds
   // the body states: [0] "usual" (no change), those of body_states in their order, and

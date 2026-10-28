@@ -68,6 +68,10 @@ struct Microclimate {
   // the pond, per hour (empty without water): the water temperature at the surface and at
   // the bottom, and the depth (cm; empty = always water, 0 = dry)
   std::vector<double> temperature_water_surface_C, temperature_water_bottom_C;
+  // optionally, the water temperature at evenly spaced depth fractions (0 surface to 1
+  // bottom), [fraction][hour], as a pond model gives it (aquaclim): then the temperature at
+  // a depth is linear between these points, whatever water_profile
+  std::vector<std::vector<double>> temperature_water_profile_C;
   std::vector<double> water_depth_cm;
   // the food density per hour at the surface, in the retreats and in the water (the energy
   // budget); empty = the scalar environment conditions
@@ -132,14 +136,17 @@ std::vector<std::pair<std::string, std::vector<double>>> microhabitat_environmen
     const PondWater& water);
 
 // The places of a microclimate: the microclimate, how its water is computed,
-// the times of its hours and, with drinking, the water to drink at the surface in every
-// hour (physiology/drinking.h; in the water it is 1, in a retreat 0; empty: no column).
+// the times of its hours and, with drinking or wet ground, the water available at the
+// surface in every hour (physiology/drinking.h; in the water it is 1, in a retreat 0;
+// empty: no column), and whether the surface is wet ground in the hours with water
+// (wet_ground: the soil water potential at the surface 0 while a > 0).
 // Read-only once made, so that several runs can share it.
 struct PlaceConditions {
   const Microclimate& climate;
   PondWater water;
   std::vector<double> times;
   std::vector<double> drinking_surface;
+  WetGround wet_ground = WetGround::none;
 };
 PlaceConditions make_place_conditions(const Microclimate& climate, const PondWater& water);
 

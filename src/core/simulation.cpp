@@ -441,6 +441,18 @@ struct LifeAnimals {
   size_t current = 0, set = 0;                // the animal and the parameter set of the hour
 };
 
+// The standard mass of the body (g): the wet mass of the energy budget, or for an embryo
+// carried by its mother (viviparous) the mother's, standard_mass_g of her parameters p.
+double body_standard_mass_g(const Parameters& p, const EnergyBudget& budget, const DebState& s) {
+  return carried_by_mother(budget, s) ? p.standard_mass_g : masses(budget, s).total_g;
+}
+
+// An egg (an embryo of an oviparous species) stays at its usual place: behaviour does not
+// move it, as it does not feed.
+bool egg_stays_put(const EnergyBudget* budget, const DebState& s) {
+  return budget && life_stage_index(*budget, s) == 0 && !viviparous(*budget);
+}
+
 // the set of an hour; true when the animal changed
 bool select_animal(LifeAnimals& life, size_t hour, const EnergyBudget* budget, const DebState* state) {
   life.set = select_set(*life.cycle, hour, budget, state);
@@ -468,7 +480,7 @@ LifeAnimals make_life_animals(const LifeCycle& cycle, const PlaceConditions* pla
     if (same < life.animals.size()) continue;
     const Parameters& p = cycle.set(i);
     std::unique_ptr<LifeAnimal> one(new LifeAnimal);
-    one->animal = make_animal(p, budget ? masses(*budget, state).total_g : p.standard_mass_g);
+    one->animal = make_animal(p, budget ? body_standard_mass_g(p, *budget, state) : p.standard_mass_g);
     if (places) one->behaviour.reset(new BehaviourRules(make_behaviour_rules(p, one->animal, *places)));
     life.animals.push_back(std::move(one));
     life.parameters.push_back(&p);
@@ -655,9 +667,11 @@ bool choose_place(TransientRun& run, size_t knot) {
   run.memory.satiated = satiated(run);
   const std::vector<double>& y = run.integrator.state;
   const double t = run.knots[knot], hours = (run.knots[knot + 1] - t) / 3600.0;
-  Place next = choose_place(rules, run.memory, *run.animal, run.inputs, *run.environment.places, run.place_rows,
-                            knot, t, run.knots[knot + 1], y[l.temperature_core], y[l.body_mass], run.place,
-                            t - run.contact_start, nodes_in(*run.animal, l, y.data()));
+  Place next = egg_stays_put(run.budget.get(), run.deb_state)
+                   ? rules.default_place
+                   : choose_place(rules, run.memory, *run.animal, run.inputs, *run.environment.places, run.place_rows,
+                                  knot, t, run.knots[knot + 1], y[l.temperature_core], y[l.body_mass], run.place,
+                                  t - run.contact_start, nodes_in(*run.animal, l, y.data()));
   const bool dry = !climate.water_present(knot);
   if (next.microhabitat.kind == MicrohabitatKind::water && dry) {
     if (run.animal->options.on_dry_pond == OnDryPond::stop) {
@@ -685,7 +699,8 @@ bool choose_place(TransientRun& run, size_t knot) {
 // the hour (the integrated c_T), with the foraging decided at its start; a clutch ready is
 // laid if the body temperature is in the voluntary range; the standard mass becomes the
 // new wet mass (the hydration m / W is kept); an animal whose reserve density fell below
-// 0.1 dies of starvation. Returns whether the run goes on.
+// 0.1 dies of starvation, and with deb_ageing_death = median an animal whose survival fell
+// below 0.5 dies of ageing. Returns whether the run goes on.
 bool update_energy_budget(TransientRun& run, double t) {
   const StateLayout& l = run.layout;
   const Parameters& q = *run.parameters;
@@ -707,14 +722,20 @@ bool update_energy_budget(TransientRun& run, double t) {
       has(run.animal->options.spawning_places, place_kind(where))) {
     spawn(*run.budget, run.deb_state);
   }
-  const double standard_mass_kg = masses(*run.budget, run.deb_state).total_g * kilograms_per_gram;
+  const double standard_mass_kg = body_standard_mass_g(q, *run.budget, run.deb_state) * kilograms_per_gram;
   y[l.body_mass] *= standard_mass_kg / run.animal->standard_mass_kg;
   set_standard_mass(*run.animal, standard_mass_kg / kilograms_per_gram);
   y[l.deb_time] = 0.0;
   set_state(run.integrator, y);
-  if (!run.deb_state.starved) return true;
-  stop_run(run, t, "starvation");
-  return false;
+  if (run.deb_state.starved) {
+    stop_run(run, t, "starvation");
+    return false;
+  }
+  if (died_of_ageing(*run.budget, run.deb_state)) {
+    stop_run(run, t, "ageing");
+    return false;
+  }
+  return true;
 }
 
 // For the coming hour: whether the animal forages (forages(): where it is, its temperature
@@ -733,6 +754,7 @@ void plan_energy_budget(TransientRun& run) {
   // the food of the hour where the animal is: f = deb_f X / (X + K)
   run.food_f = functional_response(q, food_density(q, conditions_now(run, run.integrator.time), kind));
   run.deb_temperature_C = core;
+  run.inputs.carried = carried_by_mother(*run.budget, run.deb_state);
   use_energy_budget_rates(*run.settings, *run.budget,
                           rates_at(*run.budget, run.deb_state, run.foraging, run.food_f, core), run.inputs);
   set_state(run.integrator, y);  // the derivatives changed
@@ -747,7 +769,9 @@ void change_animal(TransientRun& run, size_t knot) {
   std::vector<double> y = run.integrator.state;
   const double hydration = y[l.body_mass] / run.animal->standard_mass_kg;
   LifeAnimal& next = *run.life.animals[run.life.current];
-  if (run.budget) set_standard_mass(next.animal, masses(*run.budget, run.deb_state).total_g);
+  if (run.budget) {
+    set_standard_mass(next.animal, body_standard_mass_g(*run.life.parameters[run.life.current], *run.budget, run.deb_state));
+  }
   // a node the last stage did not have starts at the core temperature
   if (l.shell >= 0 && next.animal.has_shell && !run.animal->has_shell) y[l.shell] = y[l.temperature_core];
   if (l.limbs >= 0 && next.animal.has_limbs && !run.animal->has_limbs) y[l.limbs] = y[l.temperature_core];
@@ -1120,11 +1144,11 @@ void run_given(const Parameters& p, const EnvironmentTable& environment, Simulat
       budget_columns(c, [&](const char*, double value) { row.push_back(value); });
     }
     out.rows.push_back(row);
-    if (budget && s.starved) {
+    if (budget && (s.starved || died_of_ageing(*budget, s))) {
       stopped = true;
       out.stopped_early = true;
       out.stop_time_s = c.time_s;
-      out.stop_reason = "starvation";
+      out.stop_reason = s.starved ? "starvation" : "ageing";
       break;
     }
   }
@@ -1132,7 +1156,7 @@ void run_given(const Parameters& p, const EnvironmentTable& environment, Simulat
   if (budget) {
     out.info.push_back({"stopped_early", stopped ? "true" : "false"});
     out.info.push_back({"stop_time_s", stopped ? format_number(out.stop_time_s) : "NA"});
-    out.info.push_back({"stop_reason", stopped ? "starvation" : "none"});
+    out.info.push_back({"stop_reason", stopped ? out.stop_reason : "none"});
     out.info.push_back({"deb_E_0", format_number(budget->egg_reserve_J)});
     out.info.push_back({"deb_eggs", format_number(s.eggs)});
     out.info.push_back({"deb_clutches", format_number(s.clutches)});
@@ -1203,7 +1227,7 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
   double hours_surface = 0.0, hours_retreat = 0.0, hours_water = 0.0, hours_active = 0.0, hours_dry_bed = 0.0;
   bool on_dry_bed = false;
   long place_changes = 0;
-  std::string stop_reason = "none";  // starvation, or a dry pond
+  std::string stop_reason = "none";  // starvation, ageing, or a dry pond
   double stop_time = 0.0;
   const double equilibrium = std::numeric_limits<double>::infinity();
   for (size_t k = 0; k < times.size(); ++k) {
@@ -1218,7 +1242,7 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
         // the posture of the new animal, as in the transient run
         place.posture = behaviour ? posture_like(*animal, place.posture, *previous_animal) : animal->default_posture;
         q = life.parameters[life.current];
-        if (budget) set_standard_mass(*animal, masses(*budget, deb_state).total_g);
+        if (budget) set_standard_mass(*animal, body_standard_mass_g(*q, *budget, deb_state));
         ++animal_changes;
       }
       // with the DEB stomach, whether the animal is satiated (it does not forage)
@@ -1229,6 +1253,7 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
           satiated = deb_state.stomach_J >= p.deb_stomach_satiation * p.deb_E_sm * volume;
         }
         // at the body temperature of the last hour (kappa(T), romoli)
+        inputs.carried = carried_by_mother(*budget, deb_state);
         use_energy_budget_rates(p, *budget, rates_at(*budget, deb_state, foraging, food_f, temperature_core_C), inputs);
       }
       Conditions c;
@@ -1241,9 +1266,11 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
         }
         memory.satiated = satiated;
         plan_drinking(hydration, temperature_core_C);
-        Place chosen = choose_place(*behaviour, memory, *animal, inputs, *places, place_rows, k, t, next,
-                                    temperature_core_C, hydration * animal->standard_mass_kg, place,
-                                    t - contact_start);
+        Place chosen = egg_stays_put(budget.get(), deb_state)
+                           ? behaviour->default_place
+                           : choose_place(*behaviour, memory, *animal, inputs, *places, place_rows, k, t, next,
+                                          temperature_core_C, hydration * animal->standard_mass_kg, place,
+                                          t - contact_start);
         // an animal in the water when the pond is dry: it dies (stop), or waits on the dry
         // bed until the water returns
         const bool dry = !places->climate.water_present(k);
@@ -1314,9 +1341,9 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
             has(animal->options.spawning_places, place_kind(where))) {
           spawn(*budget, deb_state);
         }
-        set_standard_mass(*animal, masses(*budget, deb_state).total_g);
-        if (deb_state.starved) {
-          stop_reason = "starvation";
+        set_standard_mass(*animal, body_standard_mass_g(*q, *budget, deb_state));
+        if (deb_state.starved || died_of_ageing(*budget, deb_state)) {
+          stop_reason = deb_state.starved ? "starvation" : "ageing";
           stop_time = next;
           break;
         }
@@ -1360,12 +1387,18 @@ void run_steady_state(const LifeCycle& cycle, RunEnvironment environment, Simula
 SimulationResult run_simulation(const LifeCycle& cycle, const EnvironmentTable* environment) {
   if (environment == nullptr) throw std::invalid_argument("a run needs an environment");
   check_life_cycle(cycle, environment->rows.size());
-  // drinking: the water to drink of every row, found once
+  // drinking and wet ground: the water available of every row, found once; wet ground (out
+  // of water) in the rows with water takes up free water, soil water potential 0
   EnvironmentTable with_drinking;
-  if (drinks(cycle)) {
+  const bool wet = resolve_options(cycle.stages[0]).wet_ground == WetGround::water_available;
+  if (drinks(cycle) || wet) {
     with_drinking = *environment;
     const std::vector<double> available = table_drinking_water(cycle.stages[0], *environment);
-    for (size_t i = 0; i < with_drinking.rows.size(); ++i) with_drinking.rows[i].drinking_water_available = available[i];
+    for (size_t i = 0; i < with_drinking.rows.size(); ++i) {
+      Conditions& row = with_drinking.rows[i];
+      row.drinking_water_available = available[i];
+      if (wet && available[i] > 0.0 && std::isnan(row.temperature_water_C)) row.soil_water_potential_J_kg = 0.0;
+    }
     environment = &with_drinking;
   }
   SimulationResult result;
@@ -1394,8 +1427,11 @@ SimulationResult run_simulation(const LifeCycle& cycle, const Microclimate& micr
   SimulationResult result;
   const ModelOptions options = resolve_options(parameters);
   PlaceConditions places = make_place_conditions(microclimate, {options.water_profile, options.water_properties});
-  // drinking: the water to drink at the surface of every hour, found once
-  if (drinks(cycle)) places.drinking_surface = surface_drinking_water(parameters, microclimate);
+  // drinking and wet ground: the water available at the surface of every hour, found once
+  places.wet_ground = options.wet_ground;
+  if (drinks(cycle) || options.wet_ground == WetGround::water_available) {
+    places.drinking_surface = surface_drinking_water(parameters, microclimate);
+  }
   RunEnvironment from_places;
   from_places.places = &places;
   if (parameters.mode == "steady_state") {

@@ -82,6 +82,16 @@ ectophys::Microclimate microclimate_from_list(const Rcpp::List& list) {
     throw std::invalid_argument("the pond needs both temperature_water_surface_C and temperature_water_bottom_C");
   }
   m.water_depth_cm = numbers_or_empty(list, "water_depth_cm");
+  // the water temperature at evenly spaced depth fractions (an hour x point matrix)
+  m.temperature_water_profile_C = nodes_or_empty(list, "temperature_water_profile_C");
+  for (const std::vector<double>& point : m.temperature_water_profile_C) {
+    if (point.size() != m.solar_global_W_m2.size()) {
+      throw std::invalid_argument("temperature_water_profile_C needs one row per hour of the microclimate");
+    }
+  }
+  if (!m.temperature_water_profile_C.empty() && m.temperature_water_surface_C.empty()) {
+    throw std::invalid_argument("a water temperature profile needs the pond (temperature_water_surface_C and _bottom_C)");
+  }
   // the food density per hour of each kind of place (optional)
   m.deb_X_surface = numbers_or_empty(list, "deb_X_surface");
   m.deb_X_retreat = numbers_or_empty(list, "deb_X_retreat");

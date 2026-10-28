@@ -35,6 +35,17 @@ double water_density_kg_m3(double t) {
   return kell_numerator(t) / (1.0 + kell_denominator * t);
 }
 
+// Jamieson et al. (1969), as printed in Sharqawy et al. (2010, Table 3, Eq. 9, p. 360),
+// 273.15-453.15 K:
+//   c = A + B T + C T^2 + D T^3 (kJ / (kg K), T in K), A = 5.328 - 9.76e-2 S + 4.04e-4 S^2,
+//   B = -6.913e-3 + 7.351e-4 S - 3.15e-6 S^2, C = 9.6e-6 - 1.927e-6 S + 8.23e-9 S^2,
+//   D = 2.5e-9 + 1.666e-9 S - 7.125e-12 S^2
+// evaluated for fresh water, salinity S = 0, in J / (kg K)
+double water_specific_heat_J_kg_K(double temperature_C) {
+  const double kelvin = celsius_to_kelvin(temperature_C);
+  return 1000.0 * (5.328 + kelvin * (-6.913e-3 + kelvin * (9.6e-6 + kelvin * 2.5e-9)));
+}
+
 LiquidWater liquid_water(WaterProperties properties, double temperature_C) {
   LiquidWater w;
   if (properties == WaterProperties::polynomials) {
@@ -66,13 +77,8 @@ LiquidWater liquid_water(WaterProperties properties, double temperature_C) {
   //   lambda(298.15 K, 0.1 MPa) = 0.6065 W / (m K)
   const double reduced = kelvin / 298.15;
   w.conductivity_W_m_K = 0.6065 * (-1.48445 + 4.12292 * reduced - 1.63866 * reduced * reduced);
-  // specific heat, Jamieson et al. (1969), as printed in Sharqawy et al. (2010, Table 3,
-  // Eq. 9, p. 360), 273.15-453.15 K:
-  //   c = A + B T + C T^2 + D T^3 (kJ / (kg K), T in K), A = 5.328 - 9.76e-2 S + 4.04e-4 S^2,
-  //   B = -6.913e-3 + 7.351e-4 S - 3.15e-6 S^2, C = 9.6e-6 - 1.927e-6 S + 8.23e-9 S^2,
-  //   D = 2.5e-9 + 1.666e-9 S - 7.125e-12 S^2
-  // evaluated for fresh water, salinity S = 0, in J / (kg K)
-  const double specific_heat = 1000.0 * (5.328 + kelvin * (-6.913e-3 + kelvin * (9.6e-6 + kelvin * 2.5e-9)));
+  // specific heat, Jamieson et al. (1969; water_specific_heat_J_kg_K())
+  const double specific_heat = water_specific_heat_J_kg_K(t);
   // nu_w = mu / rho, kappa_w = k / (rho c)
   w.viscosity_m2_s = viscosity_dynamic / density;
   w.diffusivity_m2_s = w.conductivity_W_m_K / (density * specific_heat);

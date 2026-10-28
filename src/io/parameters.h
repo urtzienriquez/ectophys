@@ -43,6 +43,9 @@ struct Parameters {
   // micro output
   double latitude_deg = -999.0;
   std::vector<double> temperature_water_surface_C, temperature_water_bottom_C, water_depth_cm;
+  // the water temperature at evenly spaced depth fractions, hour by hour (a pond model's
+  // profile, e.g. aquaclim's; read from R as an hour x point matrix)
+  std::vector<double> temperature_water_profile_C;
 
   // ---------------- size (Tracy: standard weight W, g) ----------------
   double standard_mass_g = 60.0;
@@ -315,6 +318,11 @@ struct Parameters {
   // hour with dew; the hours of the day with water ("hours"); the water available, 0-1,
   // when not given hourly ("given"; -1 = none)
   std::vector<std::string> drinking_water = {"always"};
+  // the ground at the surface where there is water (setting): "none" (the soil water
+  // potential of the environment) or "water_available" (in the hours with water available
+  // at the surface, a > 0 by drinking_water, the skin takes up free water: soil water
+  // potential 0; physiology/drinking.h)
+  std::string wet_ground = "none";
   double drinking_rain_mm = 1.0;
   double drinking_rain_hours = 24.0;
   double drinking_dew_hours = 2.0;
@@ -445,6 +453,10 @@ struct Parameters {
   // Add-my-Pet parameters) or "tempcorr_old" (DEBtool's former function: both declines at
   // every temperature, Sharpe and DeMichele 1977)
   std::string deb_c_T = "tempcorr";
+  // death from ageing (setting): "none" (the survival S is an output only) or "median" (the
+  // animal dies when S falls below 0.5, at the median life span of DEBtool's get_t50,
+  // deb/energy_budget.h)
+  std::string deb_ageing_death = "none";
   double deb_d_V = 0.3;           // specific density of structure, g dry/cm3
   double deb_d_E = 0.3;           // specific density of reserve (and reproduction buffer), g dry/cm3
   double deb_d_X = 0.3;           // specific density of food, g dry/cm3 (the rest of the food is water)

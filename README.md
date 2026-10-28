@@ -256,6 +256,13 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
   the dry bed (`"surface"`). Outputs: `microhabitat = "water"`, `in_water`,
   `water_depth_fraction`, `temperature_water_C` (where the animal is) and the heat from the
   water to the skin, `water_to_skin_W`; the run information adds `hours_dry_bed`.
+- A pond model: aquaclim (a program of its own, in the repository `~/Documents/GitHub/aquaclim`) simulates the water of a
+  pond from the weather (energy balance, layers, sediment, ice, water balance) and returns
+  the same conditions plus `temperature_water_profile_C`, the temperature at every tenth of
+  the depth (an hour x 11 matrix), from which the temperature at the animal's depth is
+  interpolated: `model_environment(micro, run)` with `run <- run_aqua(aqua_weather(micro),
+  aqua_parameters(...), aqua_settings())` after `source("~/Documents/GitHub/aquaclim/R/aquaclim.R")`;
+  `model_environment()` takes the pond from the run.
 - `pond_from_soil(micro, depth_cm = 30, surface_cm = 2.5, ground = "shaded")` approximates
   a pond without a pond model, as conditions for `model_environment(micro, pond_from_soil(micro))`:
   the surface and bottom water are the soil at those depths
@@ -320,12 +327,20 @@ predictions of its choice include the water drunk.
                      model_settings(regulation = c("temperature", "water"), drinking = "rate"))
     attr(out, "info")[c("drinking_g", "drinking_refills")]
 
+The same water wets the ground with the setting `wet_ground = "water_available"`
+(`"none"` by default): in the hours with water available at the surface, the soil water
+potential under an animal at the surface is 0 (free water), and its skin takes up water
+there (Eq. 2), with or without drinking. Choose the patterns of `drinking_water` (`"rain"`,
+`"dew"`): with the default `"always"` the surface is always wet.
+
 ## Energy budget (DEB)
 
 The setting `deb = "std"` adds the standard dynamic energy budget model (Kooijman 2010) to
 a run, in any mode, with or without behaviour: reserve, structure, maturity and
 reproduction buffer, with an optional stomach (`feeding = "stomach"`) and the ageing
-module. The energy budget sets
+module (hazard and survival, Kooijman 2010 Eq. 6.2; with `deb_ageing_death = "median"` the
+animal dies of ageing when its survival falls below 0.5, the median life span of
+DEBtool's `get_t50`, and the run stops with `stop_reason = "ageing"`). The energy budget sets
 the standard mass (the DEB wet mass, which grows), the metabolic heat and the oxygen
 consumption, and adds the water of food and metabolism to the water balance; the animal,
 once born, forages where it can (`foraging_places`: `"surface"`, the default, and
@@ -342,7 +357,12 @@ the rate of Pecquerie et al. (2009) (`deb_batch = "pecquerie"`, `deb_batch_size`
 or `structure`, `deb_lambda`; column `batch_J`), and the animal can be viviparous
 (`deb_reproduction_mode = "viviparous"`: a litter ready in the season starts a pregnancy,
 the young develop at her body temperature and are born at `deb_young_birth_maturity_J`;
-columns `pregnant`, `young_maturity_J`). All its rates share one temperature correction, so it runs in
+columns `pregnant`, `young_maturity_J`). A run from an egg (`deb_start = "egg"`) follows
+the embryo: an egg of an oviparous species stays at its usual place (that of the embryo
+stage) whatever the behaviour, until it hatches; an embryo of a viviparous species is
+carried by its mother, so until birth the body of the run is hers (the adult's parameters
+at her `standard_mass_g`, her allometric metabolism and behaviour) and the embryo develops
+at her temperature. All its rates share one temperature correction, so it runs in
 physiological time: the heat budget integrates it, and the budget advances once an hour.
 The water balance then includes the free water of the food processed (`deb_d_X`: the
 food's dry density; the rest is water), the metabolic water of the mass balance, and the

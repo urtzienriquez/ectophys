@@ -149,6 +149,10 @@ struct BodyInputs {
   double water_reference_kg_s = 0.0;
   double respiratory_quotient = 0.8;
   bool drinking = false;
+  // the body is the mother of a viviparous embryo (energy_budget.h, carried_by_mother()): her
+  // allometric metabolism (none with metabolism = none), not that of the embryo's budget, and
+  // no water of its food or metabolism; c_T is still that of the budget
+  bool carried = false;
 };
 
 // Where each state is in the vector of the integration (-1: not in this run). Every run

@@ -178,6 +178,13 @@ test_cases <- function() {
                       water_light_attenuation_per_m = 3, microclimate = deep_week), tadpole))
   do.call(add, c(list("tadpole_week_pond_reference_water", NULL, "transient", "newt",
                       water_properties = "reference", microclimate = deep_week), tadpole))
+  # the pond as a temperature profile (as a run of aquaclim, run_aqua(), gives it): points at every
+  # tenth of the depth, curved between the surface and the bottom
+  profile_week <- deep_week
+  fractions <- seq(0, 1, by = 0.1)
+  profile_week$temperature_water_profile_C <- outer(deep_week$temperature_water_surface_C, 1 - fractions^2) +
+    outer(deep_week$temperature_water_bottom_C, fractions^2)
+  do.call(add, c(list("tadpole_week_pond_profile", NULL, "transient", "newt", microclimate = profile_week), tadpole))
   # life cycles (the energy budget sets the stage): from an egg on the pond bottom, a larva
   # that moves through the water column (metamorphosis at E_Hj), then a juvenile on land;
   # and an adult from puberty that is in the pond from day 80 to day 150 (a breeding
@@ -218,6 +225,20 @@ test_cases <- function() {
       life = list(stages = list(embryo = c(in_pond, list(water_depth_range = c(1, 1))),
                                 larva = c(in_pond, list(water_depth_range = c(0, 1))), juvenile = list()),
                   doy = doy))
+  # an egg on land with behaviour stays at its usual place until it hatches; an egg of a
+  # viviparous species is carried by its mother (the body of the run is hers, 2 g, with her
+  # behaviour) until birth
+  add("egg_on_land_stays_put", NULL, "transient", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "egg", shade_percent = 50,
+      on_lethal_dehydration = "rehydrate", output_interval_s = 21600, microclimate = climate)
+  add("egg_carried_by_mother", NULL, "transient", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "egg", deb_reproduction_mode = "viviparous",
+      standard_mass_g = 2, on_lethal_dehydration = "rehydrate", output_interval_s = 21600,
+      microclimate = climate)
+  # wet ground: in the hours with water at the surface (5-8 h) the frog takes up free water
+  add("frog_week_wet_ground", NULL, "transient", "frog", regulation = c("temperature", "water"),
+      drinking_water = "hours", wet_ground = "water_available", on_lethal_dehydration = "rehydrate",
+      microclimate = summer_week_climate)
   add("life_cycle_breeding_period", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
       deb = "std", metabolism = "deb", deb_start = "puberty", feeding = "stomach", temperature_voluntary_min_C = 10,
       temperature_voluntary_max_C = 30, temperature_preferred_C = 22, spawning_places = "water",
@@ -310,6 +331,11 @@ test_cases <- function() {
   cycle <- data.frame(time_s = hours * 3600, temperature_core_C = 26 + 6 * sin(2 * pi * hours / 24),
                       foraging = as.numeric(hours %% 24 >= 9 & hours %% 24 < 15))
   add("deb_egg_cycle", cycle, "given", "lizard", deb = "std", metabolism = "deb", deb_start = "egg")
+  # death from ageing at the median life span (survival below 0.5), at a constant 25 C, every
+  # 6 hours for 9 years (the lizard dies at about 7.5)
+  ageing_rows <- data.frame(time_s = seq(0, 9 * 365 * 86400, by = 21600), temperature_core_C = 25)
+  add("deb_ageing_death", ageing_rows, "given", "lizard", deb = "std", metabolism = "deb",
+      deb_ageing_death = "median")
   add("deb_egg_cycle_gut_combined", cycle, "given", "lizard", deb = "std", metabolism = "deb", deb_start = "egg", feeding = "stomach",
       deb_c_T = "tempcorr_old")
   # a bigger version of the species (deb_zoom, the covariation rules)

@@ -368,6 +368,10 @@ EnergyBudget make_energy_budget(const Parameters& given) {
     throw std::invalid_argument("deb_c_T must be tempcorr or tempcorr_old");
   }
   b.tempcorr_old = p.deb_c_T == "tempcorr_old";
+  if (p.deb_ageing_death != "none" && p.deb_ageing_death != "median") {
+    throw std::invalid_argument("deb_ageing_death must be none or median");
+  }
+  b.ageing_death = p.deb_ageing_death == "median" ? AgeingDeath::median : AgeingDeath::none;
   b.reproduction = make_reproduction_rules(p);
   if (p.deb_model != "std" && p.deb_model != "romoli") throw std::invalid_argument("deb_model must be std or romoli");
   b.model = p.deb_model == "romoli" ? DebModel::romoli : DebModel::standard;

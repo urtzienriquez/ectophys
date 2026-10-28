@@ -182,6 +182,16 @@ EnvironmentRow retreat_row(const Microclimate& m, size_t i, size_t node, bool sh
 }
 
 double water_temperature_C(const Microclimate& m, size_t i, double d, WaterProfile profile) {
+  if (!m.temperature_water_profile_C.empty()) {
+    // the profile of a pond model: linear between its points at fractions j / (n - 1)
+    const std::vector<std::vector<double>>& points = m.temperature_water_profile_C;
+    const size_t n = points.size();
+    if (n == 1) return points[0][i];
+    const double position = std::min(std::max(d, 0.0), 1.0) * static_cast<double>(n - 1);
+    const size_t j = std::min(static_cast<size_t>(position), n - 2);
+    const double w = position - static_cast<double>(j);
+    return (1.0 - w) * points[j][i] + w * points[j + 1][i];
+  }
   const double surface = m.temperature_water_surface_C[i], bottom = m.temperature_water_bottom_C[i];
   // water is densest at about 3.98 C (density about rho_max (1 - a (T - 3.98)^2)), so the
   // surface water is the denser when |T_surface - 3.98| < |T_bottom - 3.98|: then a pond
@@ -265,7 +275,7 @@ std::vector<std::pair<std::string, std::vector<double>>> microhabitat_environmen
 }
 
 PlaceConditions make_place_conditions(const Microclimate& climate, const PondWater& water) {
-  PlaceConditions places{climate, water, {}, {}};
+  PlaceConditions places{climate, water, {}, {}, WetGround::none};
   for (size_t i = 0; i < climate.hours(); ++i) places.times.push_back(static_cast<double>(i) * 3600.0);
   return places;
 }
@@ -277,6 +287,11 @@ Conditions hourly_row(const PlaceConditions& places, const Microhabitat& place, 
     c.drinking_water_available = place.kind == MicrohabitatKind::surface ? places.drinking_surface[hour]
                                  : place.kind == MicrohabitatKind::water ? 1.0
                                                                          : 0.0;
+    // wet ground: in the hours with water at the surface the skin takes up free water there
+    if (places.wet_ground == WetGround::water_available && place.kind == MicrohabitatKind::surface &&
+        c.drinking_water_available > 0.0) {
+      c.soil_water_potential_J_kg = 0.0;
+    }
   }
   return c;
 }

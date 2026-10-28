@@ -280,6 +280,9 @@ ModelOptions resolve_options(const Parameters& p) {
   o.drinking = choose<Drinking>(p.drinking,
                                 {{"none", Drinking::none}, {"rate", Drinking::rate}, {"refill", Drinking::refill}},
                                 "drinking must be none, rate or refill");
+  o.wet_ground = choose<WetGround>(p.wet_ground,
+                                   {{"none", WetGround::none}, {"water_available", WetGround::water_available}},
+                                   "wet_ground must be none or water_available");
   o.drinking_water = choose_list<DrinkingWater>("drinking_water", p.drinking_water,
                                                 {{"always", DrinkingWater::always},
                                                  {"rain", DrinkingWater::rain},

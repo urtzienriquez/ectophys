@@ -154,12 +154,14 @@ model_settings <- function(...) {
 # conditions, for run_deb(). The other arguments are the conditions it does not give
 # (model_values("environment")), name = value or lists of them; each one value or, where it
 # changes in time, one per hour (food deb_X..., water to drink drinking_water_available,
-# the pond from pond_from_soil()):
+# the pond from pond_from_soil(), or a run of aquaclim, run_aqua(), whose pond is taken from it):
 #   site <- model_environment(micro, pond_from_soil(micro, depth_cm = 50), deb_X_water = 20)
 # The soil hydraulic parameters of a micro output are taken from it unless given.
 model_environment <- function(...) {
   arguments <- list(...)
   labels <- .labels(substitute(list(...)))
+  # a run of aquaclim (run_aqua(), a data frame of its hourly output) after the start is the pond
+  for (k in seq_along(arguments)[-1]) if (.is_aqua_run(arguments[[k]])) arguments[[k]] <- .pond_from_aqua(arguments[[k]])
   named <- if (is.null(names(arguments))) rep(FALSE, length(arguments)) else names(arguments) != ""
   first <- if (length(arguments) && !named[1]) arguments[[1]] else NULL
   base <- NULL
@@ -178,6 +180,19 @@ model_environment <- function(...) {
   values <- .build_values("environment", NULL, c(list(start), arguments), c("conditions", labels), "")
   conditions <- .unclass_values(values)[attr(values, "source") != "default"]
   structure(list(data = data, conditions = conditions), class = "ectophys_environment")
+}
+
+# A run of aquaclim: the data frame of run_aqua(), with the depth and the temperatures at
+# fractions of the depth.
+.is_aqua_run <- function(x) is.data.frame(x) && all(c("depth_m", "temperature_0_C", "temperature_100_C") %in% names(x))
+
+# The pond of a run of aquaclim as conditions: the water at the surface and the bottom, the
+# depth (cm) and the temperature at every fraction of the depth (an hour x points matrix).
+.pond_from_aqua <- function(run) {
+  profile <- as.matrix(run[grep("^temperature_[0-9]+_C$", names(run))])
+  dimnames(profile) <- NULL
+  list(temperature_water_surface_C = profile[, 1], temperature_water_bottom_C = profile[, ncol(profile)],
+       water_depth_cm = run$depth_m * 100, temperature_water_profile_C = profile)
 }
 
 # ---- the building of the three objects (internal) ----
@@ -796,7 +811,8 @@ environment_at <- function(environment, parameters, settings = model_settings())
 }
 
 # The pond of an environment: its hourly conditions (from pond_from_soil()).
-.pond_names <- c("temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm")
+.pond_names <- c("temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm",
+                 "temperature_water_profile_C")
 .pond <- function(environment) {
   pond <- environment$conditions[intersect(.pond_names, names(environment$conditions))]
   pond[lengths(pond) > 0]
@@ -1113,6 +1129,13 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
          temperature_water_surface_C = hourly_pond("temperature_water_surface_C"),
          temperature_water_bottom_C = hourly_pond("temperature_water_bottom_C"),
          water_depth_cm = hourly_pond("water_depth_cm"),
+         # optionally, the temperature at evenly spaced depth fractions (an hour x point
+         # matrix, from a run of aquaclim, run_aqua())
+         temperature_water_profile_C = if (is.null(pond$temperature_water_profile_C)) NULL else {
+           profile <- as.matrix(pond$temperature_water_profile_C)
+           if (nrow(profile) != hours) stop("temperature_water_profile_C: give one row per hour of the microclimate (", hours, ")", call. = FALSE)
+           profile
+         },
          # for drinking: the rain of every hour (mm; micro$RAINFALL hourly, or daily spread
          # evenly over the hours of the day, as micro_global gives it) and the dew fall
          # (mm/h, metout DEW)

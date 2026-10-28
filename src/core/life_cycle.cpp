@@ -90,7 +90,8 @@ void check_life_cycle(const LifeCycle& cycle, size_t hours) {
 }
 
 size_t select_set(const LifeCycle& cycle, size_t hour, const EnergyBudget* budget, const DebState* state) {
-  const Stage stage = budget && state ? life_stage(*budget, *state) : Stage::adult;
+  // an embryo carried by its mother (viviparous) is in the body of an adult: the adult's set
+  const Stage stage = budget && state && !carried_by_mother(*budget, *state) ? life_stage(*budget, *state) : Stage::adult;
   for (size_t i = 0; i < cycle.periods.size(); ++i) {
     const Period& period = cycle.periods[i];
     if (hour >= period.hours.size() || !period.hours[hour]) continue;

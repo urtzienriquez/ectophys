@@ -269,7 +269,12 @@ Fluxes fluxes(const Animal& animal, const BodyInputs& inputs, const Conditions& 
   double respiratory_quotient = p.respiratory_quotient;
   f.temperature_correction = std::numeric_limits<double>::quiet_NaN();
   f.food_water_kg_s = 0.0;
-  if (inputs.budget) {
+  if (inputs.budget && inputs.carried) {
+    // the mother of a viviparous embryo: her allometric metabolism (BodyInputs)
+    f.temperature_correction = temperature_correction(*inputs.budget, temperature_core_C);
+    f.metabolism_W = animal.options.metabolism == Metabolism::none ? 0.0 : metabolic_heat(p, temperature_core_C, f.body_mass_g);
+    oxygen_demand_W = f.metabolism_W;
+  } else if (inputs.budget) {
     f.temperature_correction = temperature_correction(*inputs.budget, temperature_core_C);
     f.food_water_kg_s = inputs.water_reference_kg_s * f.temperature_correction;
     const bool on = animal.options.metabolism == Metabolism::deb;

@@ -27,6 +27,9 @@ LiquidWater liquid_water(WaterProperties properties, double temperature_C);
 // The density of air-free water at 101.325 kPa (Kell 1975; kg/m3), 0-150 C.
 double water_density_kg_m3(double temperature_C);
 
+// The specific heat of fresh water (Jamieson et al. 1969; J / (kg K)), 0-180 C.
+double water_specific_heat_J_kg_K(double temperature_C);
+
 }  // namespace ectophys
 
 #endif

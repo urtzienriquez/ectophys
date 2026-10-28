@@ -261,6 +261,7 @@ const std::vector<Entry>& entries() {
       NUMBER(hydration_voluntary_min, "behaviour", "voluntary minimum body mass / standard mass"),
       NUMBER(hydration_resume, "behaviour", "after falling below the minimum, regulate until this body mass / standard mass"),
       TEXT(regulation_priority, "behaviour", "need satisfied first when not both can be: hydration or temperature"),
+      TEXT(wet_ground, "drinking", "the ground at the surface: none (the soil water potential of the environment) or water_available (in the hours with water available at the surface by drinking_water, a > 0, the soil water potential is 0: rain, dew or puddles the skin takes up)"),
       TEXT(drinking, "drinking", "none, rate (a flux of water into the body, Eq. 1, at drinking_rate times the water available, where there is water to drink) or refill (at the start of an hour where there is water, the deficit drunk at once, times the water available; after NicheMapR)"),
       NUMBER(drinking_rate, "drinking", "rate: maximum drinking rate, as a fraction of the standard mass per hour (times the water available; falls to 0 over the last 1% of hydration)"),
       NUMBER(drinking_hydration_start, "drinking", "thirst: the animal drinks when its hydration is below this, until full (with its body temperature at or above CT_min)"),
@@ -277,6 +278,7 @@ const std::vector<Entry>& entries() {
       TEXT(water_profile, "pond", "water temperature between the pond surface and bottom: linear (in the depth) or mixed (uniform at the mean when the surface water is denser, as a pond overturns)"),
       NUMBERS(temperature_water_surface_C, "pond", "the water temperature at the surface of the pond, one per hour (C; with a NicheMapR micro output, e.g. from pond_from_soil()); none = no pond"),
       NUMBERS(temperature_water_bottom_C, "pond", "the water temperature at the bottom of the pond, one per hour (C)"),
+      NUMBERS(temperature_water_profile_C, "pond", "the water temperature at evenly spaced depth fractions (0 surface to 1 bottom), an hour x point matrix, as a pond model gives it (aquaclim's run_aqua()); the temperature at a depth is then linear between its points"),
       NUMBERS(water_depth_cm, "pond", "the depth of the pond, one per hour (cm; 0 = dry); none = always water"),
       NUMBER(water_speed_m_s, "pond", "in water: speed of the water past the animal (m/s)"),
       TEXT(water_light, "pond", "the sunlight on the submerged body: none (none reaches it) or attenuated (the light at the depth of the body, exp(-K_d z), K_d = water_light_attenuation_per_m; at the surface the submerged part has the full sunlight)"),
@@ -348,6 +350,7 @@ const std::vector<Entry>& entries() {
       NUMBER(deb_T_H, "deb", "T_H: upper boundary of the thermal tolerance range (K)"),
       NUMBER(deb_T_AL, "deb", "T_AL: Arrhenius temperature for the decline below T_L (K); 0 = none"),
       NUMBER(deb_T_AH, "deb", "T_AH: Arrhenius temperature for the decline above T_H (K); 0 = none"),
+      TEXT(deb_ageing_death, "deb", "death from ageing: none (the survival probability S is an output only) or median (the animal dies when S falls below 0.5, the median life span, as DEBtool's get_t50 defines it; the run stops with stop_reason ageing)"),
       TEXT(deb_c_T, "deb", "temperature correction factor c_T: tempcorr (DEBtool since 2019, used for Add-my-Pet: the decline below T_L only under T_ref, above T_H only over it) or tempcorr_old (DEBtool's former function: both declines at every temperature)"),
       NUMBER(deb_d_V, "deb", "d_V: specific density of structure (g dry/cm3)"),
       NUMBER(deb_d_E, "deb", "d_E: specific density of reserve and reproduction buffer (g dry/cm3)"),
@@ -456,8 +459,9 @@ const char* parameter_kind(const std::string& name) {
       "temperature_initial_C", "hydration_initial", "on_lethal_dehydration", "on_dry_pond",
       "regulation", "shade_step_percent", "metabolism", "respiration", "skin_humidity", "skin_below_zero",
       "uptake_radius", "soil_hydraulics", "convection_floor", "drinking", "water_light", "water_properties",
+      "wet_ground",
       "deb", "feeding", "deb_start", "deb_reserve_scaled_initial", "deb_structure_initial_cm3",
-      "deb_maturity_initial_J", "deb_reproduction_initial_J", "deb_stomach_initial_J", "deb_c_T",
+      "deb_maturity_initial_J", "deb_reproduction_initial_J", "deb_stomach_initial_J", "deb_c_T", "deb_ageing_death",
       "deb_hydrogen_from_potential", "sky_radiation"};
   // conditions of the environment that a microclimate does not give
   static const std::set<std::string> environment = {
@@ -465,6 +469,7 @@ const char* parameter_kind(const std::string& name) {
       "soil_bulk_density_Mg_m3", "soil_mineral_density_Mg_m3", "substrate_conductivity_W_m_K",
       "substrate_depth_m", "substrate_soil_node", "solar_diffuse_fraction", "water_profile",
       "temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm", "water_speed_m_s",
+      "temperature_water_profile_C",
       "water_light_attenuation_per_m",
       "convection_enhancement", "turbulence", "ground_emissivity", "deb_f", "deb_X", "deb_X_surface", "deb_X_retreat", "deb_X_water",
       "drinking_water", "drinking_rain_mm", "drinking_rain_hours", "drinking_dew_hours", "drinking_hours",
