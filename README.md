@@ -514,9 +514,15 @@ the properties of the animal itself.
 | `src/apps/main.cpp` | command-line program (CSV in, CSV out) |
 | `src/apps/r_interface.cpp` | R interface (Rcpp), used by `R/ectophys.R` |
 
+| `src/ectophys.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
+| `src/core/profiler.h` | the block profiler (`make PROFILER=1`, section Performance) |
+
 Files include each other with paths relative to their own folder
-(`#include "../physics/constants.h"`), which `Rcpp::sourceCpp` needs to find and compile
-every module. `r_interface.cpp` includes only headers.
+(`#include "../physics/constants.h"`). Both programs are built as one translation unit:
+`main.cpp` and `r_interface.cpp` include `src/ectophys.cpp`, which includes every module.
+A new module's `.cpp` is added there. `r_interface.cpp` includes it as
+`<../ectophys.cpp>`: `Rcpp::sourceCpp` also compiles every local `.cpp` it finds through
+`"..."` includes, which would define every function twice.
 
 ### Adding a formulation
 
@@ -609,9 +615,54 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   dehydration, where the run rehydrates the animal (`set_state`) and continues, without
   restarting.
 
+- The model is compiled as one translation unit (`src/ectophys.cpp`): a build compiles
+  each module once (about 13 s instead of 19 s for `make`), and the compiler sees every
+  function at once. The runs take the same time as with separate files (measured: 2-3%
+  faster for `bin/ectophys`, no difference from R); results are identical.
+
 `Rscript tests/run_tests.R` reports the time of the year runs against the reference
 times; measure before and after a change that could affect speed. The section Speed of
 `paper/docs/ectophys_codebase.pdf` says how to find where the time goes.
+
+To see where the time goes, `make PROFILER=1` builds `bin/ectophys_profile`, which runs
+like `bin/ectophys` and then prints, for each block marked `TimeBlock("name")`, the time
+spent in it (without and with the blocks inside it) and how often it ran
+(`src/core/profiler.h`, after Casey Muratori's profiler in his course Computer Enhance).
+The timer is read twice per block, which adds a few percent to the run; in every other
+build the blocks compile to nothing. A frog's year with hourly output:
+
+    skin balance          33%   solving Eq. 6 for T_s, 199062 times
+    derivatives           36%   the rest of an evaluation (fluxes outside the skin balance)
+    ode solver             6%   the integrator itself (steps, error control, events)
+    rosenbrock jacobian    2%   (with the evaluations it makes)
+    output row             6%   the fluxes and columns of the 8760 output rows
+    read environment       5%   and write output 14% (command-line program only)
+
+To look inside a block, add a `TimeBlock` around a statement, measure, and remove it again.
+
+### Why the code uses what it uses
+
+The code is plain data and functions, with few C++ features. What it keeps, and why:
+
+- `std::vector` for every array: memory that frees itself, and that converts directly to
+  and from R vectors. No vector is allocated in the inner loop.
+- `std::string` and exceptions only in input, output and validation, never in a run:
+  text options are resolved into enums once, and Rcpp turns an exception into an R error
+  with its message.
+- `namespace ectophys`: R loads the compiled code of every package into one process; the
+  namespace keeps ectophys's names from clashing with theirs.
+- Templates only for the root finders (`numerics/root_finding.h`), so that the function
+  whose root is sought is inlined into the search.
+- `std::function` for the derivatives given to the integrator: measured at about 0.2% of a
+  run. A template would put the whole integrator in a header, and a function pointer with
+  a `void *` would lose the checking of types.
+- `enum class` and `std::unique_ptr`: they cost nothing at run time and say what a value
+  is and who owns it.
+- `std::to_chars` for the CSV output, with 10 significant digits: the fastest exact
+  conversion the standard library offers.
+- `interpolate_conditions` (`io/environment.cpp`) through a list of members: as fast as
+  a loop over the struct as an array of doubles (measured), and it needs no assumption
+  about the struct's layout.
 
 ## Decisions where Tracy's paper is incomplete or inconsistent
 

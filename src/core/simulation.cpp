@@ -11,6 +11,7 @@
 
 #include "../behaviour/behaviour.h"
 #include "../body/geometry.h"
+#include "../core/profiler.h"
 #include "../deb/energy_budget.h"
 #include "../numerics/ode_solver.h"
 #include "../physics/conduction.h"
@@ -655,6 +656,7 @@ double drunk_g(const TransientRun &run, const std::vector<double> &y)
 // one output row at time t of the state y
 void record_output(TransientRun &run, double t, const std::vector<double> &y)
 {
+    TimeBlock("output row");
     const StateLayout &l = run.layout;
     const Conditions c = conditions_now(run, t);
     const Fluxes f = fluxes(*run.animal, run.inputs, c, contact_time(run, c, t), y[l.temperature_core], y[l.body_mass],
@@ -1031,6 +1033,7 @@ std::unique_ptr<TransientRun> start_transient(const LifeCycle &cycle, RunEnviron
     // the derivatives of the animal of the hour, where it is
     DerivativeFunction rhs = [&run](double t, const std::vector<double> &y, std::vector<double> &dydt)
     {
+        TimeBlock("derivatives");
         const Conditions c = conditions_now(run, t);
         dydt.resize(y.size());
         derivatives(*run.animal, run.inputs, run.layout, c, contact_time(run, c, t), y.data(), run.place.posture,
@@ -1162,6 +1165,7 @@ void finish_transient(TransientRun &run, SimulationResult &out)
 // A transient run: from its start, through every target time, to its information.
 void run_transient(const LifeCycle &cycle, RunEnvironment environment, SimulationResult &out)
 {
+    TimeBlock("transient run");
     std::unique_ptr<TransientRun> run = start_transient(cycle, environment);
     try
     {

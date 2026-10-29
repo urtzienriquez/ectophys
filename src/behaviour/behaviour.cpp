@@ -6,6 +6,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../core/profiler.h"
 #include "../numerics/root_finding.h"
 
 namespace ectophys
@@ -346,6 +347,7 @@ bool available(Decision &d, const Place &place, size_t hour)
 
 BehaviourOption predict(Decision &d, const Hour &h, const Place &place)
 {
+    TimeBlock("behaviour prediction");
     ++d.memory.predictions;
     const double dt = h.duration_s;
     const Conditions c = conditions_at(d.places, d.rows, place.microhabitat, position(place), h.conditions_time_s);
@@ -400,6 +402,7 @@ BehaviourOption predict(Decision &d, const Hour &h, const Place &place)
 
 BehaviourOption predict_steady(Decision &d, const Hour &h, const Place &place)
 {
+    TimeBlock("behaviour prediction");
     ++d.memory.predictions;
     const Conditions c = conditions_at(d.places, d.rows, place.microhabitat, position(place), h.conditions_time_s);
     const double contact = same_soil(place, h.current) ? h.time_since_contact_s : 0.0;
@@ -1525,6 +1528,7 @@ Place choose_place(const BehaviourRules &rules, BehaviourMemory &memory, const A
                    double temperature_core_C, double body_mass_kg, const Place &current, double time_since_contact_s,
                    const BodyNodes &nodes)
 {
+    TimeBlock("behaviour decision");
     Decision d{rules, memory, animal, inputs, places, rows};
     return choose(d, hour, time_s, next_time_s, temperature_core_C, body_mass_kg, current, time_since_contact_s, nodes);
 }

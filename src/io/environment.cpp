@@ -8,6 +8,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "../core/profiler.h"
+
 namespace ectophys
 {
 
@@ -130,6 +132,7 @@ const std::vector<double Conditions::*> &members()
 
 EnvironmentTable read_environment_table(const std::string &csv_path, bool needs_time, bool needs_weather)
 {
+    TimeBlock("read environment");
     std::ifstream file(csv_path);
     if (!file)
         throw std::runtime_error("cannot open environment file: " + csv_path);

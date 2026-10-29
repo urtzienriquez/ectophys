@@ -11,31 +11,10 @@
 #include <string>
 #include <vector>
 
-// sourceCpp compiles the .cpp file of every local header included (and of the headers
-// those include), so these headers bring in the whole model
-#include "../behaviour/behaviour.h"
-#include "../body/geometry.h"
-#include "../core/animal.h"
-#include "../core/life_cycle.h"
-#include "../core/options.h"
-#include "../core/simulation.h"
-#include "../deb/energy_budget.h"
-#include "../deb/mass_balance.h"
-#include "../io/environment.h"
-#include "../io/parameters.h"
-#include "../microhabitats/microhabitats.h"
-#include "../numerics/ode_solver.h"
-#include "../numerics/root_finding.h"
-#include "../physics/air_properties.h"
-#include "../physics/conduction.h"
-#include "../physics/convection.h"
-#include "../physics/evaporation.h"
-#include "../physics/radiation.h"
-#include "../physics/skin_balance.h"
-#include "../physics/soil_water_uptake.h"
-#include "../physics/water_properties.h"
-#include "../physiology/metabolism_respiration.h"
-#include "../physiology/water_potential.h"
+// the whole model, as one translation unit (src/ectophys.cpp). Included with <...> so
+// that sourceCpp, which compiles the .cpp files it finds through "..." includes, does not
+// compile every module a second time.
+#include <../ectophys.cpp>
 
 namespace
 {

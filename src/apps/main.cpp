@@ -21,22 +21,17 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#include "../core/simulation.h"
-#include "../io/environment.h"
-#include "../io/parameters.h"
-#include "../physics/constants.h"
+#include "../core/profiler.h"
+#include "../ectophys.cpp" // the whole model (a unity build)
 
 using namespace ectophys;
 
 namespace
 {
-
-const double missing = std::numeric_limits<double>::quiet_NaN();
 
 // An output CSV file, and the line being written (reused, so that writing a row does not
 // allocate).
@@ -96,6 +91,7 @@ void write_info(const std::string &path, const Parameters &p,
 
 void write_result(const std::string &path, const Parameters &p, const SimulationResult &result)
 {
+    TimeBlock("write output");
     CsvFile csv;
     open_csv(csv, path);
     write_header(csv, result.columns);
@@ -196,5 +192,8 @@ int main(int argc, char **argv)
         std::cerr << "ectophys: " << error.what() << "\n";
         return 1;
     }
+    print_profile(); // only in bin/ectophys_profile (make PROFILER=1)
     return 0;
 }
+
+ProfilerEndOfCompilationUnit;

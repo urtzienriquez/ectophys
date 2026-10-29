@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../core/profiler.h"
 #include "../numerics/root_finding.h"
 #include "constants.h"
 
@@ -126,6 +127,7 @@ SkinBalance evaluate_skin_balance(const SkinBalanceInputs &in, double temperatur
 
 SkinBalance solve_skin_balance(const SkinBalanceInputs &in, const SkinGuess &guess)
 {
+    TimeBlock("skin balance");
     // the last three evaluations: the root is one of them, so the balance at the root does not
     // have to be evaluated again
     SkinBalance recent[3];

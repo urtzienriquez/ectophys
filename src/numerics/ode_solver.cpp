@@ -7,6 +7,8 @@
 #include <string>
 #include <utility>
 
+#include "../core/profiler.h"
+
 namespace ectophys
 {
 
@@ -142,6 +144,7 @@ void start_at_base(OdeIntegrator &s, double h)
 
 void compute_jacobian(OdeIntegrator &s)
 {
+    TimeBlock("rosenbrock jacobian");
     // J_ij = df_i/dy_j at the base point by forward differences, one column per coupled state:
     //   J_ij = (f_i(t, y + delta_j e_j) - f_i(t, y)) / delta_j
     const size_t n = s.state.size(), m = s.coupled.size();
@@ -435,6 +438,7 @@ void set_state(OdeIntegrator &s, const std::vector<double> &state)
 
 IntegrationOutcome advance_to(OdeIntegrator &s, double target)
 {
+    TimeBlock("ode solver");
     if (s.new_state)
     {
         if (s.stop_condition(s.state) < 0.0)
