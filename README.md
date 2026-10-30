@@ -602,6 +602,13 @@ The code follows a few rules so that it stays fast; keep them when changing it:
 - Functions called inside the root finder are inlined: the root finder is a template
   (`numerics/root_finding.h`) and `evaporation()` is defined in `physics/evaporation.h`.
 - No memory is allocated and no strings are compared in the inner loop.
+- The saturation vapour pressure, called about a million times in a year, is a
+  polynomial fit of the Goff-Gratch equation (10 C pieces from -60 to 80 C, degree 8;
+  `physics/air_properties.cpp`): one `exp` instead of three and two `log10`, with a
+  largest relative error of 2.2e-15, below that of the equation itself in double.
+  A year runs about 6% faster. Outside that range the equation is used.
+  `make vapour_pressure_fit` builds `bin/vapour_pressure_fit` (`tools/vapour_pressure_fit.cpp`),
+  which makes the table of coefficients, says whether the code has it, and checks both errors.
 - A new state of the integration whose value the rates depend on goes into
   `coupled_states` (`start_transient`), for its column of the Jacobian; a total that only
   accumulates does not.

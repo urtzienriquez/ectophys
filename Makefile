@@ -3,6 +3,8 @@
 # includes every module (a unity build). The R interface (src/apps/r_interface.cpp) does the same.
 #   make              bin/ectophys
 #   make PROFILER=1   bin/ectophys_profile, which reports where the time goes (src/core/profiler.h)
+#   make vapour_pressure_fit   bin/vapour_pressure_fit, which makes and checks the polynomial fit
+#                     of saturation_vapour_pressure() (tools/vapour_pressure_fit.cpp)
 
 CXX ?= g++
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra
@@ -19,9 +21,15 @@ $(TARGET): $(SOURCES)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ src/apps/main.cpp
 
+vapour_pressure_fit: bin/vapour_pressure_fit
+
+bin/vapour_pressure_fit: tools/vapour_pressure_fit.cpp src/physics/air_properties.cpp src/physics/air_properties.h
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) -o $@ tools/vapour_pressure_fit.cpp
+
 clean:
-	rm -f bin/ectophys bin/ectophys_profile
+	rm -f bin/ectophys bin/ectophys_profile bin/vapour_pressure_fit
 	find src -name '*.o' -delete
 	rm -rf .rcpp_cache
 
-.PHONY: clean
+.PHONY: clean vapour_pressure_fit
