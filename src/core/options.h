@@ -264,9 +264,9 @@ struct ModelOptions
 };
 
 // Whether a list of options holds a value.
-template <class Enum> bool has(const std::vector<Enum> &list, Enum value)
+template <class Enum> bool has(const std::vector<Enum> *list, Enum value)
 {
-    for (Enum item : list)
+    for (Enum item : *list)
     {
         if (item == value)
             return true;
@@ -277,17 +277,17 @@ template <class Enum> bool has(const std::vector<Enum> &list, Enum value)
 // Throws std::invalid_argument naming the parameter and its allowed values when a text
 // parameter has an unknown value, or when two choices do not go together (metabolism and
 // deb).
-ModelOptions resolve_options(const Parameters &parameters);
+ModelOptions resolve_options(const Parameters *parameters);
 
 // A body state from its text, e.g. "water_conserving exposed=0.764 when=dry"; throws
 // std::invalid_argument naming the field that is wrong.
-BodyState parse_body_state(const std::string &text);
+BodyState parse_body_state(const char *text_text);
 
 // Whether the orientation to the sun changes the silhouette (all shapes but allometric
 // with silhouette = zenith).
-inline bool orientation_matters(const ModelOptions &o)
+inline bool orientation_matters(const ModelOptions *o)
 {
-    return o.shape != Shape::allometric || o.silhouette != Silhouette::zenith;
+    return o->shape != Shape::allometric || o->silhouette != Silhouette::zenith;
 }
 
 } // namespace ectophys

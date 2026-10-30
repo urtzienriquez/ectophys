@@ -8,14 +8,14 @@
 namespace ectophys
 {
 
-double water_potential(const Parameters &p, const ModelOptions &o, double hydration)
+double water_potential(const Parameters *p, const ModelOptions *o, double hydration)
 {
-    if (o.water_potential == WaterPotential::specific_hydration)
+    if (o->water_potential == WaterPotential::specific_hydration)
     {
         // NicheMapR's ectotherm model: d(Psi) = d(m) / (s m), integrated from full hydration (theta = 1):
         //   Psi = Psi_full + ln(theta) / s
         const double potential =
-            p.water_potential_full_J_kg + std::log(std::max(hydration, 1e-6)) / p.specific_hydration_per_J_kg;
+            p->water_potential_full_J_kg + std::log(std::max(hydration, 1e-6)) / p->specific_hydration_per_J_kg;
         return std::min(potential, 0.0);
     }
     // Tracy Eq. 19, as printed, the suction Psi_frog (bars) at the hydration level theta_frog (%):
@@ -26,7 +26,7 @@ double water_potential(const Parameters &p, const ModelOptions &o, double hydrat
     const double percent = std::min(hydration * 100.0, 100.0);
     double suction_bars = 0.0;
     double power = 1.0;
-    for (double coefficient : p.water_potential_polynomial)
+    for (double coefficient : p->water_potential_polynomial)
     {
         suction_bars += coefficient * power;
         power *= percent;

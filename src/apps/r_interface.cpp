@@ -19,19 +19,19 @@
 namespace
 {
 
-std::vector<double> numbers_or_empty(const Rcpp::List &list, const char *name)
+std::vector<double> numbers_or_empty(const Rcpp::List *list, const char *name)
 {
-    if (!list.containsElementNamed(name) || Rf_isNull(list[name]))
+    if (!list->containsElementNamed(name) || Rf_isNull((*list)[name]))
         return {};
-    return Rcpp::as<std::vector<double>>(list[name]);
+    return Rcpp::as<std::vector<double>>((*list)[name]);
 }
 
 // a matrix with one row per hour and one column per soil node, as [node][hour]
-std::vector<std::vector<double>> nodes_or_empty(const Rcpp::List &list, const char *name)
+std::vector<std::vector<double>> nodes_or_empty(const Rcpp::List *list, const char *name)
 {
-    if (!list.containsElementNamed(name) || Rf_isNull(list[name]))
+    if (!list->containsElementNamed(name) || Rf_isNull((*list)[name]))
         return {};
-    const Rcpp::NumericMatrix matrix = list[name];
+    const Rcpp::NumericMatrix matrix = (*list)[name];
     std::vector<std::vector<double>> nodes(matrix.ncol());
     for (int j = 0; j < matrix.ncol(); ++j)
     {
@@ -42,16 +42,16 @@ std::vector<std::vector<double>> nodes_or_empty(const Rcpp::List &list, const ch
     return nodes;
 }
 
-ectophys::Microclimate microclimate_from_list(const Rcpp::List &list)
+ectophys::Microclimate microclimate_from_list(const Rcpp::List *list)
 {
     ectophys::Microclimate m;
     m.shade_min_percent = numbers_or_empty(list, "shade_min_percent");
     m.shade_max_percent = numbers_or_empty(list, "shade_max_percent");
     m.solar_global_W_m2 = numbers_or_empty(list, "solar_global_W_m2");
     m.zenith_deg = numbers_or_empty(list, "zenith_deg");
-    m.elevation_m = Rcpp::as<double>(list["elevation_m"]);
-    m.ground_reflectivity = Rcpp::as<double>(list["ground_reflectivity"]);
-    m.diffuse_fraction = Rcpp::as<double>(list["diffuse_fraction"]);
+    m.elevation_m = Rcpp::as<double>((*list)["elevation_m"]);
+    m.ground_reflectivity = Rcpp::as<double>((*list)["ground_reflectivity"]);
+    m.diffuse_fraction = Rcpp::as<double>((*list)["diffuse_fraction"]);
     m.depths_cm = numbers_or_empty(list, "depths_cm");
     // the pond: the water temperature at the surface and at the bottom, or one temperature
     // for both (temperature_water_C), and the depth (optional)
@@ -133,13 +133,14 @@ ectophys::Microclimate microclimate_from_list(const Rcpp::List &list)
 }
 
 // The parameters of R (a named character vector, every value as text).
-ectophys::Parameters parameters_from(const Rcpp::CharacterVector &parameters)
+ectophys::Parameters parameters_from(const Rcpp::CharacterVector *parameters)
 {
     ectophys::Parameters p;
-    Rcpp::CharacterVector names = parameters.names();
-    for (R_xlen_t i = 0; i < parameters.size(); ++i)
+    Rcpp::CharacterVector names = parameters->names();
+    for (R_xlen_t i = 0; i < parameters->size(); ++i)
     {
-        ectophys::set_parameter(p, Rcpp::as<std::string>(names[i]), Rcpp::as<std::string>(parameters[i]));
+        ectophys::set_parameter(&p, Rcpp::as<std::string>(names[i]).c_str(),
+                                Rcpp::as<std::string>((*parameters)[i]).c_str());
     }
     return p;
 }
@@ -147,30 +148,32 @@ ectophys::Parameters parameters_from(const Rcpp::CharacterVector &parameters)
 // A life cycle of R: list(stages = <the parameters (as text) of embryo, larva, juvenile and
 // adult>, periods = <list of list(name, parameters, hours = <0/1 per hour>, stages =
 // <names>)>).
-ectophys::LifeCycle life_cycle_from(const Rcpp::List &list)
+ectophys::LifeCycle life_cycle_from(const Rcpp::List *list)
 {
     ectophys::LifeCycle cycle;
-    const Rcpp::List stages = list["stages"];
+    const Rcpp::List stages = (*list)["stages"];
     if (stages.size() != static_cast<R_xlen_t>(ectophys::stage_count))
     {
         throw std::invalid_argument("a life cycle has the parameters of the four stages");
     }
     for (size_t i = 0; i < ectophys::stage_count; ++i)
     {
-        cycle.stages[i] = parameters_from(Rcpp::CharacterVector(stages[i]));
+        const Rcpp::CharacterVector stage(stages[i]);
+        cycle.stages[i] = parameters_from(&stage);
     }
-    const Rcpp::List periods = list["periods"];
+    const Rcpp::List periods = (*list)["periods"];
     for (R_xlen_t i = 0; i < periods.size(); ++i)
     {
         const Rcpp::List item = periods[i];
         ectophys::Period period;
         period.name = Rcpp::as<std::string>(item["name"]);
-        period.parameters = parameters_from(Rcpp::CharacterVector(item["parameters"]));
+        const Rcpp::CharacterVector parameters(item["parameters"]);
+        period.parameters = parameters_from(&parameters);
         for (double hour : Rcpp::as<std::vector<double>>(item["hours"]))
             period.hours.push_back(hour != 0.0);
         for (const std::string &stage : Rcpp::as<std::vector<std::string>>(item["stages"]))
         {
-            period.stages.push_back(ectophys::parse_stage(stage));
+            period.stages.push_back(ectophys::parse_stage(stage.c_str()));
         }
         cycle.periods.push_back(period);
     }
@@ -178,13 +181,13 @@ ectophys::LifeCycle life_cycle_from(const Rcpp::List &list)
 }
 
 // The numeric (and logical) columns of an R list or data frame; dates and text are ignored.
-std::map<std::string, std::vector<double>> columns_from(const Rcpp::List &columns)
+std::map<std::string, std::vector<double>> columns_from(const Rcpp::List *columns)
 {
-    Rcpp::CharacterVector column_names = columns.names();
+    Rcpp::CharacterVector column_names = columns->names();
     std::map<std::string, std::vector<double>> data;
-    for (R_xlen_t i = 0; i < columns.size(); ++i)
+    for (R_xlen_t i = 0; i < columns->size(); ++i)
     {
-        SEXP column = columns[i];
+        SEXP column = (*columns)[i];
         if (!Rf_isNumeric(column) && !Rf_isLogical(column))
             continue;
         data[Rcpp::as<std::string>(column_names[i])] = Rcpp::as<std::vector<double>>(column);
@@ -193,23 +196,23 @@ std::map<std::string, std::vector<double>> columns_from(const Rcpp::List &column
 }
 
 // list(output = <list of columns>, info = <named character vector>)
-Rcpp::List result_to_list(const ectophys::SimulationResult &result)
+Rcpp::List result_to_list(const ectophys::SimulationResult *result)
 {
-    Rcpp::List output(result.columns.size());
-    for (size_t j = 0; j < result.columns.size(); ++j)
+    Rcpp::List output(result->columns.size());
+    for (size_t j = 0; j < result->columns.size(); ++j)
     {
-        Rcpp::NumericVector values(result.rows.size());
-        for (size_t i = 0; i < result.rows.size(); ++i)
-            values[i] = result.rows[i][j];
+        Rcpp::NumericVector values(result->rows.size());
+        for (size_t i = 0; i < result->rows.size(); ++i)
+            values[i] = result->rows[i][j];
         output[j] = values;
     }
-    output.names() = Rcpp::wrap(result.columns);
-    Rcpp::CharacterVector info(result.info.size());
-    Rcpp::CharacterVector info_names(result.info.size());
-    for (size_t i = 0; i < result.info.size(); ++i)
+    output.names() = Rcpp::wrap(result->columns);
+    Rcpp::CharacterVector info(result->info.size());
+    Rcpp::CharacterVector info_names(result->info.size());
+    for (size_t i = 0; i < result->info.size(); ++i)
     {
-        info[i] = result.info[i].second;
-        info_names[i] = result.info[i].first;
+        info[i] = result->info[i].second;
+        info_names[i] = result->info[i].first;
     }
     info.names() = info_names;
     return Rcpp::List::create(Rcpp::Named("output") = output, Rcpp::Named("info") = info);
@@ -227,20 +230,33 @@ Rcpp::List model_run_cpp(Rcpp::CharacterVector parameters, Rcpp::Nullable<Rcpp::
 {
     try
     {
-        const ectophys::Parameters p = parameters_from(parameters);
-        const ectophys::LifeCycle cycle =
-            life_cycle.isNull() ? ectophys::single_animal(p) : life_cycle_from(Rcpp::List(life_cycle.get()));
+        const ectophys::Parameters p = parameters_from(&parameters);
+        ectophys::LifeCycle cycle;
+        if (life_cycle.isNull())
+        {
+            cycle = ectophys::single_animal(&p);
+        }
+        else
+        {
+            const Rcpp::List list(life_cycle.get());
+            cycle = life_cycle_from(&list);
+        }
         if (!microclimate.isNull())
         {
-            return result_to_list(
-                ectophys::run_simulation(cycle, microclimate_from_list(Rcpp::List(microclimate.get()))));
+            const Rcpp::List list(microclimate.get());
+            const ectophys::Microclimate climate = microclimate_from_list(&list);
+            const ectophys::SimulationResult result = ectophys::run_simulation(&cycle, &climate);
+            return result_to_list(&result);
         }
         if (environment.isNull())
             Rcpp::stop("ectophys: a run needs an environment or a microclimate");
         // time is needed by a transient run and mode given; the weather is optional in mode given
-        const ectophys::EnvironmentTable table = ectophys::environment_table(
-            columns_from(Rcpp::List(environment.get())), p.mode == "transient" || p.mode == "given", p.mode != "given");
-        return result_to_list(ectophys::run_simulation(cycle, &table));
+        const Rcpp::List list(environment.get());
+        const auto columns = columns_from(&list);
+        const ectophys::EnvironmentTable table =
+            ectophys::environment_table(&columns, p.mode == "transient" || p.mode == "given", p.mode != "given");
+        const ectophys::SimulationResult result = ectophys::run_simulation(&cycle, &table);
+        return result_to_list(&result);
     }
     catch (const std::exception &error)
     {
@@ -254,8 +270,10 @@ Rcpp::List body_geometry_cpp(Rcpp::CharacterVector parameters, Rcpp::NumericVect
 {
     try
     {
-        return result_to_list(
-            ectophys::body_geometry(parameters_from(parameters), Rcpp::as<std::vector<double>>(standard_masses_g)));
+        const ectophys::Parameters p = parameters_from(&parameters);
+        const std::vector<double> masses = Rcpp::as<std::vector<double>>(standard_masses_g);
+        const ectophys::SimulationResult result = ectophys::body_geometry(&p, &masses);
+        return result_to_list(&result);
     }
     catch (const std::exception &error)
     {
@@ -269,8 +287,11 @@ Rcpp::List core_from_skin_cpp(Rcpp::CharacterVector parameters, Rcpp::List envir
 {
     try
     {
-        const ectophys::EnvironmentTable table = ectophys::environment_table(columns_from(environment), false);
-        return result_to_list(ectophys::core_from_skin(parameters_from(parameters), table));
+        const auto columns = columns_from(&environment);
+        const ectophys::EnvironmentTable table = ectophys::environment_table(&columns, false);
+        const ectophys::Parameters p = parameters_from(&parameters);
+        const ectophys::SimulationResult result = ectophys::core_from_skin(&p, &table);
+        return result_to_list(&result);
     }
     catch (const std::exception &error)
     {
@@ -292,15 +313,16 @@ Rcpp::List microhabitat_environment_cpp(Rcpp::List microclimate, std::string mic
 {
     try
     {
-        const ectophys::Microclimate climate = microclimate_from_list(microclimate);
+        const ectophys::Microclimate climate = microclimate_from_list(&microclimate);
         const ectophys::Microhabitat place =
-            ectophys::parse_microhabitat(microhabitat, climate, static_cast<size_t>(surface_node));
+            ectophys::parse_microhabitat(microhabitat.c_str(), &climate, static_cast<size_t>(surface_node));
         ectophys::Parameters p;
         p.water_profile = water_profile;
         p.water_properties = water_properties;
-        const ectophys::ModelOptions options = ectophys::resolve_options(p);
-        const auto columns = ectophys::microhabitat_environment(climate, place, shade_percent, water_depth_fraction,
-                                                                {options.water_profile, options.water_properties});
+        const ectophys::ModelOptions options = ectophys::resolve_options(&p);
+        const ectophys::PondWater water{options.water_profile, options.water_properties};
+        const auto columns =
+            ectophys::microhabitat_environment(&climate, &place, shade_percent, water_depth_fraction, &water);
         Rcpp::List output(columns.size());
         Rcpp::CharacterVector names(columns.size());
         for (size_t j = 0; j < columns.size(); ++j)
@@ -330,17 +352,17 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
 {
     try
     {
-        const ectophys::Parameters p = parameters_from(parameters);
-        const ectophys::Microclimate climate = microclimate_from_list(microclimate);
-        const ectophys::ModelOptions model_options = ectophys::resolve_options(p);
-        const ectophys::PlaceConditions places =
-            ectophys::make_place_conditions(climate, {model_options.water_profile, model_options.water_properties});
+        const ectophys::Parameters p = parameters_from(&parameters);
+        const ectophys::Microclimate climate = microclimate_from_list(&microclimate);
+        const ectophys::ModelOptions model_options = ectophys::resolve_options(&p);
+        const ectophys::PondWater water{model_options.water_profile, model_options.water_properties};
+        const ectophys::PlaceConditions places = ectophys::make_place_conditions(&climate, &water);
         ectophys::PlaceRows rows;
-        const ectophys::Animal animal = ectophys::make_animal(p, p.standard_mass_g);
+        const ectophys::Animal animal = ectophys::make_animal(&p, p.standard_mass_g);
         const ectophys::BodyInputs inputs; // no energy budget, not drinking
-        const ectophys::BehaviourRules rules = ectophys::make_behaviour_rules(p, animal, places);
+        const ectophys::BehaviourRules rules = ectophys::make_behaviour_rules(&p, &animal, &places);
         ectophys::Place current;
-        current.microhabitat = ectophys::parse_microhabitat(microhabitat, climate);
+        current.microhabitat = ectophys::parse_microhabitat(microhabitat.c_str(), &climate);
         current.shade_percent = shade_percent;
         current.water_depth_fraction = water_depth_fraction;
         current.posture = animal.default_posture;
@@ -351,8 +373,8 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
         if (hour < 0 || hour + 1 >= static_cast<int>(times.size()))
             Rcpp::stop("hour outside the microclimate");
         const ectophys::Place chosen =
-            ectophys::choose_place(rules, memory, animal, inputs, places, rows, hour, times[hour], times[hour + 1],
-                                   temperature_core_C, body_mass_kg, current, time_since_contact_s);
+            ectophys::choose_place(&rules, &memory, &animal, &inputs, &places, &rows, hour, times[hour],
+                                   times[hour + 1], temperature_core_C, body_mass_kg, &current, time_since_contact_s);
         const size_t n = explanation.options.size();
         Rcpp::CharacterVector place_name(n), step(n);
         Rcpp::CharacterVector state_name(n);
@@ -389,7 +411,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
             thermal[i] = o.temperature_shortfall_C;
             hydric[i] = o.hydration_shortfall;
             // the last prediction of the chosen place (a place can be predicted twice)
-            if (ectophys::same_place(o.place, chosen))
+            if (ectophys::same_place(&o.place, &chosen))
                 chosen_row = static_cast<int>(i) + 1;
         }
         Rcpp::List options = Rcpp::List::create(
@@ -401,7 +423,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
         Rcpp::CharacterVector steps(explanation.steps.begin(), explanation.steps.end());
         return Rcpp::List::create(Rcpp::Named("steps") = steps, Rcpp::Named("options") = options,
                                   Rcpp::Named("chosen") = chosen_row,
-                                  Rcpp::Named("place") = ectophys::describe_place(chosen, climate, animal.options));
+                                  Rcpp::Named("place") = ectophys::describe_place(&chosen, &climate, &animal.options));
     }
     catch (const std::exception &error)
     {
@@ -414,7 +436,8 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
 // [[Rcpp::export]]
 Rcpp::DataFrame model_parameter_table_cpp()
 {
-    std::istringstream table(ectophys::parameter_table(ectophys::Parameters()));
+    const ectophys::Parameters defaults{};
+    std::istringstream table(ectophys::parameter_table(&defaults));
     std::string line;
     std::getline(table, line); // header
     std::vector<std::string> name, kind, type, group, value, description;

@@ -61,11 +61,11 @@ struct MassBalance
     double enthalpy_organic[4];        // h of X, V, E, P
     double enthalpy_nitrogen_waste;
 };
-MassBalance make_mass_balance(const Parameters &parameters);
+MassBalance make_mass_balance(const Parameters *parameters);
 // The fluxes of an interval in which p_A dt = assimilated_J was assimilated, reserve and
 // reproduction buffer changed by reserve_change_J and structure by structure_change_cm3 (or
 // the rates, with all three per unit time).
-MassFluxes mass_fluxes(const MassBalance &balance, double assimilated_J, double reserve_change_J,
+MassFluxes mass_fluxes(const MassBalance *balance, double assimilated_J, double reserve_change_J,
                        double structure_change_cm3);
 
 } // namespace ectophys

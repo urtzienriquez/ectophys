@@ -25,12 +25,12 @@ struct LuFactors
     size_t n = 0;
 };
 
-inline void lu_factorise(LuFactors &f, const std::vector<double> &a, size_t n)
+inline void lu_factorise(LuFactors *f, const std::vector<double> *a, size_t n)
 {
-    f.lu = a;
-    f.n = n;
-    f.pivot.resize(n);
-    auto at = [&](size_t i, size_t j) -> double & { return f.lu[i * n + j]; };
+    f->lu = *a;
+    f->n = n;
+    f->pivot.resize(n);
+    auto at = [&](size_t i, size_t j) -> double & { return f->lu[i * n + j]; };
     for (size_t k = 0; k < n; ++k)
     {
         size_t largest = k;
@@ -41,7 +41,7 @@ inline void lu_factorise(LuFactors &f, const std::vector<double> &a, size_t n)
         }
         if (!(at(largest, k) != 0.0))
             throw std::runtime_error("singular matrix in the implicit stages");
-        f.pivot[k] = largest;
+        f->pivot[k] = largest;
         if (largest != k)
         {
             for (size_t j = 0; j < n; ++j)
@@ -56,25 +56,25 @@ inline void lu_factorise(LuFactors &f, const std::vector<double> &a, size_t n)
     }
 }
 
-inline void lu_solve(const LuFactors &f, std::vector<double> &b)
+inline void lu_solve(const LuFactors *f, std::vector<double> *b)
 {
-    const size_t n = f.n;
-    auto at = [&](size_t i, size_t j) { return f.lu[i * n + j]; };
+    const size_t n = f->n;
+    auto at = [&](size_t i, size_t j) { return f->lu[i * n + j]; };
     for (size_t k = 0; k < n; ++k)
     {
-        if (f.pivot[k] != k)
-            std::swap(b[k], b[f.pivot[k]]);
+        if (f->pivot[k] != k)
+            std::swap((*b)[k], (*b)[f->pivot[k]]);
     }
     for (size_t i = 1; i < n; ++i)
     {
         for (size_t j = 0; j < i; ++j)
-            b[i] -= at(i, j) * b[j];
+            (*b)[i] -= at(i, j) * (*b)[j];
     }
     for (size_t i = n; i-- > 0;)
     {
         for (size_t j = i + 1; j < n; ++j)
-            b[i] -= at(i, j) * b[j];
-        b[i] /= at(i, i);
+            (*b)[i] -= at(i, j) * (*b)[j];
+        (*b)[i] /= at(i, i);
     }
 }
 

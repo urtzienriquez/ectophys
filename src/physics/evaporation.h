@@ -42,8 +42,8 @@ struct EvaporationInputs
     double wet_area;            // evaporating skin, f_wet (A_s - eyes), m2
     double skin_resistance_s_m; // r_skin
 };
-EvaporationInputs prepare_evaporation(const Parameters &parameters, const ModelOptions &options,
-                                      const BodyGeometry &geometry, const AirState &air, double temperature_core_C,
+EvaporationInputs prepare_evaporation(const Parameters *parameters, const ModelOptions *options,
+                                      const BodyGeometry *geometry, const AirState *air, double temperature_core_C,
                                       double body_water_potential_J_kg);
 
 struct Evaporation
@@ -57,23 +57,23 @@ struct Evaporation
 // convection. Defined here (inline) because it is evaluated at every step of the
 // skin-temperature solver, where a call into another file costs about 2% of the run
 // time.
-inline Evaporation evaporation(const EvaporationInputs &in, double temperature_skin_C, double mass_transfer_coefficient)
+inline Evaporation evaporation(const EvaporationInputs *in, double temperature_skin_C, double mass_transfer_coefficient)
 {
     Evaporation e;
     // skin humidity: 100% (Tracy), or h_s = exp(Psi M_w / (R T_s)) (Kelvin equation)
     e.humidity_skin_percent =
-        in.saturated_skin ? 100.0 : humidity_skin_from_potential(in.body_water_potential_J_kg, temperature_skin_C);
+        in->saturated_skin ? 100.0 : humidity_skin_from_potential(in->body_water_potential_J_kg, temperature_skin_C);
     // vapour density at the skin, rho_s = h_s rho_sat(T_s). Below 0 C rho_sat is that over
     // ice at the actual skin temperature by default; skin_below_zero = at_zero_C evaluates
     // it at 0 C (NicheMapR's rule for a living animal), which greatly overestimates the
     // winter water loss of an exposed amphibian.
     const double vapour_temperature_C =
-        in.skin_vapour_at_zero_below_zero ? std::max(temperature_skin_C, 0.0) : temperature_skin_C;
+        in->skin_vapour_at_zero_below_zero ? std::max(temperature_skin_C, 0.0) : temperature_skin_C;
     const double skin_vapour_density = vapour_density(vapour_temperature_C, e.humidity_skin_percent);
-    const double vapour_density_difference = skin_vapour_density - in.air_vapour_density; // rho_s - rho_a
-    const double mass_transfer = mass_transfer_coefficient;                               // h_D
+    const double vapour_density_difference = skin_vapour_density - in->air_vapour_density; // rho_s - rho_a
+    const double mass_transfer = mass_transfer_coefficient;                                // h_D
     // eyes, free water: m_eyes = A_eyes h_D (rho_s - rho_a)
-    e.eyes_kg_s = in.eyes_area * mass_transfer * vapour_density_difference;
+    e.eyes_kg_s = in->eyes_area * mass_transfer * vapour_density_difference;
     // Tracy Eq. 3, as printed (p. 295):
     //   m_a = A_s h_D (rho_s - rho_a),  rho_s at 100% humidity
     // evaluated with a wet fraction and a skin resistance in series with the boundary
@@ -82,8 +82,8 @@ inline Evaporation evaporation(const EvaporationInputs &in, double temperature_s
     // which is the printed form with f_wet = 1 (default), r_skin = 0 (default), no open eyes
     // (eyes_area_fraction = 0, default) and h_s = 100% (skin_humidity = saturated; the
     // default, water_potential, gives h_s > 99% for a frog)
-    const double skin_conductance = 1.0 / (1.0 / mass_transfer + in.skin_resistance_s_m);
-    e.evaporation_kg_s = in.wet_area * skin_conductance * vapour_density_difference;
+    const double skin_conductance = 1.0 / (1.0 / mass_transfer + in->skin_resistance_s_m);
+    e.evaporation_kg_s = in->wet_area * skin_conductance * vapour_density_difference;
     // latent heat: q_evap = L(T_s) (m_a + m_eyes)
     e.evaporation_W = latent_heat_of_vaporisation(temperature_skin_C) * (e.evaporation_kg_s + e.eyes_kg_s);
     return e;

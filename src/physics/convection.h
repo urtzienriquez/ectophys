@@ -53,14 +53,14 @@ struct ConvectionInputs
     bool convection_floor;       // Tracy's correlations bounded by free convection
     bool free_convection_sphere; // sphere (else horizontal cylinder) free convection
 };
-ConvectionInputs prepare_convection(const Parameters &parameters, const ModelOptions &options,
-                                    const BodyGeometry &geometry, const Conditions &conditions, const AirState &air);
+ConvectionInputs prepare_convection(const Parameters *parameters, const ModelOptions *options,
+                                    const BodyGeometry *geometry, const Conditions *conditions, const AirState *air);
 // The same for a limb, a cylinder of diameter_m in cross flow (appendages = limbs).
-ConvectionInputs prepare_limb_convection(const Parameters &parameters, const ModelOptions &options, double diameter_m,
-                                         const Conditions &conditions, const AirState &air);
+ConvectionInputs prepare_limb_convection(const Parameters *parameters, const ModelOptions *options, double diameter_m,
+                                         const Conditions *conditions, const AirState *air);
 // The factor of natural turbulence on forced convection (turbulence; 1 for none).
-double turbulence_factor(const Parameters &parameters, const ModelOptions &options, double length_m);
-ConvectionCoefficients convection_coefficients(const ConvectionInputs &inputs, double temperature_skin_C);
+double turbulence_factor(const Parameters *parameters, const ModelOptions *options, double length_m);
+ConvectionCoefficients convection_coefficients(const ConvectionInputs *inputs, double temperature_skin_C);
 
 // Heat transfer coefficient h_w (W / (m2 K)) between a body of convection length L and
 // the water around it: free convection from a sphere (Churchill 1983) and forced

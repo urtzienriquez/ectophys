@@ -41,66 +41,69 @@ struct CsvFile
     std::string line;
 };
 
-void open_csv(CsvFile &csv, const std::string &path)
+void open_csv(CsvFile *csv, const char *path_text)
 {
-    csv.file.open(path);
-    if (!csv.file)
+    const std::string path = path_text;
+    csv->file.open(path);
+    if (!csv->file)
         throw std::runtime_error("cannot write output file: " + path);
 }
 
-void write_header(CsvFile &csv, const std::vector<std::string> &names)
+void write_header(CsvFile *csv, const std::vector<std::string> *names)
 {
-    for (size_t i = 0; i < names.size(); ++i)
-        csv.file << (i ? "," : "") << names[i];
-    csv.file << "\n";
+    for (size_t i = 0; i < names->size(); ++i)
+        csv->file << (i ? "," : "") << (*names)[i];
+    csv->file << "\n";
 }
 
 // 10 significant digits (as std::setprecision(10)), formatted with std::to_chars
-void write_row(CsvFile &csv, const std::vector<double> &values)
+void write_row(CsvFile *csv, const std::vector<double> *values)
 {
-    std::string &line = csv.line;
+    std::string &line = csv->line;
     line.clear();
     char number[32];
-    for (size_t i = 0; i < values.size(); ++i)
+    for (size_t i = 0; i < values->size(); ++i)
     {
         if (i)
             line += ',';
-        if (std::isnan(values[i]))
+        if (std::isnan((*values)[i]))
         {
             line += "NA";
         }
         else
         {
             const auto end =
-                std::to_chars(number, number + sizeof number, values[i], std::chars_format::general, 10).ptr;
+                std::to_chars(number, number + sizeof number, (*values)[i], std::chars_format::general, 10).ptr;
             line.append(number, end);
         }
     }
     line += '\n';
-    csv.file << line;
+    csv->file << line;
 }
 
-void write_info(const std::string &path, const Parameters &p,
-                const std::vector<std::pair<std::string, std::string>> &info)
+void write_info(const char *path_text, const Parameters *p,
+                const std::vector<std::pair<std::string, std::string>> *info)
 {
+    const std::string path = path_text;
     std::ofstream file(path + ".info");
-    for (const auto &item : info)
+    for (const auto &item : *info)
         file << item.first << " = " << item.second << "\n";
     file << "# parameters used\n" << describe_parameters(p);
 }
 
-void write_result(const std::string &path, const Parameters &p, const SimulationResult &result)
+void write_result(const char *path_text, const Parameters *p, const SimulationResult *result)
 {
+    const std::string path = path_text;
     TimeBlock("write output");
     CsvFile csv;
-    open_csv(csv, path);
-    write_header(csv, result.columns);
-    for (const std::vector<double> &row : result.rows)
-        write_row(csv, row);
-    write_info(path, p, result.info);
-    if (result.stopped_early)
+    open_csv(&csv, path.c_str());
+    write_header(&csv, &result->columns);
+    for (const std::vector<double> &row : result->rows)
+        write_row(&csv, &row);
+    write_info(path.c_str(), p, &result->info);
+    if (result->stopped_early)
     {
-        std::cerr << "stopped at t = " << result.stop_time_s << " s: " << result.stop_reason << "\n";
+        std::cerr << "stopped at t = " << result->stop_time_s << " s: " << result->stop_reason << "\n";
     }
 }
 
@@ -110,7 +113,8 @@ int main(int argc, char **argv)
 {
     if (argc == 2 && std::string(argv[1]) == "--defaults")
     {
-        std::cout << parameter_table(Parameters());
+        const Parameters defaults{};
+        std::cout << parameter_table(&defaults);
         return 0;
     }
     // a calculation other than a run, named before the files
@@ -137,7 +141,7 @@ int main(int argc, char **argv)
         const std::string environment_path = argv[first + 1];
         const std::string output_path = argv[first + 2];
         if (parameter_path != "-")
-            read_parameter_file(parameter_path, parameters, "parameters");
+            read_parameter_file(parameter_path.c_str(), &parameters, "parameters");
         for (int i = first + 3; i < argc; ++i)
         {
             const std::string argument = argv[i];
@@ -146,11 +150,11 @@ int main(int argc, char **argv)
             {
                 if (i != first + 3)
                     throw std::invalid_argument("expected key=value: " + argument);
-                read_parameter_file(argument, parameters, "settings");
+                read_parameter_file(argument.c_str(), &parameters, "settings");
             }
             else
             {
-                set_parameter(parameters, argument.substr(0, equals), argument.substr(equals + 1));
+                set_parameter(&parameters, argument.substr(0, equals).c_str(), argument.substr(equals + 1).c_str());
             }
         }
 
@@ -159,7 +163,7 @@ int main(int argc, char **argv)
             std::vector<double> masses{parameters.standard_mass_g};
             if (environment_path != "-")
             {
-                const EnvironmentTable table = read_environment_table(environment_path, false, false);
+                const EnvironmentTable table = read_environment_table(environment_path.c_str(), false, false);
                 masses.clear();
                 for (const Conditions &row : table.rows)
                 {
@@ -167,7 +171,8 @@ int main(int argc, char **argv)
                     masses.push_back(std::isnan(mass) ? parameters.standard_mass_g : mass);
                 }
             }
-            write_result(output_path, parameters, body_geometry(parameters, masses));
+            const SimulationResult result = body_geometry(&parameters, &masses);
+            write_result(output_path.c_str(), &parameters, &result);
         }
         else if (environment_path == "-")
         {
@@ -175,16 +180,18 @@ int main(int argc, char **argv)
         }
         else if (calculation == "core_from_skin")
         {
-            write_result(output_path, parameters,
-                         core_from_skin(parameters, read_environment_table(environment_path, false)));
+            const EnvironmentTable table = read_environment_table(environment_path.c_str(), false);
+            const SimulationResult result = core_from_skin(&parameters, &table);
+            write_result(output_path.c_str(), &parameters, &result);
         }
         else
         {
             // time is needed by a transient run and mode given; the weather is optional in mode given
             const bool needs_time = parameters.mode == "transient" || parameters.mode == "given";
             const EnvironmentTable environment =
-                read_environment_table(environment_path, needs_time, parameters.mode != "given");
-            write_result(output_path, parameters, run_simulation(parameters, &environment));
+                read_environment_table(environment_path.c_str(), needs_time, parameters.mode != "given");
+            const SimulationResult result = run_simulation(&parameters, &environment);
+            write_result(output_path.c_str(), &parameters, &result);
         }
     }
     catch (const std::exception &error)

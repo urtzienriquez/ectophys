@@ -50,15 +50,15 @@ struct DrinkingWeather
 };
 
 // The water available at the surface in every hour of the weather (0-1).
-std::vector<double> drinking_water_by_hour(const Parameters &parameters, const ModelOptions &options,
-                                           const DrinkingWeather &weather);
+std::vector<double> drinking_water_by_hour(const Parameters *parameters, const ModelOptions *options,
+                                           const DrinkingWeather *weather);
 
 // Whether the animal drinks in the coming hour: thirsty below drinking_hydration_start,
 // until full when it already was, at or above CT_min.
-bool drinking_thirsty(const Parameters &parameters, bool was_thirsty, double hydration, double temperature_core_C);
+bool drinking_thirsty(const Parameters *parameters, bool was_thirsty, double hydration, double temperature_core_C);
 
 // m_d (kg/s), drinking = "rate", with the water available a and the hydration theta.
-double drinking_kg_s(const Parameters &parameters, double available, double hydration, double standard_mass_kg);
+double drinking_kg_s(const Parameters *parameters, double available, double hydration, double standard_mass_kg);
 
 } // namespace ectophys
 

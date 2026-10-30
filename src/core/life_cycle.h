@@ -36,7 +36,7 @@ enum class Stage
 };
 constexpr size_t stage_count = 4;
 const char *stage_name(Stage stage);
-Stage parse_stage(const std::string &name); // throws on another name
+Stage parse_stage(const char *name_text); // throws on another name
 
 struct Period
 {
@@ -55,29 +55,29 @@ struct LifeCycle
     {
         return stage_count + periods.size();
     }
-    const Parameters &set(size_t index) const
+    const Parameters *set(size_t index) const
     {
-        return index < stage_count ? stages[index] : periods[index - stage_count].parameters;
+        return &(index < stage_count ? stages[index] : periods[index - stage_count].parameters);
     }
 };
 
 // A life cycle of one animal: the same parameters at every stage, no periods.
-LifeCycle single_animal(const Parameters &parameters);
+LifeCycle single_animal(const Parameters *parameters);
 
 // Whether the parameters change through the life (stages differ, or periods).
-bool changes(const LifeCycle &cycle);
+bool changes(const LifeCycle *cycle);
 
 // The stage of an energy budget state.
-Stage life_stage(const EnergyBudget &budget, const DebState &state);
+Stage life_stage(const EnergyBudget *budget, const DebState *state);
 
 // Throws when the life cycle is not valid: stages that differ, or periods limited to
 // stages, without the energy budget; period hours of another length than the
 // microclimate (hours); settings, environment conditions or budget parameters that differ.
-void check_life_cycle(const LifeCycle &cycle, size_t hours);
+void check_life_cycle(const LifeCycle *cycle, size_t hours);
 
 // The parameter set of an hour: the first period that holds, otherwise the stage (the
 // stage is adult without the energy budget: budget and state null).
-size_t select_set(const LifeCycle &cycle, size_t hour, const EnergyBudget *budget, const DebState *state);
+size_t select_set(const LifeCycle *cycle, size_t hour, const EnergyBudget *budget, const DebState *state);
 
 } // namespace ectophys
 

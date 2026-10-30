@@ -88,16 +88,16 @@ struct Place
 };
 // the position of a place for its conditions (PlaceConditions): the shade at the surface,
 // the depth fraction in water
-inline double position(const Place &place)
+inline double position(const Place *place)
 {
-    return place.microhabitat.kind == MicrohabitatKind::water ? place.water_depth_fraction : place.shade_percent;
+    return place->microhabitat.kind == MicrohabitatKind::water ? place->water_depth_fraction : place->shade_percent;
 }
-bool same_place(const Place &a, const Place &b);
+bool same_place(const Place *a, const Place *b);
 // whether the animal stays on the same soil (the time since contact goes on)
-bool same_soil(const Place &a, const Place &b);
+bool same_soil(const Place *a, const Place *b);
 // a place in words, e.g. "the surface at 30% shade, parallel to the sun, water_conserving"
 // (to explain choices; the body state by its name unless usual)
-std::string describe_place(const Place &place, const Microclimate &climate, const ModelOptions &options);
+std::string describe_place(const Place *place, const Microclimate *climate, const ModelOptions *options);
 
 // The rules of an animal's behaviour: what its parameters fix, built once. Plain data; the
 // functions below decide with it.
@@ -110,7 +110,7 @@ struct BehaviourRules
     double water_depth_min = 0.0, water_depth_max = 1.0; // water_depth_range
     bool active_at_surface = true, active_in_water = false; // active_places
 };
-BehaviourRules make_behaviour_rules(const Parameters &parameters, const Animal &animal, const PlaceConditions &places);
+BehaviourRules make_behaviour_rules(const Parameters *parameters, const Animal *animal, const PlaceConditions *places);
 
 // An option and its prediction for the end of the hour.
 struct BehaviourOption
@@ -157,16 +157,16 @@ struct BehaviourMemory
 // microclimate), given the body state at time_s, the current place and the time since the
 // animal came onto its soil. `inputs` is what the body brings to an evaluation (its energy
 // budget, drinking), for the predictions; `rows`, the rows of places the run keeps.
-Place choose_place(const BehaviourRules &rules, BehaviourMemory &memory, const Animal &animal, const BodyInputs &inputs,
-                   const PlaceConditions &places, PlaceRows &rows, size_t hour, double time_s, double next_time_s,
-                   double temperature_core_C, double body_mass_kg, const Place &current, double time_since_contact_s,
-                   const BodyNodes &nodes = BodyNodes{});
+Place choose_place(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal, const BodyInputs *inputs,
+                   const PlaceConditions *places, PlaceRows *rows, size_t hour, double time_s, double next_time_s,
+                   double temperature_core_C, double body_mass_kg, const Place *current, double time_since_contact_s,
+                   const BodyNodes *nodes = nullptr);
 // The place of an animal in the water when the pond has dried (on_dry_pond = surface): the
 // dry bed, the surface at the shade of the parameters.
-Place dry_bed(const Animal &animal);
+Place dry_bed(const Animal *animal);
 // Whether the animal is active: in one of its active places (the surface, the water),
 // within its voluntary temperatures and above its voluntary minimum hydration.
-bool is_active(const BehaviourRules &rules, const Animal &animal, const Place &place, double temperature_core_C,
+bool is_active(const BehaviourRules *rules, const Animal *animal, const Place *place, double temperature_core_C,
                double body_mass_kg);
 
 } // namespace ectophys

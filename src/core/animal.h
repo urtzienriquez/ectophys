@@ -125,15 +125,15 @@ struct Animal
     bool has_limbs = false;  // appendages = limbs
 };
 
-Animal make_animal(const Parameters &parameters, double standard_mass_g);
+Animal make_animal(const Parameters *parameters, double standard_mass_g);
 // a new standard mass (the energy budget grows the body): the geometry of every posture
-void set_standard_mass(Animal &animal, double standard_mass_g);
+void set_standard_mass(Animal *animal, double standard_mass_g);
 // the body geometry, and the parameters, in a posture
-const BodyGeometry &geometry(const Animal &animal, const Posture &posture);
-const Parameters &parameters_in(const Animal &animal, const Posture &posture);
+const BodyGeometry *geometry(const Animal *animal, const Posture *posture);
+const Parameters *parameters_in(const Animal *animal, const Posture *posture);
 // the posture of an animal closest to one of another animal (of a life cycle): the same
 // orientation, and the body state of the same name, or its usual one
-Posture posture_like(const Animal &animal, const Posture &posture, const Animal &other);
+Posture posture_like(const Animal *animal, const Posture *posture, const Animal *other);
 
 // What the body brings to an evaluation besides its temperature and mass, which a run
 // changes from hour to hour.
@@ -175,37 +175,37 @@ struct StateLayout
 };
 StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, bool limbs);
 // the temperatures of the shell and the limbs in a state, for an animal that has them
-BodyNodes nodes_in(const Animal &animal, const StateLayout &layout, const double *state);
+BodyNodes nodes_in(const Animal *animal, const StateLayout *layout, const double *state);
 
 // Everything at one moment.
 // with_time_constant = false skips the time constant (not needed to integrate)
 // skin_guess: where to start solving Eq. 6 for T_s (physics/skin_balance.h; none: from
 // the inner node)
 // nodes: the temperatures of the shell and limbs, when the body has them (NaN: at T_c)
-Fluxes fluxes(const Animal &animal, const BodyInputs &inputs, const Conditions &conditions, double time_since_contact_s,
-              double temperature_core_C, double body_mass_kg, const Posture &posture, bool with_time_constant = true,
-              const SkinGuess &skin_guess = SkinGuess{}, const BodyNodes &nodes = BodyNodes{});
+Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions, double time_since_contact_s,
+              double temperature_core_C, double body_mass_kg, const Posture *posture, bool with_time_constant = true,
+              const SkinGuess *skin_guess = nullptr, const BodyNodes *nodes = nullptr);
 // The same with the shell and the limbs at their steady state for this core temperature.
-Fluxes fluxes_nodes_steady(const Animal &animal, const BodyInputs &inputs, const Conditions &conditions,
+Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
                            double time_since_contact_s, double temperature_core_C, double body_mass_kg,
-                           const Posture &posture, bool with_time_constant = true);
+                           const Posture *posture, bool with_time_constant = true);
 // The rates of every state of the layout (the right-hand side of the integration), from the
 // state and into the rates, each of layout.size values. skin_guess: on entry where to start
 // solving Eq. 6, on return the T_s found (and the slope there), for the next evaluation.
-void derivatives(const Animal &animal, const BodyInputs &inputs, const StateLayout &layout,
-                 const Conditions &conditions, double time_since_contact_s, const double *state, const Posture &posture,
-                 double *rates, SkinGuess &skin_guess);
+void derivatives(const Animal *animal, const BodyInputs *inputs, const StateLayout *layout,
+                 const Conditions *conditions, double time_since_contact_s, const double *state, const Posture *posture,
+                 double *rates, SkinGuess *skin_guess);
 
 // T_c at which dT_c/dt = 0 for fixed hydration (Tracy's steady-state predictions),
 // searched from a guess (NaN: the air temperature), for example the T_c of the moment.
 // The soil uptake is evaluated at the given time since contact (infinite = equilibrium).
-Fluxes steady_state(const Animal &animal, const BodyInputs &inputs, const Conditions &conditions, double hydration,
-                    double time_since_contact_s, const Posture &posture,
+Fluxes steady_state(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions, double hydration,
+                    double time_since_contact_s, const Posture *posture,
                     double temperature_core_guess_C = std::numeric_limits<double>::quiet_NaN());
 // T_c from Eq. 7 at steady state with a given (measured) skin temperature
 // (Tracy's Table 3 "dissection" of the core balance).
-double core_from_skin(const Animal &animal, const Conditions &conditions, double temperature_skin_C, double hydration,
-                      const Posture &posture);
+double core_from_skin(const Animal *animal, const Conditions *conditions, double temperature_skin_C, double hydration,
+                      const Posture *posture);
 
 } // namespace ectophys
 

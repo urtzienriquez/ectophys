@@ -25,18 +25,18 @@ namespace ectophys
 // Core to exposed skin, K_cs (W/K): Tracy's J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t, or
 // the uniform-generation conductance. Needs the areas and conduction_radius of the
 // geometry.
-double core_to_skin_conductance(const Parameters &parameters, const ModelOptions &options,
-                                const BodyGeometry &geometry);
+double core_to_skin_conductance(const Parameters *parameters, const ModelOptions *options,
+                                const BodyGeometry *geometry);
 
 // Substrate to core, K_vc (W/K), for tracy_hemisphere:
 // J/2 [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t; 0 for uniform_heat_generation, where it
 // depends on the substrate conductivity of the moment (substrate_to_core_conductance).
-double substrate_to_core_hemisphere_conductance(const Parameters &parameters, const ModelOptions &options,
-                                                const BodyGeometry &geometry);
+double substrate_to_core_hemisphere_conductance(const Parameters *parameters, const ModelOptions *options,
+                                                const BodyGeometry *geometry);
 
 // Substrate-to-core conductance K_vc (W/K) for the current substrate conductivity.
-double substrate_to_core_conductance(const Parameters &parameters, const ModelOptions &options,
-                                     const BodyGeometry &geometry, double substrate_conductivity_W_m_K);
+double substrate_to_core_conductance(const Parameters *parameters, const ModelOptions *options,
+                                     const BodyGeometry *geometry, double substrate_conductivity_W_m_K);
 
 } // namespace ectophys
 

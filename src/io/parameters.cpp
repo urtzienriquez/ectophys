@@ -13,8 +13,9 @@ namespace ectophys
 namespace
 {
 
-std::string trim(const std::string &text)
+std::string trim(const char *text_text)
 {
+    const std::string text = text_text;
     const size_t first = text.find_first_not_of(" \t\r\n");
     if (first == std::string::npos)
         return "";
@@ -22,13 +23,15 @@ std::string trim(const std::string &text)
     return text.substr(first, last - first + 1);
 }
 
-double to_number(const std::string &key, const std::string &value)
+double to_number(const char *key_text, const char *value_text)
 {
+    const std::string key = key_text;
+    const std::string value = value_text;
     try
     {
         size_t used = 0;
         const double number = std::stod(value, &used);
-        if (trim(value.substr(used)).empty())
+        if (trim(value.substr(used).c_str()).empty())
             return number;
     }
     catch (...)
@@ -37,8 +40,10 @@ double to_number(const std::string &key, const std::string &value)
     throw std::invalid_argument("parameter " + key + ": not a number: " + value);
 }
 
-bool to_bool(const std::string &key, const std::string &value)
+bool to_bool(const char *key_text, const char *value_text)
 {
+    const std::string key = key_text;
+    const std::string value = value_text;
     if (value == "true" || value == "TRUE" || value == "1" || value == "yes")
         return true;
     if (value == "false" || value == "FALSE" || value == "0" || value == "no")
@@ -46,45 +51,48 @@ bool to_bool(const std::string &key, const std::string &value)
     throw std::invalid_argument("parameter " + key + ": not true/false: " + value);
 }
 
-std::vector<double> to_numbers(const std::string &key, const std::string &value)
+std::vector<double> to_numbers(const char *key_text, const char *value_text)
 {
+    const std::string key = key_text;
+    const std::string value = value_text;
     std::vector<double> numbers;
     std::stringstream stream(value);
     std::string item;
     while (std::getline(stream, item, ','))
-        numbers.push_back(to_number(key, trim(item)));
+        numbers.push_back(to_number(key.c_str(), trim(item.c_str()).c_str()));
     return numbers;
 }
 
 // a list of names: comma-separated, each trimmed; empty items dropped (so "" is no names)
-std::vector<std::string> to_texts(const std::string &value)
+std::vector<std::string> to_texts(const char *value_text)
 {
+    const std::string value = value_text;
     std::vector<std::string> texts;
     std::stringstream stream(value);
     std::string item;
     while (std::getline(stream, item, ','))
     {
-        item = trim(item);
+        item = trim(item.c_str());
         if (!item.empty())
             texts.push_back(item);
     }
     return texts;
 }
 
-std::string join_texts(const std::vector<std::string> &texts)
+std::string join_texts(const std::vector<std::string> *texts)
 {
     std::string out;
-    for (size_t i = 0; i < texts.size(); ++i)
-        out += (i ? ", " : "") + texts[i];
+    for (size_t i = 0; i < texts->size(); ++i)
+        out += (i ? ", " : "") + (*texts)[i];
     return out;
 }
 
-std::string join(const std::vector<double> &values)
+std::string join(const std::vector<double> *values)
 {
     std::ostringstream out;
     out.precision(10);
-    for (size_t i = 0; i < values.size(); ++i)
-        out << (i ? ", " : "") << values[i];
+    for (size_t i = 0; i < values->size(); ++i)
+        out << (i ? ", " : "") << (*values)[i];
     return out.str();
 }
 
@@ -94,8 +102,8 @@ struct Entry
     std::string type; // number, numbers, flag, text or texts (a list of names)
     std::string group;
     std::string description;
-    std::function<void(Parameters &, const std::string &, const std::string &)> set;
-    std::function<std::string(const Parameters &)> get;
+    std::function<void(Parameters *, const char *, const char *)> set;
+    std::function<std::string(const Parameters *)> get;
 };
 
 std::string number_text(double value)
@@ -109,36 +117,36 @@ std::string number_text(double value)
 #define NUMBER(name, group, text)                                                                                      \
     Entry                                                                                                              \
     {                                                                                                                  \
-        #name, "number", group, text, [](Parameters &p, const std::string &k, const std::string &v)                    \
-        { p.name = to_number(k, v); }, [](const Parameters &p) { return number_text(p.name); }                         \
+        #name, "number", group, text, [](Parameters *p, const char *k, const char *v)                                  \
+        { p->name = to_number(k, v); }, [](const Parameters *p) { return number_text(p->name); }                       \
     }
 #define FLAG(name, group, text)                                                                                        \
     Entry                                                                                                              \
     {                                                                                                                  \
-        #name, "flag", group, text, [](Parameters &p, const std::string &k, const std::string &v)                      \
-        { p.name = to_bool(k, v); }, [](const Parameters &p) { return std::string(p.name ? "true" : "false"); }        \
+        #name, "flag", group, text, [](Parameters *p, const char *k, const char *v)                                    \
+        { p->name = to_bool(k, v); }, [](const Parameters *p) { return std::string(p->name ? "true" : "false"); }      \
     }
 #define TEXT(name, group, text)                                                                                        \
     Entry                                                                                                              \
     {                                                                                                                  \
-        #name, "text", group, text, [](Parameters &p, const std::string &, const std::string &v) { p.name = v; },      \
-            [](const Parameters &p) { return p.name; }                                                                 \
+        #name, "text", group, text, [](Parameters *p, const char *, const char *v) { p->name = v; },                   \
+            [](const Parameters *p) { return p->name; }                                                                \
     }
 #define NUMBERS(name, group, text)                                                                                     \
     Entry                                                                                                              \
     {                                                                                                                  \
-        #name, "numbers", group, text, [](Parameters &p, const std::string &k, const std::string &v)                   \
-        { p.name = to_numbers(k, v); }, [](const Parameters &p) { return join(p.name); }                               \
+        #name, "numbers", group, text, [](Parameters *p, const char *k, const char *v)                                 \
+        { p->name = to_numbers(k, v); }, [](const Parameters *p) { return join(&p->name); }                            \
     }
 #define TEXTS(name, group, text)                                                                                       \
     Entry                                                                                                              \
     {                                                                                                                  \
-        #name, "texts", group, text, [](Parameters &p, const std::string &, const std::string &v)                      \
-        { p.name = to_texts(v); }, [](const Parameters &p) { return join_texts(p.name); }                              \
+        #name, "texts", group, text, [](Parameters *p, const char *, const char *v)                                    \
+        { p->name = to_texts(v); }, [](const Parameters *p) { return join_texts(&p->name); }                           \
     }
 
 // Every parameter, in a documented order. The defaults are Tracy's (1976) leopard frog.
-const std::vector<Entry> &entries()
+const std::vector<Entry> *entries()
 {
     static const std::vector<Entry> list = {
         // run control
@@ -351,18 +359,20 @@ const std::vector<Entry> &entries()
               "what the animal regulates by choosing its place every hour (needs a microclimate): temperature (its "
               "body temperature in the target range) and/or water (its hydration above the voluntary minimum); none "
               "given = no behaviour",
-              [](Parameters &p, const std::string &k, const std::string &v)
+              [](Parameters *p, const char *k_text, const char *v_text)
               {
-                  p.thermoregulation = p.hydroregulation = false;
-                  for (const std::string &need : to_texts(v))
+                  const std::string k = k_text;
+                  const std::string v = v_text;
+                  p->thermoregulation = p->hydroregulation = false;
+                  for (const std::string &need : to_texts(v.c_str()))
                   {
                       if (need == "temperature")
                       {
-                          p.thermoregulation = true;
+                          p->thermoregulation = true;
                       }
                       else if (need == "water")
                       {
-                          p.hydroregulation = true;
+                          p->hydroregulation = true;
                       }
                       else
                       {
@@ -370,14 +380,14 @@ const std::vector<Entry> &entries()
                       }
                   }
               },
-              [](const Parameters &p)
+              [](const Parameters *p)
               {
                   std::vector<std::string> needs;
-                  if (p.thermoregulation)
+                  if (p->thermoregulation)
                       needs.push_back("temperature");
-                  if (p.hydroregulation)
+                  if (p->hydroregulation)
                       needs.push_back("water");
-                  return join_texts(needs);
+                  return join_texts(&needs);
               }},
         NUMBER(temperature_preferred_C, "behaviour", "preferred body temperature T_pref (C)"),
         NUMBER(temperature_voluntary_min_C, "behaviour", "voluntary minimum body temperature (C)"),
@@ -485,26 +495,30 @@ const std::vector<Entry> &entries()
               "model) or romoli (the standard model with the metamorphosis climax, in which the tadpole does not feed "
               "and recycles structure into reserve at constant reserve density, and kappa(T) from birth to the end of "
               "the climax; Romoli et al. 2025)",
-              [](Parameters &p, const std::string &k, const std::string &v)
+              [](Parameters *p, const char *k_text, const char *v_text)
               {
+                  const std::string k = k_text;
+                  const std::string v = v_text;
                   if (v != "none" && v != "std" && v != "romoli")
                   {
                       throw std::invalid_argument(k + " must be none, std or romoli: " + v);
                   }
-                  p.deb = v != "none";
-                  p.deb_model = v == "none" ? "std" : v;
+                  p->deb = v != "none";
+                  p->deb_model = v == "none" ? "std" : v;
               },
-              [](const Parameters &p) { return p.deb ? p.deb_model : std::string("none"); }},
+              [](const Parameters *p) { return p->deb ? p->deb_model : std::string("none"); }},
         Entry{"feeding", "text", "deb",
               "how food is assimilated: direct (while foraging) or stomach (food passes through a stomach, so the "
               "animal assimilates while not foraging; NicheMapR's gut model)",
-              [](Parameters &p, const std::string &k, const std::string &v)
+              [](Parameters *p, const char *k_text, const char *v_text)
               {
+                  const std::string k = k_text;
+                  const std::string v = v_text;
                   if (v != "direct" && v != "stomach")
                       throw std::invalid_argument(k + " must be direct or stomach: " + v);
-                  p.deb_gut = v == "stomach";
+                  p->deb_gut = v == "stomach";
               },
-              [](const Parameters &p) { return std::string(p.deb_gut ? "stomach" : "direct"); }},
+              [](const Parameters *p) { return std::string(p->deb_gut ? "stomach" : "direct"); }},
         TEXT(deb_start, "deb", "initial state: egg, birth, puberty (reached at constant food f) or given"),
         NUMBER(deb_reserve_scaled_initial, "deb", "given start: scaled reserve density e"),
         NUMBER(deb_structure_initial_cm3, "deb", "given start: structural volume V (cm3)"),
@@ -645,7 +659,7 @@ const std::vector<Entry> &entries()
               "range): surface, retreat and/or water (e.g. water for pond-breeding amphibians)"),
         NUMBER(deb_faeces_water, "deb", "water fraction of the wet faeces"),
         NUMBER(deb_urine_water, "deb", "water fraction of the urine (nitrogenous waste plus water)")};
-    return list;
+    return &list;
 }
 
 #undef NUMBER
@@ -654,9 +668,10 @@ const std::vector<Entry> &entries()
 #undef NUMBERS
 #undef TEXTS
 
-const Entry *find_entry(const std::string &key)
+const Entry *find_entry(const char *key_text)
 {
-    for (const Entry &entry : entries())
+    const std::string key = key_text;
+    for (const Entry &entry : *entries())
     {
         if (entry.name == key)
             return &entry;
@@ -666,16 +681,19 @@ const Entry *find_entry(const std::string &key)
 
 } // namespace
 
-void set_parameter(Parameters &parameters, const std::string &key, const std::string &value)
+void set_parameter(Parameters *parameters, const char *key_text, const char *value_text)
 {
-    const Entry *entry = find_entry(key);
+    const std::string key = key_text;
+    const std::string value = value_text;
+    const Entry *entry = find_entry(key.c_str());
     if (entry == nullptr)
         throw std::invalid_argument("unknown parameter: " + key);
-    entry->set(parameters, key, value);
+    entry->set(parameters, key.c_str(), value.c_str());
 }
 
-void read_parameter_file(const std::string &path, Parameters &parameters, const char *kind)
+void read_parameter_file(const char *path_text, Parameters *parameters, const char *kind)
 {
+    const std::string path = path_text;
     std::ifstream file(path);
     if (!file)
         throw std::runtime_error("cannot open parameter file: " + path);
@@ -687,7 +705,7 @@ void read_parameter_file(const std::string &path, Parameters &parameters, const 
         const size_t comment = line.find('#');
         if (comment != std::string::npos)
             line = line.substr(0, comment);
-        line = trim(line);
+        line = trim(line.c_str());
         if (line.empty())
             continue;
         const size_t equals = line.find('=');
@@ -695,34 +713,36 @@ void read_parameter_file(const std::string &path, Parameters &parameters, const 
         {
             throw std::runtime_error(path + ":" + std::to_string(line_number) + ": expected key = value");
         }
-        const std::string key = trim(line.substr(0, equals));
-        if (kind && std::string(parameter_kind(key)) != kind)
+        const std::string key = trim(line.substr(0, equals).c_str());
+        if (kind && std::string(parameter_kind(key.c_str())) != kind)
         {
-            const auto what = [](const std::string &k)
+            const auto what = [](const char *k_text)
             {
+                const std::string k = k_text;
                 return k == "parameters" ? "a parameter of the animal"
                        : k == "settings" ? "a setting of the run"
                                          : "a condition of the environment";
             };
             throw std::runtime_error(path + ":" + std::to_string(line_number) + ": " + key + " is " +
-                                     what(parameter_kind(key)) + ", not " + what(kind));
+                                     what(parameter_kind(key.c_str())) + ", not " + what(kind));
         }
-        set_parameter(parameters, key, trim(line.substr(equals + 1)));
+        set_parameter(parameters, key.c_str(), trim(line.substr(equals + 1).c_str()).c_str());
     }
 }
 
-std::string describe_parameters(const Parameters &parameters)
+std::string describe_parameters(const Parameters *parameters)
 {
     std::ostringstream out;
-    for (const Entry &entry : entries())
+    for (const Entry &entry : *entries())
     {
         out << entry.name << " = " << entry.get(parameters) << "\n";
     }
     return out.str();
 }
 
-const char *parameter_kind(const std::string &name)
+const char *parameter_kind(const char *name_text)
 {
+    const std::string name = name_text;
     // the modeller's choices: how the run is solved, which processes are simulated, the
     // physics formulations not fitted to an animal, the starting state, and what to do at
     // lethal dehydration or when the pond dries (the usual place is a trait of the animal)
@@ -801,24 +821,24 @@ const char *parameter_kind(const std::string &name)
     return "parameters"; // the modelled animal
 }
 
-std::string first_difference(const Parameters &a, const Parameters &b, bool (*compared)(const std::string &name))
+std::string first_difference(const Parameters *a, const Parameters *b, bool (*compared)(const char *name))
 {
-    for (const Entry &entry : entries())
+    for (const Entry &entry : *entries())
     {
-        if (compared(entry.name) && entry.get(a) != entry.get(b))
+        if (compared(entry.name.c_str()) && entry.get(a) != entry.get(b))
             return entry.name;
     }
     return "";
 }
 
-std::string parameter_table(const Parameters &parameters)
+std::string parameter_table(const Parameters *parameters)
 {
     std::ostringstream out;
     out << "name\tkind\ttype\tgroup\tdefault\tdescription\n";
-    for (const Entry &entry : entries())
+    for (const Entry &entry : *entries())
     {
-        out << entry.name << "\t" << parameter_kind(entry.name) << "\t" << entry.type << "\t" << entry.group << "\t"
-            << entry.get(parameters) << "\t" << entry.description << "\n";
+        out << entry.name << "\t" << parameter_kind(entry.name.c_str()) << "\t" << entry.type << "\t" << entry.group
+            << "\t" << entry.get(parameters) << "\t" << entry.description << "\n";
     }
     return out.str();
 }

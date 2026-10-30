@@ -59,9 +59,9 @@ struct SolverOptions
 };
 
 using DerivativeFunction =
-    std::function<void(double time, const std::vector<double> &state, std::vector<double> &rates)>;
+    std::function<void(double time, const std::vector<double> *state, std::vector<double> *rates)>;
 // The event happens where this function first becomes negative.
-using StopFunction = std::function<double(const std::vector<double> &state)>;
+using StopFunction = std::function<double(const std::vector<double> *state)>;
 
 enum class IntegrationOutcome
 {
@@ -114,13 +114,13 @@ OdeIntegrator make_ode_integrator(DerivativeFunction derivatives, StopFunction s
 // (after make_ode_integrator() or set_state()). A trial step in which the derivative
 // function throws (for example at an unphysical intermediate state of a too long step) is
 // rejected and retried shorter.
-IntegrationOutcome advance_to(OdeIntegrator &integrator, double target_time);
+IntegrationOutcome advance_to(OdeIntegrator *integrator, double target_time);
 // Replaces the state at the current time (for example after an event); the integration
 // continues from it with the same step size.
-void set_state(OdeIntegrator &integrator, const std::vector<double> &state);
+void set_state(OdeIntegrator *integrator, const std::vector<double> *state);
 // Starts the step-size control again from the initial step (when the dynamics change, for
 // example when the derivative function changes).
-void restart_step(OdeIntegrator &integrator);
+void restart_step(OdeIntegrator *integrator);
 
 } // namespace ectophys
 

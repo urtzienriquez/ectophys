@@ -11,12 +11,14 @@ namespace
 // the values every set must share: the settings, the environment conditions, and the
 // parameters of the energy budget (not the half-saturation coefficient deb_K, which only
 // turns the food density into the functional response of the animal of the hour)
-bool shared(const std::string &name)
+bool shared(const char *name_text)
 {
-    return std::string(parameter_kind(name)) != "parameters" || (name.compare(0, 4, "deb_") == 0 && name != "deb_K");
+    const std::string name = name_text;
+    return std::string(parameter_kind(name.c_str())) != "parameters" ||
+           (name.compare(0, 4, "deb_") == 0 && name != "deb_K");
 }
 
-bool every(const std::string &)
+bool every(const char *)
 {
     return true;
 }
@@ -39,8 +41,9 @@ const char *stage_name(Stage stage)
     return "";
 }
 
-Stage parse_stage(const std::string &name)
+Stage parse_stage(const char *name_text)
 {
+    const std::string name = name_text;
     if (name == "embryo")
         return Stage::embryo;
     if (name == "larva")
@@ -52,50 +55,50 @@ Stage parse_stage(const std::string &name)
     throw std::invalid_argument("stage must be embryo, larva, juvenile or adult, not " + name);
 }
 
-LifeCycle single_animal(const Parameters &parameters)
+LifeCycle single_animal(const Parameters *parameters)
 {
     LifeCycle cycle;
-    cycle.stages.fill(parameters);
+    cycle.stages.fill(*parameters);
     return cycle;
 }
 
-bool changes(const LifeCycle &cycle)
+bool changes(const LifeCycle *cycle)
 {
-    if (!cycle.periods.empty())
+    if (!cycle->periods.empty())
         return true;
     for (size_t i = 1; i < stage_count; ++i)
     {
-        if (!first_difference(cycle.stages[0], cycle.stages[i], every).empty())
+        if (!first_difference(&cycle->stages[0], &cycle->stages[i], every).empty())
             return true;
     }
     return false;
 }
 
-Stage life_stage(const EnergyBudget &budget, const DebState &state)
+Stage life_stage(const EnergyBudget *budget, const DebState *state)
 {
     const int stage = life_stage_index(budget, state); // 0 embryo (E_H < E_Hb), 1 juvenile, 2 adult (E_H >= E_Hp)
     if (stage == 0)
         return Stage::embryo;
     if (stage == 2)
         return Stage::adult;
-    const double metamorphosis = budget.parameters.deb_E_Hj;
-    return metamorphosis > 0.0 && state.maturity_J < metamorphosis ? Stage::larva : Stage::juvenile;
+    const double metamorphosis = budget->parameters.deb_E_Hj;
+    return metamorphosis > 0.0 && state->maturity_J < metamorphosis ? Stage::larva : Stage::juvenile;
 }
 
-void check_life_cycle(const LifeCycle &cycle, size_t hours)
+void check_life_cycle(const LifeCycle *cycle, size_t hours)
 {
-    const Parameters &first = cycle.stages[0];
+    const Parameters &first = cycle->stages[0];
     bool staged = false;
     for (size_t i = 1; i < stage_count; ++i)
     {
-        staged = staged || !first_difference(first, cycle.stages[i], every).empty();
+        staged = staged || !first_difference(&first, &cycle->stages[i], every).empty();
     }
     if (staged && !first.deb)
     {
         throw std::invalid_argument(
             "stages with different parameters need the energy budget (deb = std or romoli), which sets the stage");
     }
-    for (const Period &period : cycle.periods)
+    for (const Period &period : cycle->periods)
     {
         if (period.hours.size() != hours)
         {
@@ -108,13 +111,13 @@ void check_life_cycle(const LifeCycle &cycle, size_t hours)
                                         ": stages need the energy budget (deb = std or romoli)");
         }
     }
-    for (size_t i = 1; i < cycle.sets(); ++i)
+    for (size_t i = 1; i < cycle->sets(); ++i)
     {
-        const std::string different = first_difference(first, cycle.set(i), shared);
+        const std::string different = first_difference(&first, cycle->set(i), shared);
         if (!different.empty())
         {
             const std::string which = i < stage_count ? std::string("stage ") + stage_name(static_cast<Stage>(i))
-                                                      : "period " + cycle.periods[i - stage_count].name;
+                                                      : "period " + cycle->periods[i - stage_count].name;
             throw std::invalid_argument(
                 which + ": " + different +
                 " differs; the stages and periods share the settings, the environment conditions "
@@ -127,14 +130,13 @@ void check_life_cycle(const LifeCycle &cycle, size_t hours)
     }
 }
 
-size_t select_set(const LifeCycle &cycle, size_t hour, const EnergyBudget *budget, const DebState *state)
+size_t select_set(const LifeCycle *cycle, size_t hour, const EnergyBudget *budget, const DebState *state)
 {
     // an embryo carried by its mother (viviparous) is in the body of an adult: the adult's set
-    const Stage stage =
-        budget && state && !carried_by_mother(*budget, *state) ? life_stage(*budget, *state) : Stage::adult;
-    for (size_t i = 0; i < cycle.periods.size(); ++i)
+    const Stage stage = budget && state && !carried_by_mother(budget, state) ? life_stage(budget, state) : Stage::adult;
+    for (size_t i = 0; i < cycle->periods.size(); ++i)
     {
-        const Period &period = cycle.periods[i];
+        const Period &period = cycle->periods[i];
         if (hour >= period.hours.size() || !period.hours[hour])
             continue;
         bool applies = period.stages.empty();

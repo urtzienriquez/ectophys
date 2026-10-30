@@ -122,15 +122,15 @@ struct TimeInterval
     size_t upper;
     Position position;
 };
-TimeInterval find_time_interval(const std::vector<double> &times, double time_s);
+TimeInterval find_time_interval(const std::vector<double> *times, double time_s);
 
 // Linear interpolation between two rows (missing and infinite values are not
 // interpolated: the nearer row is used), at time_s.
-Conditions interpolate_conditions(const Conditions &a, const Conditions &b, double time_s);
+Conditions interpolate_conditions(const Conditions *a, const Conditions *b, double time_s);
 
 // The conditions of one row given as (column name, value) pairs; columns not given or NaN
 // take their defaults, as in the table.
-Conditions conditions_from_row(const std::vector<std::pair<const char *, double>> &row);
+Conditions conditions_from_row(const std::vector<std::pair<const char *, double>> *row);
 
 // The environment of a run as a table: one row of conditions per time, and the times
 // again, contiguous for the search of conditions_at().
@@ -141,12 +141,12 @@ struct EnvironmentTable
 };
 // from a CSV file; needs_weather = false: the air temperature, humidity and wind are not
 // required (mode given)
-EnvironmentTable read_environment_table(const std::string &csv_path, bool needs_time, bool needs_weather = true);
+EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_time, bool needs_weather = true);
 // from named columns in memory (used by the R interface); same names and defaults
-EnvironmentTable environment_table(const std::map<std::string, std::vector<double>> &columns, bool needs_time,
+EnvironmentTable environment_table(const std::map<std::string, std::vector<double>> *columns, bool needs_time,
                                    bool needs_weather = true);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.
-Conditions conditions_at(const EnvironmentTable &table, double time_s);
+Conditions conditions_at(const EnvironmentTable *table, double time_s);
 
 } // namespace ectophys
 

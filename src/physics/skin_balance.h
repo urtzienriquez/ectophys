@@ -63,9 +63,9 @@ struct SkinGuess
     double temperature_C = std::numeric_limits<double>::quiet_NaN();
     double slope_W_K = std::numeric_limits<double>::quiet_NaN();
 };
-inline SkinGuess guess_from(const SkinBalance &solved)
+inline SkinGuess guess_from(const SkinBalance *solved)
 {
-    return {solved.temperature_skin_C, solved.residual_slope_W_K};
+    return {solved->temperature_skin_C, solved->residual_slope_W_K};
 }
 
 // The parts of Eq. 6 that do not depend on T_s, for a given environment, core
@@ -96,14 +96,14 @@ struct SkinBalanceInputs
     // submerged part (water_light = attenuated; 0 with none)
     double submerged_solar_share = 0.0;
 };
-SkinBalanceInputs prepare_skin_balance(const Parameters &parameters, const ModelOptions &options,
-                                       const BodyGeometry &geometry, const Conditions &conditions, const AirState &air,
+SkinBalanceInputs prepare_skin_balance(const Parameters *parameters, const ModelOptions *options,
+                                       const BodyGeometry *geometry, const Conditions *conditions, const AirState *air,
                                        double temperature_core_C, double body_water_potential_J_kg);
-SkinBalance evaluate_skin_balance(const SkinBalanceInputs &inputs, double temperature_skin_C);
+SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, double temperature_skin_C);
 // Solves Eq. 6 for T_s, from a guess (for example that of the previous solve, which
 // takes the fewest evaluations of the balance) or, without one, from the temperature of
 // the inner node.
-SkinBalance solve_skin_balance(const SkinBalanceInputs &inputs, const SkinGuess &guess = SkinGuess{});
+SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const SkinGuess *guess = nullptr);
 
 } // namespace ectophys
 

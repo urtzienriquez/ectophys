@@ -57,8 +57,8 @@ struct AbsorbedRadiation
     double longwave_ground; // alpha F A_lower R_g, W
     double total;           // Q_abs, W
 };
-AbsorbedRadiation absorbed_radiation(const Parameters &parameters, const ModelOptions &options,
-                                     const BodyGeometry &geometry, const Conditions &conditions, const AirState &air);
+AbsorbedRadiation absorbed_radiation(const Parameters *parameters, const ModelOptions *options,
+                                     const BodyGeometry *geometry, const Conditions *conditions, const AirState *air);
 
 // Brunt (1932) clear-sky thermal radiation, as Tracy used it:
 //   R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb

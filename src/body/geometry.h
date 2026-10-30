@@ -28,7 +28,7 @@ struct Posture
     size_t body_state = 0;
 };
 // The posture of the parameters (orientation, body_state).
-Posture default_posture(const Parameters &parameters, const ModelOptions &options);
+Posture default_posture(const Parameters *parameters, const ModelOptions *options);
 
 struct BodyGeometry
 {
@@ -59,13 +59,13 @@ struct BodyGeometry
 // exposed area must stay positive, exposed plus contact at most the total area, and a
 // silhouette at most half the visible area (every line of sight through the body crosses
 // its surface at least twice).
-BodyGeometry compute_body_geometry(const Parameters &parameters, const ModelOptions &options, double standard_mass_g);
-BodyGeometry compute_body_geometry(const Parameters &parameters, const ModelOptions &options, double standard_mass_g,
-                                   const Posture &posture);
+BodyGeometry compute_body_geometry(const Parameters *parameters, const ModelOptions *options, double standard_mass_g);
+BodyGeometry compute_body_geometry(const Parameters *parameters, const ModelOptions *options, double standard_mass_g,
+                                   const Posture *posture);
 
 // Silhouette area receiving the direct beam, m2: Tracy's Eq. 11 at the zenith angle for
 // allometric with silhouette = zenith, otherwise the area for the orientation of the posture.
-double silhouette_area(const Parameters &parameters, const ModelOptions &options, const BodyGeometry &geometry,
+double silhouette_area(const Parameters *parameters, const ModelOptions *options, const BodyGeometry *geometry,
                        double zenith_deg);
 
 } // namespace ectophys

@@ -45,9 +45,9 @@ const int integrated_variables = batch_v;
 struct WithBatch
 {
     double y[number_of_variables] = {};
-    explicit WithBatch(const std::vector<double> &integrated)
+    explicit WithBatch(const std::vector<double> *integrated)
     {
-        std::copy(integrated.begin(), integrated.end(), y);
+        std::copy(integrated->begin(), integrated->end(), y);
     }
 };
 
@@ -73,14 +73,14 @@ void check_fraction(double value, const char *name)
 // [E_G], k_J, the temperatures, the ageing) do not change:
 //   {p_Am}, {p_Xm} -> z {p_Am}, z {p_Xm};  E_H^b, E_H^j, E_H^GS42, E_H^p -> z^3 E_H;
 //   E_0 (when given) -> z^4 E_0 (computed, it follows from the other parameters)
-Parameters zoomed(const Parameters &given)
+Parameters zoomed(const Parameters *given)
 {
-    if (given.deb_zoom == 1.0)
-        return given;
-    if (!(given.deb_zoom > 0.0) || !std::isfinite(given.deb_zoom))
+    if (given->deb_zoom == 1.0)
+        return *given;
+    if (!(given->deb_zoom > 0.0) || !std::isfinite(given->deb_zoom))
         throw std::invalid_argument("deb_zoom must be positive");
-    Parameters p = given;
-    const double z = given.deb_zoom, z3 = z * z * z;
+    Parameters p = *given;
+    const double z = given->deb_zoom, z3 = z * z * z;
     p.deb_p_Am *= z;
     p.deb_p_Xm *= z;
     p.deb_E_Hb *= z3;
@@ -99,13 +99,13 @@ struct Rates
     bool buffer_exhausted; // the batch drew the buffer's gain alone (reproduction.h)
 };
 
-Allocation allocation(const EnergyBudget &b, double maturity_J, double temperature_C)
+Allocation allocation(const EnergyBudget *b, double maturity_J, double temperature_C)
 {
-    const Parameters &p = b.parameters;
-    if (b.model == DebModel::standard || maturity_J < p.deb_E_Hb || maturity_J >= p.deb_E_Hj)
-        return b.standard;
+    const Parameters &p = b->parameters;
+    if (b->model == DebModel::standard || maturity_J < p.deb_E_Hb || maturity_J >= p.deb_E_Hj)
+        return b->standard;
     // romoli, from birth (Gosner stage 25) to the end of the climax (46); the climax from E_H^GS42
-    Allocation a = b.standard;
+    Allocation a = b->standard;
     a.climax = maturity_J >= p.deb_E_Hc;
     if (p.deb_b_N != 0.0)
     {
@@ -113,18 +113,21 @@ Allocation allocation(const EnergyBudget &b, double maturity_J, double temperatu
         const double t = celsius_to_kelvin(temperature_C);
         a.kappa = 1.0 / (1.0 + (1.0 - p.deb_kap) / p.deb_kap * std::exp(-p.deb_b_N * (p.deb_T_ref - t) / p.deb_T_ref));
         // g = [E_G] / (kappa [E_m]), L_m = kappa {p_Am} / [p_M]
-        a.investment_ratio = p.deb_E_G / (a.kappa * b.reserve_density_max);
+        a.investment_ratio = p.deb_E_G / (a.kappa * b->reserve_density_max);
         a.length_max = a.kappa * p.deb_p_Am / p.deb_p_M;
     }
     return a;
 }
 
-Rates derivatives(const EnergyBudget &b, const double *y, double assimilation_J_d, int stage, double correction,
-                  const Allocation &a, const BatchFilling &filling = BatchFilling{})
+Rates derivatives(const EnergyBudget *b, const double *y, double assimilation_J_d, int stage, double correction,
+                  const Allocation *a, const BatchFilling *filling = nullptr)
 {
-    const Parameters &p = b.parameters;
-    const double em = b.reserve_density_max, g = a.investment_ratio, lm = a.length_max, lt = b.length_heating;
-    const double v = p.deb_v, kappa = a.kappa;
+    const BatchFilling no_filling{}; // filling not given: no batch being filled
+    if (!filling)
+        filling = &no_filling;
+    const Parameters &p = b->parameters;
+    const double em = b->reserve_density_max, g = a->investment_ratio, lm = a->length_max, lt = b->length_heating;
+    const double v = p.deb_v, kappa = a->kappa;
     const double reserve = std::max(y[reserve_v], 0.0), length = std::max(y[length_v], 0.0);
     const double l2 = length * length, l3 = l2 * length;
     Rates r{};
@@ -144,7 +147,7 @@ Rates derivatives(const EnergyBudget &b, const double *y, double assimilation_J_
     const double allocation = (1.0 - kappa) * mobilisation - maturity_maintenance;
     r.d[reserve_v] = assimilation_J_d - mobilisation; // dE/dt = p_A - p_C
     double from_buffer = 0.0, burnt = 0.0;            // deficits paid from E_R or by burning structure
-    if (a.climax)
+    if (a->climax)
     {
         // romoli, the climax (no food): structure recycled to reserve at E / V constant,
         // p_L = (E p_G / [E_G] + V p_C) / (E + [E_G] kappa_V V)  (Romoli et al. Eq. 4), p_G = kappa p_C - p_S;
@@ -191,12 +194,12 @@ Rates derivatives(const EnergyBudget &b, const double *y, double assimilation_J_
             r.d[reproduction_v] = p.deb_kap_R * allocation;
         }
         paying -= from_buffer;
-        if (filling.on)
+        if (filling->on)
         {
             // the batch is prepared from the buffer (reproduction.h, batch_draw())
-            const BatchDraw draw =
-                batch_draw(b.reproduction, {kappa, em, v, g, p.deb_p_M / p.deb_E_G, p.deb_k_J * p.deb_E_Hp, length,
-                                            y[reproduction_v], allocation, filling.lambda, filling.step_d});
+            const BatchInputs inputs{kappa,  em, v, g, p.deb_p_M / p.deb_E_G, p.deb_k_J * p.deb_E_Hp, length,
+                                     y[reproduction_v], allocation, filling->lambda, filling->step_d};
+            const BatchDraw draw = batch_draw(&b->reproduction, &inputs);
             r.d[reproduction_v] -= draw.rate_J_d;
             r.d[batch_v] += draw.rate_J_d;
             r.buffer_exhausted = draw.buffer_exhausted;
@@ -208,7 +211,7 @@ Rates derivatives(const EnergyBudget &b, const double *y, double assimilation_J_
     }
     if (burnt > 0.0 && length > 0.0)
     {
-        r.d[length_v] = -burnt / (b.mass_balance.structure_energy_J_cm3 * 3.0 * l2);
+        r.d[length_v] = -burnt / (b->mass_balance.structure_energy_J_cm3 * 3.0 * l2);
     }
     // ageing after birth, Eq. 6.2, printed dq/dt = (q L^3 / L_m^3 s_G + h_a) e (v / L - r) - r q,
     // dh/dt = q - r h; here with r = (dV/dt) / V = 3 (dL/dt) / L, h_a c^2, and the hazard and
@@ -219,7 +222,7 @@ Rates derivatives(const EnergyBudget &b, const double *y, double assimilation_J_
         const double specific_growth = 3.0 * r.d[length_v] / length;
         const double e = reserve / (em * l3);
         const double q = y[ageing_v], h = y[hazard_v];
-        const double lm_ageing = b.length_max;
+        const double lm_ageing = b->length_max;
         r.d[ageing_v] = (q * (l3 / (lm_ageing * lm_ageing * lm_ageing)) * p.deb_s_G + p.deb_h_a * c * c) * e *
                             (v / length - specific_growth) -
                         specific_growth * q;
@@ -235,17 +238,17 @@ Rates derivatives(const EnergyBudget &b, const double *y, double assimilation_J_
 
 // The mean assimilation (J/d) over a step of tau physiological days in which the animal
 // forages or not; with a stomach, the stomach is updated.
-double assimilation_and_stomach(const EnergyBudget &b, DebState &s, double tau, bool foraging, double food_f,
-                                double &eaten_J)
+double assimilation_and_stomach(const EnergyBudget *b, DebState *s, double tau, bool foraging, double food_f,
+                                double *eaten_J)
 {
-    const Parameters &p = b.parameters;
-    const double l2 = s.length_cm * s.length_cm;
+    const Parameters &p = b->parameters;
+    const double l2 = s->length_cm * s->length_cm;
     if (!p.deb_gut)
     {
         // Eq. 2.3, as printed p_A = {p_Am} f L^2, f = X / (K + X); here while foraging, with
         // f = deb_f X / (X + K) (energy_budget.h)
         const double assimilation = (foraging ? p.deb_p_Am * food_f * l2 : 0.0);
-        eaten_J = assimilation / p.deb_kap_X * tau;
+        *eaten_J = assimilation / p.deb_kap_X * tau;
         return assimilation;
     }
     // stomach: ingestion I = {p_Xm} f L^2 while foraging, processing D = {p_Am} L^2 / kappa_X,
@@ -253,8 +256,8 @@ double assimilation_and_stomach(const EnergyBudget &b, DebState &s, double tau, 
     // the animal eats only what is processed) or empty (then the gut processes what is eaten)
     const double ingestion = (foraging ? p.deb_p_Xm * food_f * l2 : 0.0);
     const double processing = p.deb_p_Am * l2 / p.deb_kap_X;
-    const double capacity = p.deb_E_sm * l2 * s.length_cm;
-    const double content = std::min(std::max(s.stomach_J, 0.0), capacity);
+    const double capacity = p.deb_E_sm * l2 * s->length_cm;
+    const double content = std::min(std::max(s->stomach_J, 0.0), capacity);
     const double net = ingestion - processing;
     double processed;
     if (net >= 0.0)
@@ -263,28 +266,28 @@ double assimilation_and_stomach(const EnergyBudget &b, DebState &s, double tau, 
         const double to_full = net > 0.0 ? (capacity - content) / net : tau;
         if (to_full < tau)
         {
-            eaten_J = ingestion * to_full + processing * (tau - to_full);
-            s.stomach_J = capacity;
+            *eaten_J = ingestion * to_full + processing * (tau - to_full);
+            s->stomach_J = capacity;
         }
         else
         {
-            eaten_J = ingestion * tau;
-            s.stomach_J = content + net * tau;
+            *eaten_J = ingestion * tau;
+            s->stomach_J = content + net * tau;
         }
     }
     else
     {
-        eaten_J = ingestion * tau;
+        *eaten_J = ingestion * tau;
         const double to_empty = content / -net;
         if (to_empty < tau)
         {
             processed = processing * to_empty + ingestion * (tau - to_empty);
-            s.stomach_J = 0.0;
+            s->stomach_J = 0.0;
         }
         else
         {
             processed = processing * tau;
-            s.stomach_J = content + net * tau;
+            s->stomach_J = content + net * tau;
         }
     }
     return p.deb_kap_X * processed / tau;
@@ -292,46 +295,46 @@ double assimilation_and_stomach(const EnergyBudget &b, DebState &s, double tau, 
 
 // The embryo of a pregnancy over tau physiological days of the mother: the equations of
 // the embryo (stage 0), classical Runge-Kutta in steps of at most step_max_d.
-void develop_young(const EnergyBudget &b, DebState &s, double tau)
+void develop_young(const EnergyBudget *b, DebState *s, double tau)
 {
     const int steps = std::max(1, static_cast<int>(std::ceil(tau / step_max_d - 1.0e-9)));
     const double h = tau / steps;
     for (int k = 0; k < steps; ++k)
     {
         double y[number_of_variables] = {
-            s.young_reserve_J, s.young_length_cm, s.young_maturity_J, 0.0, 0.0, 0.0, 1.0, 0.0};
+            s->young_reserve_J, s->young_length_cm, s->young_maturity_J, 0.0, 0.0, 0.0, 1.0, 0.0};
         double stage_y[number_of_variables];
-        const Rates k1 = derivatives(b, y, 0.0, 0, 1.0, b.standard);
+        const Rates k1 = derivatives(b, y, 0.0, 0, 1.0, &b->standard);
         for (int i = 0; i < number_of_variables; ++i)
             stage_y[i] = y[i] + 0.5 * h * k1.d[i];
-        const Rates k2 = derivatives(b, stage_y, 0.0, 0, 1.0, b.standard);
+        const Rates k2 = derivatives(b, stage_y, 0.0, 0, 1.0, &b->standard);
         for (int i = 0; i < number_of_variables; ++i)
             stage_y[i] = y[i] + 0.5 * h * k2.d[i];
-        const Rates k3 = derivatives(b, stage_y, 0.0, 0, 1.0, b.standard);
+        const Rates k3 = derivatives(b, stage_y, 0.0, 0, 1.0, &b->standard);
         for (int i = 0; i < number_of_variables; ++i)
             stage_y[i] = y[i] + h * k3.d[i];
-        const Rates k4 = derivatives(b, stage_y, 0.0, 0, 1.0, b.standard);
+        const Rates k4 = derivatives(b, stage_y, 0.0, 0, 1.0, &b->standard);
         for (int i = 0; i < number_of_variables; ++i)
             y[i] += h / 6.0 * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
-        s.young_reserve_J = std::max(y[reserve_v], 0.0);
-        s.young_length_cm = std::max(y[length_v], 0.0);
-        s.young_maturity_J = y[maturity_v];
+        s->young_reserve_J = std::max(y[reserve_v], 0.0);
+        s->young_length_cm = std::max(y[length_v], 0.0);
+        s->young_maturity_J = y[maturity_v];
     }
 }
 
 // The embryo from an egg of reserve E_0 integrated (Dormand-Prince) to birth; returns e
 // at birth, or 0 when the egg never reaches birth.
-double reserve_density_at_birth(const EnergyBudget &b, double egg_reserve_J)
+double reserve_density_at_birth(const EnergyBudget *b, double egg_reserve_J)
 {
     DebState egg;
     egg.reserve_J = egg_reserve_J;
-    const Parameters &p = b.parameters;
-    auto rhs = [&](double, const std::vector<double> &y, std::vector<double> &dydt)
+    const Parameters &p = b->parameters;
+    auto rhs = [&](double, const std::vector<double> *y, std::vector<double> *dydt)
     {
-        const Rates r = derivatives(b, WithBatch(y).y, 0.0, 0, 1.0, b.standard);
-        dydt.assign(r.d, r.d + integrated_variables);
+        const Rates r = derivatives(b, WithBatch(y).y, 0.0, 0, 1.0, &b->standard);
+        dydt->assign(r.d, r.d + integrated_variables);
     };
-    auto unborn = [&](const std::vector<double> &y) { return p.deb_E_Hb - y[maturity_v]; };
+    auto unborn = [&](const std::vector<double> *y) { return p.deb_E_Hb - (*y)[maturity_v]; };
     SolverOptions options;
     options.relative_tolerance.assign(integrated_variables, 1.0e-10);
     options.absolute_tolerance = {1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
@@ -340,30 +343,30 @@ double reserve_density_at_birth(const EnergyBudget &b, double egg_reserve_J)
     options.minimum_step = 1.0e-12;
     OdeIntegrator embryo =
         make_ode_integrator(rhs, unborn, {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
-    if (advance_to(embryo, 1.0e5) != IntegrationOutcome::event)
+    if (advance_to(&embryo, 1.0e5) != IntegrationOutcome::event)
         return 0.0;
     const std::vector<double> &y = embryo.state;
-    return y[reserve_v] / (b.reserve_density_max * y[length_v] * y[length_v] * y[length_v]);
+    return y[reserve_v] / (b->reserve_density_max * y[length_v] * y[length_v] * y[length_v]);
 }
 
-DebState born_from_egg(const EnergyBudget &b)
+DebState born_from_egg(const EnergyBudget *b)
 {
-    const Parameters &p = b.parameters;
-    auto rhs = [&](double, const std::vector<double> &y, std::vector<double> &dydt)
+    const Parameters &p = b->parameters;
+    auto rhs = [&](double, const std::vector<double> *y, std::vector<double> *dydt)
     {
-        const Rates r = derivatives(b, WithBatch(y).y, 0.0, 0, 1.0, b.standard);
-        dydt.assign(r.d, r.d + integrated_variables);
+        const Rates r = derivatives(b, WithBatch(y).y, 0.0, 0, 1.0, &b->standard);
+        dydt->assign(r.d, r.d + integrated_variables);
     };
-    auto unborn = [&](const std::vector<double> &y) { return p.deb_E_Hb - y[maturity_v]; };
+    auto unborn = [&](const std::vector<double> *y) { return p.deb_E_Hb - (*y)[maturity_v]; };
     SolverOptions options;
     options.relative_tolerance.assign(integrated_variables, 1.0e-10);
-    options.absolute_tolerance = {1.0e-10 * b.egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
+    options.absolute_tolerance = {1.0e-10 * b->egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
     options.initial_step = 1.0e-3;
     options.maximum_step = 5.0;
     options.minimum_step = 1.0e-12;
     OdeIntegrator embryo =
-        make_ode_integrator(rhs, unborn, {b.egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
-    if (advance_to(embryo, 1.0e5) != IntegrationOutcome::event)
+        make_ode_integrator(rhs, unborn, {b->egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
+    if (advance_to(&embryo, 1.0e5) != IntegrationOutcome::event)
     {
         throw std::runtime_error("DEB: the egg never reaches birth (deb_E_0 too small)");
     }
@@ -376,31 +379,31 @@ DebState born_from_egg(const EnergyBudget &b)
 }
 
 // From birth to puberty at constant food (foraging all the time, without stomach), at T_ref.
-DebState grown_to_puberty(const EnergyBudget &b)
+DebState grown_to_puberty(const EnergyBudget *b)
 {
-    const Parameters &p = b.parameters;
+    const Parameters &p = b->parameters;
     const DebState birth = born_from_egg(b);
-    const double assimilation_per_l2 = p.deb_p_Am * b.constant_food_f;
+    const double assimilation_per_l2 = p.deb_p_Am * b->constant_food_f;
     const double reference_C = p.deb_T_ref - celsius_to_kelvin(0.0);
-    auto rhs = [&](double, const std::vector<double> &y, std::vector<double> &dydt)
+    auto rhs = [&](double, const std::vector<double> *y, std::vector<double> *dydt)
     {
         // at T_ref; romoli: no food in the climax
-        const Allocation a = allocation(b, y[maturity_v], reference_C);
-        const double assimilation = a.climax ? 0.0 : assimilation_per_l2 * y[length_v] * y[length_v];
-        const Rates r = derivatives(b, WithBatch(y).y, assimilation, 1, 1.0, a);
-        dydt.assign(r.d, r.d + integrated_variables);
+        const Allocation a = allocation(b, (*y)[maturity_v], reference_C);
+        const double assimilation = a.climax ? 0.0 : assimilation_per_l2 * (*y)[length_v] * (*y)[length_v];
+        const Rates r = derivatives(b, WithBatch(y).y, assimilation, 1, 1.0, &a);
+        dydt->assign(r.d, r.d + integrated_variables);
     };
-    auto immature = [&](const std::vector<double> &y) { return p.deb_E_Hp - y[maturity_v]; };
+    auto immature = [&](const std::vector<double> *y) { return p.deb_E_Hp - (*y)[maturity_v]; };
     SolverOptions options;
     options.relative_tolerance.assign(integrated_variables, 1.0e-10);
     options.absolute_tolerance = {
-        1.0e-10 * b.egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hp, 1.0, 1.0e-20, 1.0e-16, 1.0e-12};
+        1.0e-10 * b->egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hp, 1.0, 1.0e-20, 1.0e-16, 1.0e-12};
     options.initial_step = 1.0e-3;
     options.maximum_step = 5.0;
     options.minimum_step = 1.0e-12;
     OdeIntegrator juvenile = make_ode_integrator(
         rhs, immature, {birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0}, 0.0, options);
-    if (advance_to(juvenile, 1.0e6) != IntegrationOutcome::event)
+    if (advance_to(&juvenile, 1.0e6) != IntegrationOutcome::event)
     {
         throw std::runtime_error("DEB: puberty is never reached at the food of deb_f and deb_X");
     }
@@ -417,11 +420,11 @@ DebState grown_to_puberty(const EnergyBudget &b)
 
 } // namespace
 
-EnergyBudget make_energy_budget(const Parameters &given)
+EnergyBudget make_energy_budget(const Parameters *given)
 {
     EnergyBudget b;
     b.parameters = zoomed(given);
-    b.mass_balance = make_mass_balance(b.parameters);
+    b.mass_balance = make_mass_balance(&b.parameters);
     const Parameters &p = b.parameters; // zoomed (deb_zoom)
     check_positive(p.deb_p_Am, "deb_p_Am");
     check_positive(p.deb_v, "deb_v");
@@ -447,7 +450,7 @@ EnergyBudget make_energy_budget(const Parameters &given)
         throw std::invalid_argument("deb_X (food density) must be at least 0 (inf = unlimited)");
     if (!(p.deb_K > 0.0))
         throw std::invalid_argument("deb_K (half-saturation coefficient) must be positive");
-    b.constant_food_f = functional_response(p, p.deb_X);
+    b.constant_food_f = functional_response(&p, p.deb_X);
     if (p.deb_clutch_size < 1.0)
         throw std::invalid_argument("deb_clutch_size must be at least 1");
     if (p.deb_reproduction != "clutches" && p.deb_reproduction != "continuous")
@@ -464,7 +467,7 @@ EnergyBudget make_energy_budget(const Parameters &given)
         throw std::invalid_argument("deb_ageing_death must be none or median");
     }
     b.ageing_death = p.deb_ageing_death == "median" ? AgeingDeath::median : AgeingDeath::none;
-    b.reproduction = make_reproduction_rules(p);
+    b.reproduction = make_reproduction_rules(&p);
     if (p.deb_model != "std" && p.deb_model != "romoli")
         throw std::invalid_argument("deb_model must be std or romoli");
     b.model = p.deb_model == "romoli" ? DebModel::romoli : DebModel::standard;
@@ -494,7 +497,7 @@ EnergyBudget make_energy_budget(const Parameters &given)
         // maternal effect of DEB theory, Kooijman 2010 section 2.6.2): Brent's method from a
         // bracket whose lower end, E_H^b / (1 - kappa), is too little to reach birth
         const double target = std::max(b.constant_food_f, 1.0e-3);
-        auto excess = [&](double egg) { return reserve_density_at_birth(b, egg) - target; };
+        auto excess = [&](double egg) { return reserve_density_at_birth(&b, egg) - target; };
         double lower = p.deb_E_Hb / (1.0 - p.deb_kap), upper = 2.0 * lower;
         double f_lower = excess(lower), f_upper = excess(upper);
         for (int i = 0; i < 60 && f_upper < 0.0; ++i)
@@ -511,9 +514,9 @@ EnergyBudget make_energy_budget(const Parameters &given)
     return b;
 }
 
-double temperature_correction(const EnergyBudget &b, double temperature_C)
+double temperature_correction(const EnergyBudget *b, double temperature_C)
 {
-    const Parameters &p = b.parameters;
+    const Parameters &p = b->parameters;
     const double t = celsius_to_kelvin(temperature_C);
     const double reference = p.deb_T_ref, low = p.deb_T_L, high = p.deb_T_H;
     // the decline terms exp(T_AL / T - T_AL / T_L) and exp(T_AH / T_H - T_AH / T)
@@ -522,7 +525,7 @@ double temperature_correction(const EnergyBudget &b, double temperature_C)
     auto above = [&](double temperature)
     { return p.deb_T_AH > 0.0 ? std::exp(p.deb_T_AH / high - p.deb_T_AH / temperature) : 0.0; };
     const double arrhenius = std::exp(p.deb_T_A / reference - p.deb_T_A / t);
-    if (b.tempcorr_old)
+    if (b->tempcorr_old)
     {
         // Eqs. 1.2 and 1.3 as printed, with s' = 1 / s of Eq. 1.3 (energy_budget.h):
         //   c_T = exp(T_A / T_ref - T_A / T) s'(T_ref) / s'(T),  s' = 1 + below + above
@@ -534,57 +537,57 @@ double temperature_correction(const EnergyBudget &b, double temperature_C)
                           : arrhenius * (1.0 + above(reference)) / (1.0 + above(t));
 }
 
-int life_stage_index(const EnergyBudget &b, const DebState &s)
+int life_stage_index(const EnergyBudget *b, const DebState *s)
 {
-    if (s.maturity_J < b.parameters.deb_E_Hb)
+    if (s->maturity_J < b->parameters.deb_E_Hb)
         return 0;
-    return s.maturity_J < b.parameters.deb_E_Hp ? 1 : 2;
+    return s->maturity_J < b->parameters.deb_E_Hp ? 1 : 2;
 }
 
-bool in_climax(const EnergyBudget &b, const DebState &s)
+bool in_climax(const EnergyBudget *b, const DebState *s)
 {
-    const Parameters &p = b.parameters;
-    return b.model == DebModel::romoli && s.maturity_J >= p.deb_E_Hc && s.maturity_J < p.deb_E_Hj;
+    const Parameters &p = b->parameters;
+    return b->model == DebModel::romoli && s->maturity_J >= p.deb_E_Hc && s->maturity_J < p.deb_E_Hj;
 }
 
-DebStep advance(const EnergyBudget &b, DebState &s, double tau, bool foraging, double correction, double food_f,
+DebStep advance(const EnergyBudget *b, DebState *s, double tau, bool foraging, double correction, double food_f,
                 double temperature_C)
 {
-    const Parameters &p = b.parameters;
+    const Parameters &p = b->parameters;
     DebStep total;
     if (!(tau > 0.0))
         return total;
-    s.buffer_exhausted = false;
-    const double reserve_start = s.reserve_J + s.reproduction_J + s.batch_J;
-    const double structure_start = s.length_cm * s.length_cm * s.length_cm;
+    s->buffer_exhausted = false;
+    const double reserve_start = s->reserve_J + s->reproduction_J + s->batch_J;
+    const double structure_start = s->length_cm * s->length_cm * s->length_cm;
     const int steps = std::max(1, static_cast<int>(std::ceil(tau / step_max_d - 1.0e-9)));
     const double h = tau / steps;
     for (int k = 0; k < steps; ++k)
     {
         const int stage_now = life_stage_index(b, s);
-        const Allocation a = allocation(b, s.maturity_J, temperature_C);
+        const Allocation a = allocation(b, s->maturity_J, temperature_C);
         double eaten = 0.0; // no food for the embryo, nor in the climax (romoli)
         const double assimilation =
-            stage_now == 0 || a.climax ? 0.0 : assimilation_and_stomach(b, s, h, foraging, food_f, eaten);
-        double y[number_of_variables] = {s.reserve_J,           s.length_cm,    s.maturity_J, s.reproduction_J,
-                                         s.ageing_acceleration, s.hazard_per_d, s.survival,   s.batch_J};
+            stage_now == 0 || a.climax ? 0.0 : assimilation_and_stomach(b, s, h, foraging, food_f, &eaten);
+        double y[number_of_variables] = {s->reserve_J,           s->length_cm,    s->maturity_J, s->reproduction_J,
+                                         s->ageing_acceleration, s->hazard_per_d, s->survival,   s->batch_J};
         // the batch fills in an adult in the breeding season, not pregnant (reproduction.h)
-        const BatchFilling filling{has_batch(b) && s.in_season && stage_now == 2 && !s.pregnant, s.lambda, h};
+        const BatchFilling filling{has_batch(b) && s->in_season && stage_now == 2 && !s->pregnant, s->lambda, h};
         // a pregnancy goes on: the young develop over the step at the mother's temperature
-        if (s.pregnant)
+        if (s->pregnant)
             develop_young(b, s, h);
         // classical Runge-Kutta step, p_A constant over the step
         double stage_y[number_of_variables];
-        const Rates k1 = derivatives(b, y, assimilation, stage_now, correction, a, filling);
+        const Rates k1 = derivatives(b, y, assimilation, stage_now, correction, &a, &filling);
         for (int i = 0; i < number_of_variables; ++i)
             stage_y[i] = y[i] + 0.5 * h * k1.d[i];
-        const Rates k2 = derivatives(b, stage_y, assimilation, stage_now, correction, a, filling);
+        const Rates k2 = derivatives(b, stage_y, assimilation, stage_now, correction, &a, &filling);
         for (int i = 0; i < number_of_variables; ++i)
             stage_y[i] = y[i] + 0.5 * h * k2.d[i];
-        const Rates k3 = derivatives(b, stage_y, assimilation, stage_now, correction, a, filling);
+        const Rates k3 = derivatives(b, stage_y, assimilation, stage_now, correction, &a, &filling);
         for (int i = 0; i < number_of_variables; ++i)
             stage_y[i] = y[i] + h * k3.d[i];
-        const Rates k4 = derivatives(b, stage_y, assimilation, stage_now, correction, a, filling);
+        const Rates k4 = derivatives(b, stage_y, assimilation, stage_now, correction, &a, &filling);
         for (int i = 0; i < number_of_variables; ++i)
         {
             y[i] += h / 6.0 * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
@@ -594,24 +597,24 @@ DebStep advance(const EnergyBudget &b, DebState &s, double tau, bool foraging, d
         {
             power[i] = h / 6.0 * (k1.power[i] + 2.0 * k2.power[i] + 2.0 * k3.power[i] + k4.power[i]);
         }
-        s.reserve_J = std::max(y[reserve_v], 0.0);
-        s.length_cm = std::max(y[length_v], 0.0);
-        s.maturity_J = y[maturity_v];
-        s.reproduction_J = std::max(y[reproduction_v], 0.0);
-        s.ageing_acceleration = std::max(y[ageing_v], 0.0);
-        s.hazard_per_d = std::max(y[hazard_v], 0.0);
-        s.survival = std::min(std::max(y[survival_v], 0.0), 1.0);
-        s.batch_J = std::max(y[batch_v], 0.0);
+        s->reserve_J = std::max(y[reserve_v], 0.0);
+        s->length_cm = std::max(y[length_v], 0.0);
+        s->maturity_J = y[maturity_v];
+        s->reproduction_J = std::max(y[reproduction_v], 0.0);
+        s->ageing_acceleration = std::max(y[ageing_v], 0.0);
+        s->hazard_per_d = std::max(y[hazard_v], 0.0);
+        s->survival = std::min(std::max(y[survival_v], 0.0), 1.0);
+        s->batch_J = std::max(y[batch_v], 0.0);
         if (k1.buffer_exhausted)
-            s.buffer_exhausted = true;
+            s->buffer_exhausted = true;
         // lambda over the real time of the step, tau / c; a pregnancy begins when a litter is ready
-        change_lambda(b.reproduction, s, h / std::max(correction, 1.0e-12));
-        start_pregnancy_if_ready(b.reproduction, s, b.egg_reserve_J, life_stage_index(b, s) == 2);
+        change_lambda(&b->reproduction, s, h / std::max(correction, 1.0e-12));
+        start_pregnancy_if_ready(&b->reproduction, s, b->egg_reserve_J, life_stage_index(b, s) == 2);
         // puberty within the step: the maturation beyond E_H^p goes to the buffer (kappa_R)
-        if (stage_now == 1 && s.maturity_J > p.deb_E_Hp)
+        if (stage_now == 1 && s->maturity_J > p.deb_E_Hp)
         {
-            s.reproduction_J += p.deb_kap_R * (s.maturity_J - p.deb_E_Hp);
-            s.maturity_J = p.deb_E_Hp;
+            s->reproduction_J += p.deb_kap_R * (s->maturity_J - p.deb_E_Hp);
+            s->maturity_J = p.deb_E_Hp;
         }
         total.assimilation_J += assimilation * h;
         total.food_eaten_J += eaten;
@@ -621,23 +624,24 @@ DebStep advance(const EnergyBudget &b, DebState &s, double tau, bool foraging, d
         total.growth_J += power[growth_p];
         total.allocation_J += power[allocation_p];
     }
-    if (life_stage_index(b, s) >= 1 && s.length_cm > 0.0 &&
-        s.reserve_J < 0.1 * b.reserve_density_max * s.length_cm * s.length_cm * s.length_cm)
+    if (life_stage_index(b, s) >= 1 && s->length_cm > 0.0 &&
+        s->reserve_J < 0.1 * b->reserve_density_max * s->length_cm * s->length_cm * s->length_cm)
     {
-        s.starved = true; // e < 0.1
+        s->starved = true; // e < 0.1
     }
-    total.reserve_change_J = s.reserve_J + s.reproduction_J + s.batch_J - reserve_start;
-    total.structure_change_cm3 = s.length_cm * s.length_cm * s.length_cm - structure_start;
-    total.mass = mass_fluxes(b.mass_balance, total.assimilation_J, total.reserve_change_J, total.structure_change_cm3);
+    total.reserve_change_J = s->reserve_J + s->reproduction_J + s->batch_J - reserve_start;
+    total.structure_change_cm3 = s->length_cm * s->length_cm * s->length_cm - structure_start;
+    total.mass =
+        mass_fluxes(&b->mass_balance, total.assimilation_J, total.reserve_change_J, total.structure_change_cm3);
     return total;
 }
 
-DebStep rates_at(const EnergyBudget &b, const DebState &s, bool foraging, double food_f, double temperature_C)
+DebStep rates_at(const EnergyBudget *b, const DebState *s, bool foraging, double food_f, double temperature_C)
 {
-    const Parameters &p = b.parameters;
+    const Parameters &p = b->parameters;
     const int stage_now = life_stage_index(b, s);
-    const Allocation a = allocation(b, s.maturity_J, temperature_C);
-    const double l2 = s.length_cm * s.length_cm;
+    const Allocation a = allocation(b, s->maturity_J, temperature_C);
+    const double l2 = s->length_cm * s->length_cm;
     double assimilation = 0.0, eaten = 0.0;
     if (stage_now >= 1 && !a.climax)
     {
@@ -650,16 +654,16 @@ DebStep rates_at(const EnergyBudget &b, const DebState &s, bool foraging, double
         {
             const double ingestion = (foraging ? p.deb_p_Xm * food_f * l2 : 0.0);
             const double processing = p.deb_p_Am * l2 / p.deb_kap_X;
-            const double capacity = p.deb_E_sm * l2 * s.length_cm;
-            const bool has_food = s.stomach_J > 0.0 || ingestion >= processing;
+            const double capacity = p.deb_E_sm * l2 * s->length_cm;
+            const bool has_food = s->stomach_J > 0.0 || ingestion >= processing;
             assimilation = p.deb_kap_X * (has_food ? processing : ingestion);
-            eaten = s.stomach_J >= capacity ? std::min(ingestion, processing) : ingestion;
+            eaten = s->stomach_J >= capacity ? std::min(ingestion, processing) : ingestion;
         }
     }
     // (the batch's filling moves energy between the buffers: none of it changes the rates)
-    const double y[number_of_variables] = {s.reserve_J,           s.length_cm,    s.maturity_J, s.reproduction_J,
-                                           s.ageing_acceleration, s.hazard_per_d, s.survival,   s.batch_J};
-    const Rates r = derivatives(b, y, assimilation, stage_now, 1.0, a);
+    const double y[number_of_variables] = {s->reserve_J,           s->length_cm,    s->maturity_J, s->reproduction_J,
+                                           s->ageing_acceleration, s->hazard_per_d, s->survival,   s->batch_J};
+    const Rates r = derivatives(b, y, assimilation, stage_now, 1.0, &a);
     DebStep step;
     step.assimilation_J = assimilation;
     step.food_eaten_J = eaten;
@@ -670,38 +674,38 @@ DebStep rates_at(const EnergyBudget &b, const DebState &s, bool foraging, double
     step.allocation_J = r.power[allocation_p];
     step.reserve_change_J = r.d[reserve_v] + r.d[reproduction_v] + r.d[batch_v];
     step.structure_change_cm3 = 3.0 * l2 * r.d[length_v];
-    step.mass = mass_fluxes(b.mass_balance, step.assimilation_J, step.reserve_change_J, step.structure_change_cm3);
+    step.mass = mass_fluxes(&b->mass_balance, step.assimilation_J, step.reserve_change_J, step.structure_change_cm3);
     return step;
 }
 
-bool spawn(const EnergyBudget &b, DebState &s)
+bool spawn(const EnergyBudget *b, DebState *s)
 {
-    return spawn(b.reproduction, s, b.egg_reserve_J, life_stage_index(b, s) == 2);
+    return spawn(&b->reproduction, s, b->egg_reserve_J, life_stage_index(b, s) == 2);
 }
 
-DebMasses masses(const EnergyBudget &b, const DebState &s)
+DebMasses masses(const EnergyBudget *b, const DebState *s)
 {
-    const Parameters &p = b.parameters;
-    const MassBalance &m = b.mass_balance;
+    const Parameters &p = b->parameters;
+    const MassBalance &m = b->mass_balance;
     DebMasses w;
     // structure at the density of the body (g/cm3), reserve at that of water (Add-my-Pet)
-    w.structure_g = p.body_density_kg_m3 / 1000.0 * s.length_cm * s.length_cm * s.length_cm;
+    w.structure_g = p.body_density_kg_m3 / 1000.0 * s->length_cm * s->length_cm * s->length_cm;
     // reserve and buffer: E / mu_E w_E / d_E; stomach: E_s / mu_X w_X / d_X
-    w.reserve_g = s.reserve_J / p.deb_mu_E * m.molar_mass_reserve / p.deb_d_E;
-    w.reproduction_g = (s.reproduction_J + s.batch_J) / p.deb_mu_E * m.molar_mass_reserve / p.deb_d_E;
-    w.stomach_g = s.stomach_J / p.deb_mu_X * m.molar_mass_food / p.deb_d_X;
+    w.reserve_g = s->reserve_J / p.deb_mu_E * m.molar_mass_reserve / p.deb_d_E;
+    w.reproduction_g = (s->reproduction_J + s->batch_J) / p.deb_mu_E * m.molar_mass_reserve / p.deb_d_E;
+    w.stomach_g = s->stomach_J / p.deb_mu_X * m.molar_mass_food / p.deb_d_X;
     w.total_g = w.structure_g + w.reserve_g + w.reproduction_g + w.stomach_g;
     return w;
 }
 
-DebState initial_state(const EnergyBudget &b)
+DebState initial_state(const EnergyBudget *b)
 {
-    const Parameters &p = b.parameters;
+    const Parameters &p = b->parameters;
     DebState s;
-    s.lambda = b.reproduction.lambda;
+    s.lambda = b->reproduction.lambda;
     if (p.deb_start == "egg")
     {
-        s.reserve_J = b.egg_reserve_J;
+        s.reserve_J = b->egg_reserve_J;
         return s;
     }
     if (p.deb_start == "birth")
@@ -716,7 +720,7 @@ DebState initial_state(const EnergyBudget &b)
     {
         check_positive(p.deb_structure_initial_cm3, "deb_structure_initial_cm3");
         s.length_cm = std::cbrt(p.deb_structure_initial_cm3);
-        s.reserve_J = p.deb_reserve_scaled_initial * b.reserve_density_max * p.deb_structure_initial_cm3;
+        s.reserve_J = p.deb_reserve_scaled_initial * b->reserve_density_max * p.deb_structure_initial_cm3;
         s.maturity_J = p.deb_maturity_initial_J;
         s.reproduction_J = p.deb_reproduction_initial_J;
     }
@@ -725,7 +729,7 @@ DebState initial_state(const EnergyBudget &b)
         throw std::invalid_argument("deb_start must be egg, birth, puberty or given");
     }
     s.stomach_J = p.deb_stomach_initial_J;
-    s.lambda = b.reproduction.lambda;
+    s.lambda = b->reproduction.lambda;
     return s;
 }
 

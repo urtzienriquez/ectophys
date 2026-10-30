@@ -29,8 +29,9 @@ std::string clean(std::string text)
     return text.substr(first, last - first + 1);
 }
 
-std::vector<std::string> split(const std::string &line)
+std::vector<std::string> split(const char *line_text)
 {
+    const std::string line = line_text;
     std::vector<std::string> fields;
     std::stringstream stream(line);
     std::string field;
@@ -41,8 +42,9 @@ std::vector<std::string> split(const std::string &line)
     return fields;
 }
 
-double parse_value(const std::string &text)
+double parse_value(const char *text_text)
 {
+    const std::string text = text_text;
     if (text.empty() || text == "NA" || text == "NaN" || text == "nan")
         return missing;
     if (text == "Inf" || text == "inf")
@@ -64,7 +66,7 @@ double parse_field(const char *begin, const char *end)
     const std::from_chars_result read = std::from_chars(begin, end, value);
     if (read.ec == std::errc() && read.ptr == end)
         return value;
-    return parse_value(clean(std::string(begin, end)));
+    return parse_value(clean(std::string(begin, end)).c_str());
 }
 
 // column name -> member, with the default used when the column is absent
@@ -76,7 +78,7 @@ struct Column
 };
 
 // (std::less<> finds a name given as text without making a std::string of it)
-const std::map<std::string, Column, std::less<>> &columns()
+const std::map<std::string, Column, std::less<>> *columns()
 {
     static const std::map<std::string, Column, std::less<>> table = {
         {"time_s", {&Conditions::time_s, 0.0, false}},
@@ -112,26 +114,27 @@ const std::map<std::string, Column, std::less<>> &columns()
         {"doy", {&Conditions::day_of_year, missing, false}},
         {"temperature_core_C", {&Conditions::temperature_core_C, missing, false}},
         {"foraging", {&Conditions::foraging, 1.0, false}}};
-    return table;
+    return &table;
 }
 
 // the members of Conditions, as a plain list for the interpolation in conditions_at()
-const std::vector<double Conditions::*> &members()
+const std::vector<double Conditions::*> *members()
 {
     static const std::vector<double Conditions::*> list = []
     {
         std::vector<double Conditions::*> result;
-        for (const auto &column : columns())
+        for (const auto &column : *columns())
             result.push_back(column.second.member);
         return result;
     }();
-    return list;
+    return &list;
 }
 
 } // namespace
 
-EnvironmentTable read_environment_table(const std::string &csv_path, bool needs_time, bool needs_weather)
+EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_time, bool needs_weather)
 {
+    const std::string csv_path = csv_path_text;
     TimeBlock("read environment");
     std::ifstream file(csv_path);
     if (!file)
@@ -139,7 +142,7 @@ EnvironmentTable read_environment_table(const std::string &csv_path, bool needs_
     std::string line;
     if (!std::getline(file, line))
         throw std::runtime_error("environment file is empty");
-    const std::vector<std::string> header = split(line);
+    const std::vector<std::string> header = split(line.c_str());
     std::map<std::string, std::vector<double>> data;
     std::vector<std::vector<double> *> column_of_field; // the column of each field of a line
     for (const std::string &name : header)
@@ -165,10 +168,10 @@ EnvironmentTable read_environment_table(const std::string &csv_path, bool needs_
             column_of_field[i]->push_back(value);
         }
     }
-    return environment_table(data, needs_time, needs_weather);
+    return environment_table(&data, needs_time, needs_weather);
 }
 
-EnvironmentTable environment_table(const std::map<std::string, std::vector<double>> &data, bool needs_time,
+EnvironmentTable environment_table(const std::map<std::string, std::vector<double>> *data, bool needs_time,
                                    bool needs_weather)
 {
     EnvironmentTable table;
@@ -176,10 +179,10 @@ EnvironmentTable environment_table(const std::map<std::string, std::vector<doubl
     // the number of rows is that of the known columns given; unknown columns are ignored
     size_t n = 0;
     bool first = true;
-    for (const auto &column : columns())
+    for (const auto &column : *columns())
     {
-        const auto found = data.find(column.first);
-        if (found == data.end())
+        const auto found = data->find(column.first);
+        if (found == data->end())
         {
             if ((column.second.required && needs_weather) || (needs_time && column.first == "time_s"))
             {
@@ -200,13 +203,13 @@ EnvironmentTable environment_table(const std::map<std::string, std::vector<doubl
     if (n == 0)
         throw std::runtime_error("environment has no rows");
     rows.assign(n, Conditions());
-    for (const auto &column : columns())
+    for (const auto &column : *columns())
     {
-        const auto found = data.find(column.first);
+        const auto found = data->find(column.first);
         for (size_t i = 0; i < n; ++i)
         {
             double value = column.second.default_value;
-            if (found != data.end())
+            if (found != data->end())
             {
                 value = found->second[i];
                 if (std::isnan(value) && column.second.required && needs_weather)
@@ -241,27 +244,27 @@ EnvironmentTable environment_table(const std::map<std::string, std::vector<doubl
     return table;
 }
 
-TimeInterval find_time_interval(const std::vector<double> &times, double time_s)
+TimeInterval find_time_interval(const std::vector<double> *times, double time_s)
 {
-    if (times.size() == 1 || time_s <= times.front())
+    if (times->size() == 1 || time_s <= times->front())
         return {0, TimeInterval::Position::first_row};
-    if (time_s >= times.back())
-        return {times.size() - 1, TimeInterval::Position::last_row};
+    if (time_s >= times->back())
+        return {times->size() - 1, TimeInterval::Position::last_row};
     // first row with time_s >= the requested time
-    const size_t upper = std::lower_bound(times.begin() + 1, times.end() - 1, time_s) - times.begin();
+    const size_t upper = std::lower_bound(times->begin() + 1, times->end() - 1, time_s) - times->begin();
     return {upper, TimeInterval::Position::between};
 }
 
-Conditions interpolate_conditions(const Conditions &a, const Conditions &b, double time_s)
+Conditions interpolate_conditions(const Conditions *a, const Conditions *b, double time_s)
 {
     // linear interpolation between the rows at t_a and t_b:
     //   x(t) = x_a + w (x_b - x_a),  w = (t - t_a) / (t_b - t_a)
-    const double weight = (time_s - a.time_s) / (b.time_s - a.time_s);
+    const double weight = (time_s - a->time_s) / (b->time_s - a->time_s);
     Conditions result;
-    for (double Conditions::*member : members())
+    for (double Conditions::*member : *members())
     {
-        const double va = a.*member;
-        const double vb = b.*member;
+        const double va = a->*member;
+        const double vb = b->*member;
         double value;
         if (std::isnan(va) || std::isnan(vb))
         {
@@ -279,20 +282,20 @@ Conditions interpolate_conditions(const Conditions &a, const Conditions &b, doub
     }
     result.time_s = time_s;
     // the water to drink holds over the hour that starts at the row (not interpolated)
-    result.drinking_water_available = weight < 1.0 ? a.drinking_water_available : b.drinking_water_available;
-    result.day_of_year = weight < 1.0 ? a.day_of_year : b.day_of_year; // and so does the day
+    result.drinking_water_available = weight < 1.0 ? a->drinking_water_available : b->drinking_water_available;
+    result.day_of_year = weight < 1.0 ? a->day_of_year : b->day_of_year; // and so does the day
     return result;
 }
 
-Conditions conditions_from_row(const std::vector<std::pair<const char *, double>> &row)
+Conditions conditions_from_row(const std::vector<std::pair<const char *, double>> *row)
 {
     Conditions conditions;
-    for (const auto &column : columns())
+    for (const auto &column : *columns())
         conditions.*(column.second.member) = column.second.default_value;
-    for (const auto &value : row)
+    for (const auto &value : *row)
     {
-        const auto found = columns().find(value.first);
-        if (found == columns().end())
+        const auto found = columns()->find(value.first);
+        if (found == columns()->end())
             throw std::invalid_argument(std::string("unknown environment column ") + value.first);
         if (!std::isnan(value.second))
             conditions.*(found->second.member) = value.second;
@@ -304,12 +307,12 @@ Conditions conditions_from_row(const std::vector<std::pair<const char *, double>
     return conditions;
 }
 
-Conditions conditions_at(const EnvironmentTable &table, double time_s)
+Conditions conditions_at(const EnvironmentTable *table, double time_s)
 {
-    const TimeInterval interval = find_time_interval(table.times, time_s);
+    const TimeInterval interval = find_time_interval(&table->times, time_s);
     if (interval.position != TimeInterval::Position::between)
-        return table.rows[interval.upper];
-    return interpolate_conditions(table.rows[interval.upper - 1], table.rows[interval.upper], time_s);
+        return table->rows[interval.upper];
+    return interpolate_conditions(&table->rows[interval.upper - 1], &table->rows[interval.upper], time_s);
 }
 
 } // namespace ectophys

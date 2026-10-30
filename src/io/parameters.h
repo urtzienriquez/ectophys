@@ -549,21 +549,21 @@ struct Parameters
 
 // Reads "key = value" lines ("#" starts a comment) into the parameters; with a kind
 // ("parameters", "settings" or "environment"), every key must be of that kind.
-void read_parameter_file(const std::string &path, Parameters &parameters, const char *kind = nullptr);
+void read_parameter_file(const char *path_text, Parameters *parameters, const char *kind = nullptr);
 // Sets one parameter from text; throws on unknown keys or bad values.
-void set_parameter(Parameters &parameters, const std::string &key, const std::string &value);
+void set_parameter(Parameters *parameters, const char *key_text, const char *value_text);
 // Writes every parameter as "key = value" (used to document a run).
-std::string describe_parameters(const Parameters &parameters);
+std::string describe_parameters(const Parameters *parameters);
 // The kind of a parameter: "parameters" (the modelled animal), "settings" (the modeller's
 // choices: mode, processes, formulations, starting state, solver) or "environment"
 // (conditions that a microclimate does not give: soil, substrate, water speed, food).
-const char *parameter_kind(const std::string &name);
+const char *parameter_kind(const char *name_text);
 // Tab-separated table: name, kind, type, group, value, description (printed by --defaults).
-std::string parameter_table(const Parameters &parameters);
+std::string parameter_table(const Parameters *parameters);
 
 // The first value (by name) that differs between a and b among those for which
 // `compared(name)` is true; "" if none does.
-std::string first_difference(const Parameters &a, const Parameters &b, bool (*compared)(const std::string &name));
+std::string first_difference(const Parameters *a, const Parameters *b, bool (*compared)(const char *name));
 
 } // namespace ectophys
 

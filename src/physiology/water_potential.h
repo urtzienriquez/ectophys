@@ -19,7 +19,7 @@ namespace ectophys
 // water_potential = polynomial: Tracy's Eq. 19 (bars of suction for hydration in
 // percent; above 100% the value at 100% is used). specific_hydration:
 // psi = psi_full + ln(hydration) / s.
-double water_potential(const Parameters &parameters, const ModelOptions &options, double hydration);
+double water_potential(const Parameters *parameters, const ModelOptions *options, double hydration);
 
 } // namespace ectophys
 

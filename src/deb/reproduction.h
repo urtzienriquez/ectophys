@@ -151,17 +151,17 @@ struct ReproductionRules
     double young_birth_maturity_J = 0.0; // E_H at the birth of the young (viviparous)
     bool continuous = false;             // deb_reproduction = continuous (males)
 };
-ReproductionRules make_reproduction_rules(const Parameters &parameters);
+ReproductionRules make_reproduction_rules(const Parameters *parameters);
 
 // Whether a cue fires in a context (one case per kind of cue).
-bool cue_fires(const Cue &cue, const BreedingContext &context);
+bool cue_fires(const Cue *cue, const BreedingContext *context);
 // The hour's update of the breeding season: the mean body temperature, then the season
 // opens or closes on its cues (the first update sets the season of the start).
-void update_breeding_season(const ReproductionRules &rules, DebState &state, double day_of_year, double latitude_deg,
+void update_breeding_season(const ReproductionRules *rules, DebState *state, double day_of_year, double latitude_deg,
                             double temperature_body_C, double hours);
 
 // The energy a batch (or a clutch) is complete at: n E_0, or [E_B] L^3.
-double batch_target_J(const ReproductionRules &rules, const DebState &state, double egg_reserve_J);
+double batch_target_J(const ReproductionRules *rules, const DebState *state, double egg_reserve_J);
 
 // The batch's draw on the buffer (per physiological day) and whether the buffer limits it:
 // p_B of Eqs. B1-B2 at the state, at least the buffer's gain, while the buffer can supply
@@ -177,17 +177,17 @@ struct BatchInputs
     double maturity_maintenance_J_d; // k_J E_H^p
     double length_cm, buffer_J, allocation_J_d, lambda, step_d;
 };
-BatchDraw batch_draw(const ReproductionRules &rules, const BatchInputs &in);
+BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *in);
 
 // A pregnancy begins (viviparous, in the season, an adult not pregnant whose batch, or
 // buffer, holds a litter): the litter's energy is set aside and its embryo starts as an egg.
-void start_pregnancy_if_ready(const ReproductionRules &rules, DebState &state, double egg_reserve_J, bool adult);
+void start_pregnancy_if_ready(const ReproductionRules *rules, DebState *state, double egg_reserve_J, bool adult);
 // lambda over a step of real duration days, with deb_lambda_change = pregnancy
-void change_lambda(const ReproductionRules &rules, DebState &state, double days);
+void change_lambda(const ReproductionRules *rules, DebState *state, double days);
 
 // Where and when the animal can spawn: lays a clutch (oviparous), gives birth (viviparous)
 // or releases the buffer (males). Returns whether it did.
-bool spawn(const ReproductionRules &rules, DebState &state, double egg_reserve_J, bool adult);
+bool spawn(const ReproductionRules *rules, DebState *state, double egg_reserve_J, bool adult);
 
 } // namespace ectophys
 

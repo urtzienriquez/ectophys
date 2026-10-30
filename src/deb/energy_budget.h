@@ -158,9 +158,9 @@ struct DebMasses
 
 // The scaled functional response at food density X: f = deb_f X / (X + deb_K) (Holling's
 // type II; X infinite: f = deb_f), with the half-saturation coefficient of the animal.
-inline double functional_response(const Parameters &p, double food_density)
+inline double functional_response(const Parameters *p, double food_density)
 {
-    return std::isinf(food_density) ? p.deb_f : p.deb_f * food_density / (food_density + p.deb_K);
+    return std::isinf(food_density) ? p->deb_f : p->deb_f * food_density / (food_density + p->deb_K);
 }
 
 enum class DebModel
@@ -213,52 +213,52 @@ struct EnergyBudget
     ReproductionRules reproduction;
 };
 
-EnergyBudget make_energy_budget(const Parameters &parameters);
+EnergyBudget make_energy_budget(const Parameters *parameters);
 
-double temperature_correction(const EnergyBudget &budget, double temperature_C); // c_T
+double temperature_correction(const EnergyBudget *budget, double temperature_C); // c_T
 // the initial state of deb_start
-DebState initial_state(const EnergyBudget &budget);
+DebState initial_state(const EnergyBudget *budget);
 // Advances the state by tau physiological days (d at T_ref), foraging or not at the scaled
 // functional response f (food_f, functional_response()), at the mean temperature
 // correction c (for ageing; tau over the real duration of the step) and the body
 // temperature of the step (for kappa(T) of romoli); the batch fills, and a pregnancy
 // begins and goes on, by the reproduction rules. Returns the totals over the step.
-DebStep advance(const EnergyBudget &budget, DebState &state, double tau_d, bool foraging, double correction,
+DebStep advance(const EnergyBudget *budget, DebState *state, double tau_d, bool foraging, double correction,
                 double food_f, double temperature_C);
 // The rates (per physiological day) at the state, foraging or not at f, at the body temperature.
-DebStep rates_at(const EnergyBudget &budget, const DebState &state, bool foraging, double food_f, double temperature_C);
+DebStep rates_at(const EnergyBudget *budget, const DebState *state, bool foraging, double food_f, double temperature_C);
 // Where and when the animal can spawn: a clutch, a birth or the males' release
 // (reproduction.h). Returns whether it did.
-bool spawn(const EnergyBudget &budget, DebState &state);
-int life_stage_index(const EnergyBudget &budget, const DebState &state); // 0 embryo, 1 juvenile, 2 adult
+bool spawn(const EnergyBudget *budget, DebState *state);
+int life_stage_index(const EnergyBudget *budget, const DebState *state); // 0 embryo, 1 juvenile, 2 adult
 // romoli: whether the tadpole is in the metamorphosis climax (it does not feed)
-bool in_climax(const EnergyBudget &budget, const DebState &state);
-DebMasses masses(const EnergyBudget &budget, const DebState &state);
+bool in_climax(const EnergyBudget *budget, const DebState *state);
+DebMasses masses(const EnergyBudget *budget, const DebState *state);
 
-inline bool has_batch(const EnergyBudget &b)
+inline bool has_batch(const EnergyBudget *b)
 {
-    return b.reproduction.batch == BatchRule::pecquerie;
+    return b->reproduction.batch == BatchRule::pecquerie;
 }
-inline bool viviparous(const EnergyBudget &b)
+inline bool viviparous(const EnergyBudget *b)
 {
-    return b.reproduction.mode == ReproductionMode::viviparous;
+    return b->reproduction.mode == ReproductionMode::viviparous;
 }
-inline bool continuous_reproduction(const EnergyBudget &b)
+inline bool continuous_reproduction(const EnergyBudget *b)
 {
-    return b.reproduction.continuous;
+    return b->reproduction.continuous;
 }
 // Death from ageing (deb_ageing_death = median): the survival probability S of Kooijman
 // (2010, section 6.1; Eq. 6.2 and dS/dt = -h S, above) below 0.5, the median life span. The
 // median is that of DEBtool (get_t50_s, "scaled median age at death": the age at which
 // S - 0.5 = 0, theory in the comments on DEB3 section 6.1.1); evaluated as the death of the
 // individual at the hour its S falls below 0.5.
-inline bool died_of_ageing(const EnergyBudget &b, const DebState &s)
+inline bool died_of_ageing(const EnergyBudget *b, const DebState *s)
 {
-    return b.ageing_death == AgeingDeath::median && s.survival < 0.5;
+    return b->ageing_death == AgeingDeath::median && s->survival < 0.5;
 }
 // A viviparous embryo (a run from an egg of a viviparous species) is carried by its mother:
 // the body of the run is the mother's while the embryo develops at her temperature
-inline bool carried_by_mother(const EnergyBudget &b, const DebState &s)
+inline bool carried_by_mother(const EnergyBudget *b, const DebState *s)
 {
     return viviparous(b) && life_stage_index(b, s) == 0;
 }

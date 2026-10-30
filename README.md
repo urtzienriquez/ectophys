@@ -656,6 +656,12 @@ The code is plain data and functions, with few C++ features. What it keeps, and 
 - `std::string` and exceptions only in input, output and validation, never in a run:
   text options are resolved into enums once, and Rcpp turns an exception into an R error
   with its message.
+- Pointers, not references, for every argument that is not a number: `const T *` to read
+  it, `T *` to change it (`fluxes(&animal, &inputs, &c, ...)`), and `const char *` for text.
+  The `&` at the call shows that the function receives the object itself, not a copy, and
+  a pointer can say "not given" (`nullptr`, as the skin guess and the body nodes of
+  `fluxes()`). The machine code is the same as with references. The callable given to a
+  root finder stays a template parameter taken by reference: it is code, not data.
 - `namespace ectophys`: R loads the compiled code of every package into one process; the
   namespace keeps ectophys's names from clashing with theirs.
 - Templates only for the root finders (`numerics/root_finding.h`), so that the function
