@@ -32,7 +32,7 @@ void compute_geometries(Animal *animal, double standard_mass_g)
     {
         for (Orientation orientation : {Orientation::normal_to_sun, Orientation::parallel_to_sun, Orientation::average})
         {
-            Posture posture;
+            Posture posture = {};
             posture.orientation = orientation;
             posture.body_state = state;
             const BodyGeometry g =
@@ -63,7 +63,7 @@ double substrate_conductance_at(const Animal *animal, const Conditions *c, const
 
 Animal make_animal(const Parameters *parameters, double standard_mass_g)
 {
-    Animal animal;
+    Animal animal = {};
     animal.parameters = *parameters;
     animal.options = resolve_options(parameters);
     animal.default_posture = default_posture(parameters, &animal.options);
@@ -122,7 +122,7 @@ Posture posture_like(const Animal *animal, const Posture *posture, const Animal 
 
 StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, bool limbs)
 {
-    StateLayout layout;
+    StateLayout layout = {};
     if (energy_budget)
         layout.deb_time = static_cast<long>(layout.size++);
     if (drinking_at_rate)
@@ -136,7 +136,7 @@ StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, 
 
 BodyNodes nodes_in(const Animal *animal, const StateLayout *layout, const double *state)
 {
-    BodyNodes nodes;
+    BodyNodes nodes = {};
     if (animal->has_shell && layout->shell >= 0)
         nodes.shell_C = state[layout->shell];
     if (animal->has_limbs && layout->limbs >= 0)
@@ -156,7 +156,7 @@ Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *
         nodes = &no_nodes;
     const Parameters &p = *parameters_in(animal, posture);
     const BodyGeometry &g = *geometry(animal, posture);
-    Fluxes f;
+    Fluxes f; // not = {}: zeroing its 624 bytes at every evaluation costs a few % of a run
     f.temperature_core_C = temperature_core_C;
     f.body_mass_g = body_mass_kg / kilograms_per_gram;
     // hydration level: theta = m / W
@@ -198,7 +198,7 @@ Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *
     // emission, convection, evaporation and core-to-skin conductance of the exposed skin, the
     // limbs A_l / A_s (the eyes stay with the torso). Their surface is at the limbs'
     // temperature (one node), as cylinders of appendage_diameter_m in the air.
-    SkinBalanceInputs limb_inputs;
+    SkinBalanceInputs limb_inputs; // set and read only with limbs (not = {}: it would cost every evaluation)
     if (animal->has_limbs)
     {
         const double limb_area = p.appendage_area_fraction * g.total_area;
@@ -258,7 +258,7 @@ Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *
     // water_light = attenuated the submerged skin also absorbs the sunlight under water (the
     // share submerged_solar_share of the solar terms). The skin temperature is their
     // area-weighted mean, T_s = (1 - w) T_sa + w T_sw.
-    SkinBalanceInputs water_inputs;
+    SkinBalanceInputs water_inputs; // set and read only by_medium (not = {}: it would cost every evaluation)
     const bool by_medium = animal->options.skin_regions == SkinRegions::by_medium && skin_inputs.in_water &&
                            skin_inputs.submerged_area > 0.0 && skin_inputs.exposed_area > 0.0;
     const double water_share =
@@ -551,13 +551,13 @@ Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const
                            double time_since_contact_s, double temperature_core_C, double body_mass_kg,
                            const Posture *posture, bool with_time_constant)
 {
-    BodyNodes nodes;
+    BodyNodes nodes = {};
     // the bracket of the node temperatures: 40 C around the core, air, substrate and water
     const double water = std::isnan(c->temperature_water_C) ? temperature_core_C : c->temperature_water_C;
     const double lower = std::min({temperature_core_C, c->temperature_air_C, c->temperature_substrate_C, water}) - 40.0;
     const double upper = std::max({temperature_core_C, c->temperature_air_C, c->temperature_substrate_C, water}) + 40.0;
     // each trial temperature of a node solves the skin balance from the T_s of the previous trial
-    SkinGuess skin;
+    SkinGuess skin = {};
     auto node_rate = [&](BodyNodes trial, double Fluxes::*rate)
     {
         const Fluxes f = fluxes(animal, inputs, c, time_since_contact_s, temperature_core_C, body_mass_kg, posture,
@@ -630,7 +630,7 @@ Fluxes steady_state(const Animal *animal, const BodyInputs *inputs, const Condit
     // air temperature, within 40 C of the air temperature and the guess (wider if needed);
     // each trial solves the skin balance from the T_s of the previous one
     const bool nodes = animal->has_shell || animal->has_limbs;
-    SkinGuess skin;
+    SkinGuess skin = {};
     auto rate = [&](double core)
     {
         const Fluxes f = nodes

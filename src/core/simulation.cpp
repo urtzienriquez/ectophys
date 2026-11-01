@@ -144,7 +144,7 @@ void add_node_columns(const Parameters *s, NodeColumns *n)
 }
 NodeColumns node_columns(const LifeCycle *cycle)
 {
-    NodeColumns n;
+    NodeColumns n = {};
     for (size_t i = 0; i < cycle->sets(); ++i)
         add_node_columns(cycle->set(i), &n);
     return n;
@@ -218,7 +218,7 @@ void flux_columns(double time_s, double standard_mass_g, const Fluxes *f, const 
     column("urination_g_min", f->urination_kg_s * g_per_min);
     column("storage_g_min", f->storage_kg_s * g_per_min);
     // water since the start (g)
-    const StateLayout totals; // the water totals are at the same place in every layout
+    const StateLayout totals = {}; // the water totals are at the same place in every layout
     column("evaporation_g", total_g(totals.evaporation));
     column("eyes_g", total_g(totals.eyes));
     column("respiration_g", total_g(totals.respiration));
@@ -280,7 +280,7 @@ std::vector<std::string> flux_column_names(bool with_behaviour = false, const De
                                            const NodeColumns *nodes = nullptr)
 {
     std::vector<std::string> names;
-    const Place place;
+    const Place place = {};
     const BehaviourOutput behaviour{&place, 0.0, false};
     const DrinkingOutput drinking{0.0};
     const Fluxes no_fluxes{};
@@ -316,7 +316,7 @@ struct IntegrationTargets
 IntegrationTargets integration_targets(std::vector<double> outputs, const std::vector<double> *breakpoints,
                                        double start_time)
 {
-    IntegrationTargets targets;
+    IntegrationTargets targets = {};
     std::sort(outputs.begin(), outputs.end());
     const double end_time = outputs.back();
     const double epsilon = 1.0e-9 * std::max(1.0, std::fabs(end_time));
@@ -445,7 +445,7 @@ std::vector<double> table_drinking_water(const Parameters *p, const EnvironmentT
     const MicrohabitatKind kind = microhabitat_kind(p->microhabitat.c_str());
     if (kind != MicrohabitatKind::surface)
         return std::vector<double>(table->rows.size(), kind == MicrohabitatKind::water ? 1.0 : 0.0);
-    DrinkingWeather w;
+    DrinkingWeather w = {};
     w.time_s = table->times;
     w.rainfall_mm = table_column(table, &Conditions::rainfall_mm);
     w.dew_mm_h = table_column(table, &Conditions::dew_mm_h);
@@ -461,7 +461,7 @@ std::vector<double> table_drinking_water(const Parameters *p, const EnvironmentT
 // surface under minimum shade).
 std::vector<double> surface_drinking_water(const Parameters *p, const Microclimate *m)
 {
-    DrinkingWeather w;
+    DrinkingWeather w = {};
     for (size_t i = 0; i < m->hours(); ++i)
         w.time_s.push_back(static_cast<double>(i) * 3600.0);
     w.rainfall_mm = m->rainfall_mm;
@@ -526,7 +526,7 @@ bool select_animal(LifeAnimals *life, size_t hour, const EnergyBudget *budget, c
 LifeAnimals make_life_animals(const LifeCycle *cycle, const PlaceConditions *places, const EnergyBudget *budget,
                               const DebState *state)
 {
-    LifeAnimals life;
+    LifeAnimals life = {};
     life.cycle = cycle;
     life.changes = ectophys::changes(cycle);
     for (size_t i = 0; i < cycle->sets(); ++i)
@@ -1008,7 +1008,7 @@ std::unique_ptr<TransientRun> start_transient(const LifeCycle *cycle, RunEnviron
     if (l.limbs >= 0)
         state[l.limbs] = state[l.temperature_core];
 
-    SolverOptions options;
+    SolverOptions options = {};
     options.method = run.animal->options.solver;
     // the states the rates depend on: the temperatures and the body mass (the others are
     // totals since the start)
@@ -1230,14 +1230,14 @@ void run_given(const Parameters *p, const EnvironmentTable *environment, Simulat
                                     "(needs the weather columns) or the energy budget (deb = std or romoli)");
     }
     std::unique_ptr<EnergyBudget> budget;
-    DebState s;
+    DebState s = {};
     if (p->deb)
     {
         budget.reset(new EnergyBudget(make_energy_budget(p)));
         s = initial_state(budget.get());
     }
     std::unique_ptr<Animal> animal; // with the weather columns
-    BodyInputs inputs;
+    BodyInputs inputs = {};
     if (with_fluxes)
     {
         if (budget && life_stage_index(budget.get(), &s) == 0)
@@ -1248,7 +1248,7 @@ void run_given(const Parameters *p, const EnvironmentTable *environment, Simulat
         animal.reset(new Animal(make_animal(p, budget ? masses(budget.get(), &s).total_g : p->standard_mass_g)));
         inputs.budget = budget.get();
     }
-    DebStep step;
+    DebStep step = {};
     double seconds = 0.0;
     bool foraging = environment->rows[0].foraging == 1.0; // over the interval that ended at the row
     // and the scaled functional response there, of the food of the row (or the parameters)
@@ -1274,7 +1274,7 @@ void run_given(const Parameters *p, const EnvironmentTable *environment, Simulat
     const DrinkingOutput drank{missing_value};
     if (with_fluxes)
     {
-        NodeColumns nodes;
+        NodeColumns nodes = {};
         add_node_columns(p, &nodes);
         out->columns = flux_column_names(false, budget ? &deb_output : nullptr, nullptr, drinking, &nodes);
     }
@@ -1335,7 +1335,7 @@ void run_given(const Parameters *p, const EnvironmentTable *environment, Simulat
             const Fluxes f = fluxes(animal.get(), &inputs, &c, contact, c.temperature_core_C,
                                     hydration * animal->standard_mass_kg, &animal->default_posture);
             const DebOutput deb{budget.get(), &s, &step, seconds, foraging};
-            NodeColumns nodes;
+            NodeColumns nodes = {};
             add_node_columns(p, &nodes);
             row =
                 flux_row(c.time_s, animal->standard_mass_kg / kilograms_per_gram, &f, &c, nullptr, missing_value,
@@ -1387,7 +1387,7 @@ void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, Simula
     const PlaceConditions *places = environment.places;
     const EnvironmentTable *table = environment.table;
     std::unique_ptr<EnergyBudget> budget;
-    DebState deb_state;
+    DebState deb_state = {};
     if (p.deb)
     {
         budget.reset(new EnergyBudget(make_energy_budget(&p)));
@@ -1396,11 +1396,11 @@ void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, Simula
     // the animal of the hour (its stage or period) and its parameters (q)
     LifeAnimals life = make_life_animals(cycle, places, budget.get(), &deb_state);
     Animal *animal = &life.animals[life.current]->animal;
-    BodyInputs inputs; // of the run, whichever the animal of the hour (LifeAnimal)
+    BodyInputs inputs = {}; // of the run, whichever the animal of the hour (LifeAnimal)
     inputs.budget = budget.get();
     const BehaviourRules *behaviour = life.animals[life.current]->behaviour.get();
-    BehaviourMemory memory; // of the run, whichever the animal of the hour (LifeAnimal)
-    PlaceRows place_rows;   // the rows of the places evaluated last (microhabitats.h)
+    BehaviourMemory memory = {}; // of the run, whichever the animal of the hour (LifeAnimal)
+    PlaceRows place_rows = {};   // the rows of the places evaluated last (microhabitats.h)
     const Parameters *q = life.parameters[life.current];
     long animal_changes = 0;
     const std::vector<double> &times = places ? places->times : table->times;
@@ -1412,7 +1412,7 @@ void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, Simula
                 throw std::invalid_argument("with the DEB model the rows are a time series: time_s must increase");
         }
     }
-    DebStep deb_step;
+    DebStep deb_step = {};
     double deb_seconds = 0.0;
     bool foraging = false;                                  // over the interval that ended at the row
     double food_f = budget ? budget->constant_food_f : 1.0; // and the scaled functional response there
@@ -1479,7 +1479,7 @@ void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, Simula
                 use_energy_budget_rates(&p, budget.get(), &rates,
                                         &inputs);
             }
-            Conditions c;
+            Conditions c = {};
             double hydration = p.hydration_initial, contact = equilibrium;
             double standard_mass_g = budget ? animal->standard_mass_kg / kilograms_per_gram : q->standard_mass_g;
             if (behaviour)
@@ -1648,7 +1648,7 @@ SimulationResult run_simulation(const LifeCycle *cycle, const EnvironmentTable *
     check_life_cycle(cycle, environment->rows.size());
     // drinking and wet ground: the water available of every row, found once; wet ground (out
     // of water) in the rows with water takes up free water, soil water potential 0
-    EnvironmentTable with_drinking;
+    EnvironmentTable with_drinking = {};
     const bool wet = resolve_options(&cycle->stages[0]).wet_ground == WetGround::water_available;
     if (drinks(cycle) || wet)
     {
@@ -1663,9 +1663,9 @@ SimulationResult run_simulation(const LifeCycle *cycle, const EnvironmentTable *
         }
         environment = &with_drinking;
     }
-    SimulationResult result;
+    SimulationResult result = {};
     const std::string &mode = cycle->stages[0].mode;
-    RunEnvironment from_table;
+    RunEnvironment from_table = {};
     from_table.table = environment;
     if (mode == "transient")
     {
@@ -1696,7 +1696,7 @@ SimulationResult run_simulation(const LifeCycle *cycle, const Microclimate *micr
         throw std::invalid_argument("a run from a microclimate must be in mode transient or steady_state");
     }
     check_life_cycle(cycle, microclimate->hours());
-    SimulationResult result;
+    SimulationResult result = {};
     const ModelOptions options = resolve_options(&parameters);
     const PondWater water{options.water_profile, options.water_properties};
     PlaceConditions places = make_place_conditions(microclimate, &water);
@@ -1706,7 +1706,7 @@ SimulationResult run_simulation(const LifeCycle *cycle, const Microclimate *micr
     {
         places.drinking_surface = surface_drinking_water(&parameters, microclimate);
     }
-    RunEnvironment from_places;
+    RunEnvironment from_places = {};
     from_places.places = &places;
     if (parameters.mode == "steady_state")
     {
@@ -1733,7 +1733,7 @@ SimulationResult run_simulation(const Parameters *parameters, const Microclimate
 
 SimulationResult body_geometry(const Parameters *p, const std::vector<double> *standard_masses_g)
 {
-    SimulationResult out;
+    SimulationResult out = {};
     out.columns = {
         "standard_mass_g",         "area_total_cm2",       "area_contact_cm2",       "area_exposed_cm2",
         "area_core_cm2",           "convection_length_cm", "silhouette_zenith0_cm2", "silhouette_normal_cm2",
@@ -1755,7 +1755,7 @@ SimulationResult body_geometry(const Parameters *p, const std::vector<double> *s
 
 SimulationResult core_from_skin(const Parameters *p, const EnvironmentTable *environment)
 {
-    SimulationResult out;
+    SimulationResult out = {};
     out.columns = {"time_s", "standard_mass_g", "temperature_skin_C", "temperature_substrate_C", "temperature_core_C"};
     for (size_t i = 0; i < environment->rows.size(); ++i)
     {

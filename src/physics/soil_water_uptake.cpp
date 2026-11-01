@@ -41,7 +41,7 @@ double scaled_erfc(double x)
 
 SoilHydraulics campbell_soil_hydraulics(const Parameters *p, double soil_water_potential_J_kg)
 {
-    SoilHydraulics soil;
+    SoilHydraulics soil = {};
     // saturated water content: theta_sat = 1 - rho_bulk / rho_mineral
     const double saturated_water_content = 1.0 - p->soil_bulk_density_Mg_m3 / p->soil_mineral_density_Mg_m3;
     const double air_entry = -std::fabs(p->soil_air_entry_J_kg); // psi_e

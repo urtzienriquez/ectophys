@@ -10,7 +10,7 @@ namespace ectophys
 DryAirProperties dry_air_properties(double air_temperature, double pressure, double oxygen_percent,
                                     double nitrogen_percent, double carbon_dioxide_percent)
 {
-    DryAirProperties air;
+    DryAirProperties air = {};
     const double temperature_kelvin = celsius_to_kelvin(air_temperature);
     // density: printed (Tracy et al. 2016, Fig. 2) rho = P / (287.04 T); evaluated as their
     // DRYAIR, by the ideal gas law with the molar mass of the air from its gas fractions (%):
@@ -125,7 +125,7 @@ double saturation_vapour_pressure(double temperature)
 
 AirState air_state(double air_temperature, double humidity_percent, double pressure)
 {
-    AirState air;
+    AirState air = {};
     air.dry = dry_air_properties(air_temperature, pressure);
     air.saturation_vapour_pressure = saturation_vapour_pressure(air_temperature);
     // e_a = e_sat(T_a) RH / 100

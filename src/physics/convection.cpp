@@ -107,7 +107,7 @@ void air_groups(ConvectionInputs *in, double length, const Conditions *c, const 
 ConvectionInputs prepare_convection(const Parameters *p, const ModelOptions *o, const BodyGeometry *g,
                                     const Conditions *c, const AirState *air_now)
 {
-    ConvectionInputs in;
+    ConvectionInputs in = {};
     air_groups(&in, g->characteristic_length, c, air_now);
 
     if (o->convection == Convection::tracy_frog)
@@ -165,7 +165,7 @@ ConvectionInputs prepare_limb_convection(const Parameters *p, const ModelOptions
     // of the body: mixed convection of the forced (McAdams 1954 p. 260) and free (McAdams
     // 1954 via Kreith 1965) Nusselt numbers of a cylinder, with convection_enhancement and the
     // turbulence at the animal's height
-    ConvectionInputs in;
+    ConvectionInputs in = {};
     air_groups(&in, diameter_m, c, air_now);
     in.mixed = true;
     in.forced_nusselt = p->convection_enhancement * forced_convection_nusselt(Shape::cylinder, in.reynolds);
@@ -206,7 +206,7 @@ ConvectionCoefficients convection_coefficients(const ConvectionInputs *in, doubl
         sherwood = std::max(sherwood, nusselt_free * in->colburn);
     }
 
-    ConvectionCoefficients result;
+    ConvectionCoefficients result = {};
     result.reynolds = in->reynolds;
     result.nusselt = nusselt;
     result.sherwood = sherwood;

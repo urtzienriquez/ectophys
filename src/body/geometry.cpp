@@ -37,7 +37,7 @@ double tracy_silhouette_percent(const Parameters *p, double zenith_deg)
 
 Posture default_posture(const Parameters *p, const ModelOptions *o)
 {
-    Posture posture;
+    Posture posture = {};
     (void)*p;
     posture.orientation = o->orientation;
     posture.body_state = o->body_state;

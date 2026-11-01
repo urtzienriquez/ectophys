@@ -84,7 +84,7 @@ BodyState parse_body_state(const char *text_text)
 {
     const std::string text = text_text;
     std::istringstream words(text);
-    BodyState state;
+    BodyState state = {};
     if (!(words >> state.name))
         throw std::invalid_argument("body_states: a body state without a name");
     if (state.name.find('=') != std::string::npos)
@@ -181,7 +181,7 @@ BodyState parse_body_state(const char *text_text)
 
 ModelOptions resolve_options(const Parameters *p)
 {
-    ModelOptions o;
+    ModelOptions o = {};
     o.shape = choose<Shape>(
         p->shape.c_str(),
         {{"allometric", Shape::allometric}, {"cylinder", Shape::cylinder}, {"ellipsoid", Shape::ellipsoid}},
@@ -367,7 +367,7 @@ ModelOptions resolve_options(const Parameters *p)
 
     // the body states: usual, those of the parameter, and pressed (the contact x 1.2 of
     // NicheMapR's thermoregulation) unless the parameter defines it
-    BodyState usual;
+    BodyState usual = {};
     usual.name = "usual";
     o.body_states.push_back(usual);
     for (const std::string &text : p->body_states)
@@ -390,7 +390,7 @@ ModelOptions resolve_options(const Parameters *p)
     }
     if (o.pressed_state == o.body_states.size())
     {
-        BodyState pressed;
+        BodyState pressed = {};
         pressed.name = "pressed";
         pressed.contact = 1.2;
         o.body_states.push_back(pressed);

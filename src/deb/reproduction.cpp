@@ -17,7 +17,7 @@ namespace
 Cue parse_cue(const char *name_text, bool start, double day, double temperature_C, const char *parameter)
 {
     const std::string name = name_text;
-    Cue cue;
+    Cue cue = {};
     if (name == "always" && start)
         cue.kind = CueKind::always;
     else if (name == "never" && !start)
@@ -128,7 +128,7 @@ double *clutch_source(const ReproductionRules *rules, DebState *state)
 
 ReproductionRules make_reproduction_rules(const Parameters *p)
 {
-    ReproductionRules r;
+    ReproductionRules r = {};
     r.season_start = parse_cue(p->deb_breeding_start.c_str(), true, p->deb_breeding_start_day, p->deb_breeding_start_C,
                                "deb_breeding_start");
     r.season_end = parse_cue(p->deb_breeding_end.c_str(), false, p->deb_breeding_end_day, p->deb_breeding_end_C,

@@ -383,7 +383,7 @@ double attempt_rosenbrock(OdeIntegrator *s, double h)
 OdeIntegrator make_ode_integrator(DerivativeFunction derivatives, StopFunction stop_condition,
                                   std::vector<double> initial_state, double start_time, SolverOptions options)
 {
-    OdeIntegrator s;
+    OdeIntegrator s = {};
     s.derivatives = std::move(derivatives);
     s.stop_condition = std::move(stop_condition);
     s.options = std::move(options);

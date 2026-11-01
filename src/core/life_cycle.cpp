@@ -57,7 +57,7 @@ Stage parse_stage(const char *name_text)
 
 LifeCycle single_animal(const Parameters *parameters)
 {
-    LifeCycle cycle;
+    LifeCycle cycle = {};
     cycle.stages.fill(*parameters);
     return cycle;
 }

@@ -174,7 +174,7 @@ EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_ti
 EnvironmentTable environment_table(const std::map<std::string, std::vector<double>> *data, bool needs_time,
                                    bool needs_weather)
 {
-    EnvironmentTable table;
+    EnvironmentTable table = {};
     std::vector<Conditions> &rows = table.rows;
     // the number of rows is that of the known columns given; unknown columns are ignored
     size_t n = 0;
@@ -260,7 +260,7 @@ Conditions interpolate_conditions(const Conditions *a, const Conditions *b, doub
     // linear interpolation between the rows at t_a and t_b:
     //   x(t) = x_a + w (x_b - x_a),  w = (t - t_a) / (t_b - t_a)
     const double weight = (time_s - a->time_s) / (b->time_s - a->time_s);
-    Conditions result;
+    Conditions result = {};
     for (double Conditions::*member : *members())
     {
         const double va = a->*member;
@@ -289,7 +289,7 @@ Conditions interpolate_conditions(const Conditions *a, const Conditions *b, doub
 
 Conditions conditions_from_row(const std::vector<std::pair<const char *, double>> *row)
 {
-    Conditions conditions;
+    Conditions conditions = {};
     for (const auto &column : *columns())
         conditions.*(column.second.member) = column.second.default_value;
     for (const auto &value : *row)

@@ -95,7 +95,7 @@ void write_result(const char *path_text, const Parameters *p, const SimulationRe
 {
     const std::string path = path_text;
     TimeBlock("write output");
-    CsvFile csv;
+    CsvFile csv = {};
     open_csv(&csv, path.c_str());
     write_header(&csv, &result->columns);
     for (const std::vector<double> &row : result->rows)
@@ -136,7 +136,7 @@ int main(int argc, char **argv)
     }
     try
     {
-        Parameters parameters;
+        Parameters parameters = {};
         const std::string parameter_path = argv[first];
         const std::string environment_path = argv[first + 1];
         const std::string output_path = argv[first + 2];

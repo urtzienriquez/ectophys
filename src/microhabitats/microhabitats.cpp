@@ -91,7 +91,7 @@ std::vector<double> soil_depths_below_surface(const Microclimate *climate)
 Microhabitat parse_microhabitat(const char *name_text, const Microclimate *climate, size_t surface_node)
 {
     const std::string name = name_text;
-    Microhabitat place;
+    Microhabitat place = {};
     if (name == "surface")
     {
         place.kind = MicrohabitatKind::surface;

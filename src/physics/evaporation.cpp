@@ -20,7 +20,7 @@ double humidity_skin_from_potential(double body_water_potential_J_kg, double tem
 EvaporationInputs prepare_evaporation(const Parameters *p, const ModelOptions *o, const BodyGeometry *g,
                                       const AirState *air, double temperature_core_C, double body_water_potential_J_kg)
 {
-    EvaporationInputs in;
+    EvaporationInputs in = {};
     in.saturated_skin = o->skin_humidity == SkinHumidity::saturated;
     in.skin_vapour_at_zero_below_zero = o->skin_below_zero == SkinBelowZero::at_zero_C;
     in.body_water_potential_J_kg = body_water_potential_J_kg;

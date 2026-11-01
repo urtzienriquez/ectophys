@@ -91,7 +91,7 @@ void invert(const double a[4][4], double inverse[4][4])
 
 MassBalance make_mass_balance(const Parameters *p)
 {
-    MassBalance b;
+    MassBalance b = {};
     std::vector<double> food = composition(&p->deb_n_X, "deb_n_X");
     std::vector<double> structure = composition(&p->deb_n_V, "deb_n_V");
     std::vector<double> reserve = composition(&p->deb_n_E, "deb_n_E");
@@ -179,7 +179,7 @@ MassBalance make_mass_balance(const Parameters *p)
 
 MassFluxes mass_fluxes(const MassBalance *b, double assimilated_J, double reserve_change_J, double structure_change_cm3)
 {
-    MassFluxes m;
+    MassFluxes m = {};
     // the organic fluxes
     m.food_mol = -assimilated_J / (b->kappa_food * b->potential_food);
     m.faeces_mol = -b->faeces_yield * m.food_mol;

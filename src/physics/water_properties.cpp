@@ -54,7 +54,7 @@ double water_specific_heat_J_kg_K(double temperature_C)
 
 LiquidWater liquid_water(WaterProperties properties, double temperature_C)
 {
-    LiquidWater w;
+    LiquidWater w = {};
     if (properties == WaterProperties::polynomials)
     {
         // low-order polynomials in 0-40 C: conductivity k_w, kinematic viscosity nu_w, thermal

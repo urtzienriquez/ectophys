@@ -16,7 +16,7 @@ SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *
                                        const Conditions *c, const AirState *air, double temperature_core_C,
                                        double body_water_potential_J_kg)
 {
-    SkinBalanceInputs in;
+    SkinBalanceInputs in = {};
     in.radiation = absorbed_radiation(p, o, g, c, air);
     in.convection = prepare_convection(p, o, g, c, air);
     in.temperature_core_C = temperature_core_C;
@@ -86,7 +86,7 @@ SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *
 
 SkinBalance evaluate_skin_balance(const SkinBalanceInputs *in, double temperature_skin_C)
 {
-    SkinBalance s;
+    SkinBalance s; // not = {}: this runs at every iteration of Eq. 6, and zeroing it is measurable
     s.temperature_skin_C = temperature_skin_C;
     s.radiation = in->radiation;
     // Q_abs (Eq. 5, radiation.cpp)
@@ -134,6 +134,8 @@ SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *gue
         guess = &no_guess;
     // the last three evaluations: the root is one of them, so the balance at the root does not
     // have to be evaluated again
+    // (not = {}: only the temperature of an entry not yet evaluated is read, and zeroing all
+    // three at every solve is measurable)
     SkinBalance recent[3];
     for (SkinBalance &r : recent)
         r.temperature_skin_C = std::numeric_limits<double>::quiet_NaN();
@@ -165,7 +167,7 @@ SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *gue
     const double root =
         guessed ? find_root_secant(residual, guess->temperature_C, guess->slope_W_K, 0.1, lower, upper, 1.0e-9, &slope)
                 : find_root_secant(residual, in->temperature_core_C, slope, 1.0, lower, upper, 1.0e-9, &slope);
-    SkinBalance result;
+    SkinBalance result; // set below, from recent or by an evaluation (not = {}: measurable)
     bool found = false;
     for (const SkinBalance &r : recent)
     {

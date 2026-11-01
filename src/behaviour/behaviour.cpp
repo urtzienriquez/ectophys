@@ -193,7 +193,7 @@ Place choose_by_thresholds(Decision *d, const Hour *hour);
 
 BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *animal, const PlaceConditions *places)
 {
-    BehaviourRules rules;
+    BehaviourRules rules = {};
     const Microclimate &climate = places->climate;
     rules.default_place.microhabitat = parse_microhabitat(p->microhabitat.c_str(), &climate);
     rules.default_place.shade_percent = p->shade_percent;
@@ -247,7 +247,7 @@ BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *animal, c
         const size_t node = soil_node_at(&climate, depth, "retreat_depths_cm");
         for (RetreatGround ground : animal->options.retreat_ground)
         {
-            Microhabitat retreat;
+            Microhabitat retreat = {};
             retreat.kind = MicrohabitatKind::retreat;
             retreat.shaded_ground = ground == RetreatGround::shaded;
             retreat.node = node;
@@ -268,7 +268,7 @@ BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *animal, c
             {
                 throw std::invalid_argument("refuges: water needs the water temperature in the microclimate");
             }
-            Microhabitat water;
+            Microhabitat water = {};
             water.kind = MicrohabitatKind::water;
             rules.refuges.push_back(water);
         }
@@ -301,7 +301,7 @@ namespace
 
 Place surface_place(double shade_percent, const Posture *posture)
 {
-    Place place;
+    Place place = {};
     place.microhabitat.kind = MicrohabitatKind::surface;
     place.microhabitat.node = 0;
     place.shade_percent = shade_percent;
@@ -311,7 +311,7 @@ Place surface_place(double shade_percent, const Posture *posture)
 
 Place refuge_place(Decision *d, const Microhabitat *refuge, bool dry)
 {
-    Place place;
+    Place place = {};
     place.microhabitat = *refuge;
     place.posture = d->animal.default_posture;
     // in a retreat, short of water: its first body state for dry (when=dry), if it has one
@@ -334,7 +334,7 @@ Place refuge_place(Decision *d, const Microhabitat *refuge, bool dry)
 
 Place water_place(Decision *d, double depth_fraction)
 {
-    Place place;
+    Place place = {};
     place.microhabitat.kind = MicrohabitatKind::water;
     place.water_depth_fraction = depth_fraction;
     place.posture = d->animal.default_posture;
@@ -384,7 +384,7 @@ BehaviourOption predict(Decision *d, const Hour *h, const Place *place)
     const SkinGuess guess = guess_from(&now.skin);
     const Fluxes mean = fluxes(&d->animal, &d->inputs, &c, contact, mean_temperature, h->body_mass_kg, &place->posture,
                                false, &guess, &h->nodes);
-    BehaviourOption option;
+    BehaviourOption option = {};
     option.place = *place;
     option.temperature_predicted_C = end_temperature;
     option.temperature_steady_C = steady_temperature;
@@ -412,7 +412,7 @@ BehaviourOption predict_steady(Decision *d, const Hour *h, const Place *place)
     const double contact = same_soil(place, &h->current) ? h->time_since_contact_s : 0.0;
     const Fluxes steady =
         steady_state(&d->animal, &d->inputs, &c, h->hydration, contact, &place->posture, h->temperature_core_C);
-    BehaviourOption option;
+    BehaviourOption option = {};
     option.place = *place;
     option.temperature_predicted_C = steady.temperature_core_C;
     option.temperature_steady_C = steady.temperature_core_C;
@@ -558,7 +558,7 @@ bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry, bool u
                     note(d, ("  " + describe(d, place) + ": not available (the pond is dry)").c_str());
                 return false;
             }
-            BehaviourOption option;
+            BehaviourOption option = {};
             const bool meets = consider_place(d, search, h, place, &option);
             if (explaining(d))
                 note(d,
@@ -622,12 +622,12 @@ bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry, bool u
         }
         struct Ranked
         {
-            Place place;
+            Place place = {};
             double outside_C, potential_J_kg;
         };
         auto rank = [&](const Place *place)
         {
-            BehaviourOption option;
+            BehaviourOption option = {};
             consider_place(d, search, h, place, &option);
             const double t = option.temperature_predicted_C;
             double potential =
@@ -688,8 +688,8 @@ bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry, bool u
 
 Place shelter(Decision *d, const Hour *h)
 {
-    Search search;
-    Place chosen;
+    Search search = {};
+    Place chosen = {};
     if (choose_shelter(d, &search, h, false, false, &chosen))
         return chosen;
     return best_or_current(d, &search, h);
@@ -698,7 +698,7 @@ Place shelter(Decision *d, const Hour *h)
 Place choose(Decision *d, size_t hour, double time_s, double next_time_s, double temperature_core_C,
              double body_mass_kg, const Place *current, double time_since_contact_s, const BodyNodes *nodes)
 {
-    Hour h;
+    Hour h = {};
     h.nodes = *nodes;
     h.index = hour;
     h.time_s = time_s;
@@ -771,14 +771,14 @@ Place choose(Decision *d, size_t hour, double time_s, double next_time_s, double
                 "the first that meets the targets is taken (behaviour_active = target_range)");
     }
 
-    Search search;
+    Search search = {};
     // predicts a place, keeps the best so far, and says whether it meets the targets
     auto consider = [&](const Place *place, BehaviourOption *result = nullptr)
     { return consider_place(d, &search, &h, place, result); };
 
     // outside its active periods the animal shelters: it chooses among its refuges only
     // (behaviour_shelter), its usual place first if that is a refuge
-    Place chosen;
+    Place chosen = {};
     if (!in_active_period(d, hour))
     {
         if (explaining(d))
@@ -792,7 +792,7 @@ Place choose(Decision *d, size_t hour, double time_s, double next_time_s, double
 
     // 1. the place of the parameters, where the animal returns when it can (or stays, if
     // it is there)
-    BehaviourOption default_option;
+    BehaviourOption default_option = {};
     const bool usual_available = available(d, &d->rules.default_place, hour);
     d->step = "1 usual place";
     if (usual_available)
@@ -847,7 +847,7 @@ bool surface_options(Decision *d, Search *search, const Hour *h, const Behaviour
     const bool at_surface = current.microhabitat.kind == MicrohabitatKind::surface;
     const Place base =
         at_surface ? current : surface_place(d->animal.parameters.shade_percent, &d->animal.default_posture);
-    BehaviourOption base_option;
+    BehaviourOption base_option = {};
     d->step = "2 surface: stay";
     if (usual && same_place(&base, &d->rules.default_place))
     {
@@ -895,7 +895,7 @@ bool surface_options(Decision *d, Search *search, const Hour *h, const Behaviour
         const BodyState &state = states[i];
         if ((hot && state.when_hot) || (cold && state.when_cold) || (short_of_water && state.when_dry))
         {
-            Posture candidate;
+            Posture candidate = {};
             candidate.orientation = orientation;
             candidate.body_state = i;
             postures.push_back(candidate);
@@ -917,7 +917,7 @@ bool surface_options(Decision *d, Search *search, const Hour *h, const Behaviour
         tried = true;
         Place place = base;
         place.posture = candidate;
-        BehaviourOption option;
+        BehaviourOption option = {};
         const bool meets = consider(&place, &option);
         if (explaining(d))
             note(d,
@@ -942,7 +942,7 @@ bool surface_options(Decision *d, Search *search, const Hour *h, const Behaviour
     if (maximum > minimum && (hot || cold))
     {
         const double edge = hot ? d->rules.target_high_C : d->rules.target_low_C;
-        BehaviourOption last;
+        BehaviourOption last = {};
         auto excess = [&](double shade)
         {
             const Place shaded = surface_place(shade, &posture);
@@ -995,7 +995,7 @@ bool surface_options(Decision *d, Search *search, const Hour *h, const Behaviour
     else if (maximum > minimum && short_of_water)
     {
         const Place place = surface_place(maximum, &posture);
-        BehaviourOption option;
+        BehaviourOption option = {};
         const bool meets = consider(&place, &option);
         if (explaining(d))
         {
@@ -1037,7 +1037,7 @@ bool water_options(Decision *d, Search *search, const Hour *h, const BehaviourOp
         in_water ? std::min(std::max(current.water_depth_fraction, d->rules.water_depth_min), d->rules.water_depth_max)
                  : d->animal.parameters.water_depth_fraction;
     const Place base = water_place(d, depth);
-    BehaviourOption base_option;
+    BehaviourOption base_option = {};
     d->step = "2 water: stay";
     if (usual && same_place(&base, &d->rules.default_place))
     {
@@ -1071,7 +1071,7 @@ bool water_options(Decision *d, Search *search, const Hour *h, const BehaviourOp
     if (d->rules.water_depth_max > d->rules.water_depth_min && (hot || cold))
     {
         const double edge = hot ? d->rules.target_high_C : d->rules.target_low_C;
-        BehaviourOption last;
+        BehaviourOption last = {};
         auto excess = [&](double depth)
         {
             const Place at_depth = water_place(d, depth);
@@ -1175,7 +1175,7 @@ Place burrow_by_soil_temperature(Decision *d, size_t hour)
     const double highest =
         d->animal.parameters.temperature_critical_max_C -
         0.5 * (d->animal.parameters.temperature_critical_max_C - d->animal.parameters.temperature_voluntary_max_C);
-    Place place;
+    Place place = {};
     place.posture = d->animal.default_posture;
     place.microhabitat = d->rules.retreats.back();
     if (explaining(d))
@@ -1580,7 +1580,7 @@ Place choose_place(const BehaviourRules *rules, BehaviourMemory *memory, const A
 
 Place dry_bed(const Animal *animal)
 {
-    Place place;
+    Place place = {};
     place.microhabitat.kind = MicrohabitatKind::surface;
     place.microhabitat.node = 0;
     place.shade_percent = animal->parameters.shade_percent;

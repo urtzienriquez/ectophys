@@ -59,7 +59,7 @@ struct Evaporation
 // time.
 inline Evaporation evaporation(const EvaporationInputs *in, double temperature_skin_C, double mass_transfer_coefficient)
 {
-    Evaporation e;
+    Evaporation e = {};
     // skin humidity: 100% (Tracy), or h_s = exp(Psi M_w / (R T_s)) (Kelvin equation)
     e.humidity_skin_percent =
         in->saturated_skin ? 100.0 : humidity_skin_from_potential(in->body_water_potential_J_kg, temperature_skin_C);

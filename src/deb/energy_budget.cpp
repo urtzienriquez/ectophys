@@ -326,8 +326,6 @@ void develop_young(const EnergyBudget *b, DebState *s, double tau)
 // at birth, or 0 when the egg never reaches birth.
 double reserve_density_at_birth(const EnergyBudget *b, double egg_reserve_J)
 {
-    DebState egg;
-    egg.reserve_J = egg_reserve_J;
     const Parameters &p = b->parameters;
     auto rhs = [&](double, const std::vector<double> *y, std::vector<double> *dydt)
     {
@@ -335,7 +333,7 @@ double reserve_density_at_birth(const EnergyBudget *b, double egg_reserve_J)
         dydt->assign(r.d, r.d + integrated_variables);
     };
     auto unborn = [&](const std::vector<double> *y) { return p.deb_E_Hb - (*y)[maturity_v]; };
-    SolverOptions options;
+    SolverOptions options = {};
     options.relative_tolerance.assign(integrated_variables, 1.0e-10);
     options.absolute_tolerance = {1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
     options.initial_step = 1.0e-3;
@@ -358,7 +356,7 @@ DebState born_from_egg(const EnergyBudget *b)
         dydt->assign(r.d, r.d + integrated_variables);
     };
     auto unborn = [&](const std::vector<double> *y) { return p.deb_E_Hb - (*y)[maturity_v]; };
-    SolverOptions options;
+    SolverOptions options = {};
     options.relative_tolerance.assign(integrated_variables, 1.0e-10);
     options.absolute_tolerance = {1.0e-10 * b->egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
     options.initial_step = 1.0e-3;
@@ -371,7 +369,7 @@ DebState born_from_egg(const EnergyBudget *b)
         throw std::runtime_error("DEB: the egg never reaches birth (deb_E_0 too small)");
     }
     const std::vector<double> &y = embryo.state;
-    DebState s;
+    DebState s = {};
     s.reserve_J = y[reserve_v];
     s.length_cm = y[length_v];
     s.maturity_J = p.deb_E_Hb;
@@ -394,7 +392,7 @@ DebState grown_to_puberty(const EnergyBudget *b)
         dydt->assign(r.d, r.d + integrated_variables);
     };
     auto immature = [&](const std::vector<double> *y) { return p.deb_E_Hp - (*y)[maturity_v]; };
-    SolverOptions options;
+    SolverOptions options = {};
     options.relative_tolerance.assign(integrated_variables, 1.0e-10);
     options.absolute_tolerance = {
         1.0e-10 * b->egg_reserve_J, 1.0e-12, 1.0e-10 * p.deb_E_Hp, 1.0, 1.0e-20, 1.0e-16, 1.0e-12};
@@ -408,7 +406,7 @@ DebState grown_to_puberty(const EnergyBudget *b)
         throw std::runtime_error("DEB: puberty is never reached at the food of deb_f and deb_X");
     }
     const std::vector<double> &y = juvenile.state;
-    DebState s;
+    DebState s = {};
     s.reserve_J = y[reserve_v];
     s.length_cm = y[length_v];
     s.maturity_J = p.deb_E_Hp;
@@ -422,7 +420,7 @@ DebState grown_to_puberty(const EnergyBudget *b)
 
 EnergyBudget make_energy_budget(const Parameters *given)
 {
-    EnergyBudget b;
+    EnergyBudget b = {};
     b.parameters = zoomed(given);
     b.mass_balance = make_mass_balance(&b.parameters);
     const Parameters &p = b.parameters; // zoomed (deb_zoom)
@@ -554,7 +552,7 @@ DebStep advance(const EnergyBudget *b, DebState *s, double tau, bool foraging, d
                 double temperature_C)
 {
     const Parameters &p = b->parameters;
-    DebStep total;
+    DebStep total = {};
     if (!(tau > 0.0))
         return total;
     s->buffer_exhausted = false;
@@ -664,7 +662,7 @@ DebStep rates_at(const EnergyBudget *b, const DebState *s, bool foraging, double
     const double y[number_of_variables] = {s->reserve_J,           s->length_cm,    s->maturity_J, s->reproduction_J,
                                            s->ageing_acceleration, s->hazard_per_d, s->survival,   s->batch_J};
     const Rates r = derivatives(b, y, assimilation, stage_now, 1.0, &a);
-    DebStep step;
+    DebStep step = {};
     step.assimilation_J = assimilation;
     step.food_eaten_J = eaten;
     step.mobilisation_J = r.power[mobilisation_p];
@@ -687,7 +685,7 @@ DebMasses masses(const EnergyBudget *b, const DebState *s)
 {
     const Parameters &p = b->parameters;
     const MassBalance &m = b->mass_balance;
-    DebMasses w;
+    DebMasses w = {};
     // structure at the density of the body (g/cm3), reserve at that of water (Add-my-Pet)
     w.structure_g = p.body_density_kg_m3 / 1000.0 * s->length_cm * s->length_cm * s->length_cm;
     // reserve and buffer: E / mu_E w_E / d_E; stomach: E_s / mu_X w_X / d_X
@@ -701,7 +699,7 @@ DebMasses masses(const EnergyBudget *b, const DebState *s)
 DebState initial_state(const EnergyBudget *b)
 {
     const Parameters &p = b->parameters;
-    DebState s;
+    DebState s = {};
     s.lambda = b->reproduction.lambda;
     if (p.deb_start == "egg")
     {
