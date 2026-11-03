@@ -1,3 +1,4 @@
 bin/
 .rcpp_cache/
 *.o
+src/.clangd
