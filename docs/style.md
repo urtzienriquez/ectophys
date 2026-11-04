@@ -1,17 +1,15 @@
-#How the code is written
+# How the code is written
 
 ectophys is plain data and functions, in C++17 that uses few C++ features. Each choice below was
 made for a reason, most often measured, and the measurements are given where they decided. Keep
-them when changing the code;
-[code.md](code.md) says where everything is,
-    and its section Performance gives the rules that keep the model fast.
+them when changing the code; [code.md](code.md) says where everything is, and its section
+Performance gives the rules that keep the model fast.
 
-        ##Data and functions
+## Data and functions
 
-        - Every type is a struct with public fields,
-    built by a function named `make_...`, `read_...` or
-  `default_...` (`make_animal()`, `read_environment_table()`, `default_parameters()`).The work is done by functions that take the data they need, `fluxes(
-        &animal, &inputs, &conditions, ...)`;
+- Every type is a struct with public fields, built by a function named `make_...`, `read_...` or
+  `default_...` (`make_animal()`, `read_environment_table()`, `default_parameters()`). The work
+  is done by functions that take the data they need, `fluxes(&animal, &inputs, &conditions, ...)`;
   no struct has a member function.
 - What the parameters fix (the animal, its behaviour rules, the energy budget's constants) is
   kept apart from what a run changes (its state, the inputs of the hour, the memory of
@@ -65,22 +63,15 @@ them when changing the code;
   folder by its name alone). Every file includes what it uses itself.
 - `build.sh` builds the command line (`./build.sh`), the profiler build (`profiler`), the debug
   build (`debug`: unoptimised, asserts, the address and undefined-behaviour sanitizers) and the
-  tool of `tools/` (`fit`);
-  R builds its own with `Rcpp::sourceCpp`.Code that serves the model without being part of
-      it(a tool with its own `main`, the tests) stays out of `src
-      /`,
-      which R watches to know when to recompile.
+  tool of `tools/` (`fit`); R builds its own with `Rcpp::sourceCpp`. Code that serves the model
+  without being part of it (a tool with its own `main`, the tests) stays out of `src/`, which R
+  watches to know when to recompile.
 
-          ##Zero is the default
+## Zero is the default
 
-          - A struct set to `
-  {
-  }
-  ` is valid;
-  locals of struct type are
-      written `T x = {}` (or `T x = { ... }`).Where another value is the default,
-                 the code that makes
-                     the struct gives it(`default_parameters()`, `default_solver_options()`, `no_skin_guess`); structs have no default
+- A struct set to `{}` is valid; locals of struct type are written `T x = {}` (or `T x = {...}`).
+  Where another value is the default, the code that makes the struct gives it
+  (`default_parameters()`, `default_solver_options()`, `no_skin_guess`); structs have no default
   member initialisers. The parameters' defaults are in their one list (`io/parameter_list.h`).
 - Six locals of the inner loop are not zeroed, each with a comment saying so: `Fluxes f` and
   `limb_inputs` and `water_inputs` in `fluxes()` (`core/animal.cpp`), and `s`, `recent[3]` and
@@ -114,9 +105,9 @@ them when changing the code;
   and another the table of names (`shape_names[]`): a value and its name cannot get out of step.
   The lists are in `core/options.h`, and for the energy budget in `deb/energy_budget.h` and
   `deb/reproduction.h`;
-  the stages of a life cycle are one too(`core / life_cycle.h`).- A text is resolved once, before the run,
-      by `choose()`, which also writes the error that lists the allowed values; the run switches on enums and never compares text. Adding a value is one
-  entry of its list and a case where it is used.
+  the stages of a life cycle are one too (`core/life_cycle.h`).
+- A text is resolved once, before the run, by `choose()`, which also writes the error that lists
+  the allowed values; the run switches on enums, never on text. A new value is one entry and a case.
 
 ## Arguments
 
@@ -134,9 +125,11 @@ them when changing the code;
   (`core/types.h`).
 - A function that another calls back (the function of a root finder, the derivatives and the
   stop condition of the integrator) is a pointer to a named function and a `void *` to a
-  struct of what it needs (`RootFunction`, `DerivativeFunction`). Each root finder is `static`
-  and called with a constant function, so the compiler makes a copy for that function and
-  inlines it: as fast as a template.
+  struct of what it needs (`RootFunction`, `DerivativeFunction`). The compiler keeps one copy
+  of each root finder, which calls its function through the pointer (checked with `nm` at
+  `-O3`): an indirect call of about a nanosecond per evaluation, nothing measurable against the
+  work of an evaluation. A template would make a copy per function, at the price of the
+  template.
 - No templates, lambdas, `auto` or `std::function`. The parameters' setters and getters are
   named functions generated from their list; the output columns go through a `ColumnSink`
   (names for the header, values for a row), one `add_column` per column.

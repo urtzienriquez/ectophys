@@ -9,8 +9,8 @@
 #include <assert.h>
 #include <math.h>
 
-// A scalar function and its data. Finders are static and called with a constant function, so
-// the compiler inlines the function into a copy of the finder.
+// A scalar function and its data. Each finder is compiled once and calls the function through
+// the pointer.
 
 typedef f64 RootFunction(void *data, f64 x);
 

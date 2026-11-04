@@ -586,7 +586,7 @@ static EnergyBudget make_energy_budget(const Parameters *given)
             upper *= 2.0;
             f_upper = egg_excess(&excess, upper);
         }
-        if (f_upper < 0.0)
+        if (!(f_upper >= 0.0) || isnan(f_lower)) // no bracket, or a NaN (never a bracket)
         {
             fail("DEB: no egg reserve E_0 reaches birth with these parameters");
             return {};

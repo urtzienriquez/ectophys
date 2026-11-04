@@ -143,9 +143,9 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   T_s and the slope of the balance there (`find_root_secant`, a first Newton step), a
   steady state from the body temperature of the hour before; the balance at the root is
   not evaluated again.
-- Functions called inside the root finder are inlined: each root finder is static and
-  called with one function, which the compiler inlines into its copy of the finder
-  (`numerics/root_finding.h`), and `evaporation()` is defined in `physics/evaporation.h`.
+- The root finder calls the balance through a pointer, one indirect call per evaluation
+  (`numerics/root_finding.h`); what the balance calls is inlined into it
+  (`evaluate_skin_balance` is forced inline, `evaporation()` is in `physics/evaporation.h`).
 - No memory is allocated and no strings are compared in the inner loop.
 - The saturation vapour pressure, called about a million times in a year, is a
   polynomial fit of the Goff-Gratch equation (10 C pieces from -60 to 80 C, degree 8;
@@ -188,14 +188,15 @@ spent in it (without and with the blocks inside it) and how often it ran
 (`src/core/profiler.h`).
 The timer is read twice per block, which adds a few percent to the run; in every other
 build the blocks compile to nothing. A frog's year with hourly output
-(`on_lethal_dehydration=rehydrate`, 126 ms):
+(`on_lethal_dehydration=rehydrate`, 120 ms):
 
-    skin balance          32%   solving Eq. 6 for T_s, 198930 times
-    derivatives           35%   the rest of an evaluation (fluxes outside the skin balance)
-    ode solver             7%   the integrator itself (steps, error control, events)
+    skin balance          31%   solving Eq. 6 for T_s, 178911 times
+    derivatives           34%   the rest of an evaluation (fluxes outside the skin balance),
+                                170151 evaluations
+    ode solver             6%   the integrator itself (steps, error control, events)
     rosenbrock jacobian    2%   (with the evaluations it makes)
-    output row             5%   the fluxes and columns of the 8760 output rows
-    read environment       4%   and write output 16% (command-line program only; nearly all
+    output row             6%   the fluxes and columns of the 8760 output rows
+    read environment       6%   and write output 18% (command-line program only; nearly all
                                 of it the reading and writing of the numbers, std::from_chars
                                 and std::to_chars)
 
