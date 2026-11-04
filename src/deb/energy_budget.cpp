@@ -593,6 +593,11 @@ static EnergyBudget make_energy_budget(const Parameters *given)
         }
         b.egg_reserve_J = brent_root(egg_excess, &excess, lower, f_lower, upper, f_upper, 1.0e-10 * upper);
     }
+    else if (!(reserve_density_at_birth(&b, b.egg_reserve_J) > 0.0))
+    {
+        fail("DEB: an egg of deb_E_0 = %g J never reaches birth", p->deb_E_0);
+        return {};
+    }
     return b;
 }
 
@@ -623,11 +628,19 @@ static f64 temperature_correction(const EnergyBudget *b, f64 temperature_C)
                           : arrhenius * (1.0 + decline_above(p, reference)) / (1.0 + decline_above(p, t));
 }
 
+// the maturity that sets the stage and phase: E_H may fall (maturity maintenance above the
+// allocation), but birth, metamorphosis and puberty are not undone
+static f64 stage_maturity(const DebState *s)
+{
+    return maximum(s->maturity_J, s->maturity_reached_J);
+}
+
 static s32 life_stage_index(const EnergyBudget *b, const DebState *s)
 {
-    if (s->maturity_J < b->parameters.deb_E_Hb)
+    const f64 maturity = stage_maturity(s);
+    if (maturity < b->parameters.deb_E_Hb)
         return 0;
-    return s->maturity_J < b->parameters.deb_E_Hp ? 1 : 2;
+    return maturity < b->parameters.deb_E_Hp ? 1 : 2;
 }
 
 static DebStep advance(const EnergyBudget *b, DebState *s, f64 tau, bool foraging, f64 correction, f64 food_f,
@@ -645,8 +658,9 @@ static DebStep advance(const EnergyBudget *b, DebState *s, f64 tau, bool foragin
     const f64 h = tau / steps;
     for (s32 k = 0; k < steps; ++k)
     {
+        s->maturity_reached_J = maximum(s->maturity_reached_J, s->maturity_J);
         const s32 stage_now = life_stage_index(b, s);
-        const Allocation a = allocation(b, s->maturity_J, temperature_C);
+        const Allocation a = allocation(b, stage_maturity(s), temperature_C);
         f64 eaten = 0.0;
         const f64 assimilation =
             stage_now == 0 || a.climax ? 0.0 : assimilation_and_stomach(b, s, h, foraging, food_f, &eaten);
@@ -695,6 +709,7 @@ static DebStep advance(const EnergyBudget *b, DebState *s, f64 tau, bool foragin
             s->reproduction_J += p->deb_kap_R * (s->maturity_J - p->deb_E_Hp);
             s->maturity_J = p->deb_E_Hp;
         }
+        s->maturity_reached_J = maximum(s->maturity_reached_J, s->maturity_J);
         total.assimilation_J += assimilation * h;
         total.food_eaten_J += eaten;
         total.mobilisation_J += power[Power_mobilisation];
@@ -719,7 +734,7 @@ static DebStep rates_at(const EnergyBudget *b, const DebState *s, bool foraging,
 {
     const Parameters *p = &b->parameters;
     const s32 stage_now = life_stage_index(b, s);
-    const Allocation a = allocation(b, s->maturity_J, temperature_C);
+    const Allocation a = allocation(b, stage_maturity(s), temperature_C);
     const f64 l2 = s->length_cm * s->length_cm;
     f64 assimilation = 0.0, eaten = 0.0;
     if (stage_now >= 1 && !a.climax)

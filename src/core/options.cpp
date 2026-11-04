@@ -196,6 +196,19 @@ static BodyState parse_body_state(const char *text)
     return state;
 }
 
+// a breeding cue among those allowed (its name only)
+static void cue_name(const char *parameter, const char *name, const CueKind *allowed, u64 count)
+{
+    const char *names[CueKind_count];
+    for (u64 i = 0; i < count; ++i)
+    {
+        if (same_text(name, cue_kind_names[allowed[i]]))
+            return;
+        names[i] = cue_kind_names[allowed[i]];
+    }
+    fail("%s must be %s", parameter, names_text(names, count, "or").chars);
+}
+
 static ModelOptions resolve_options(const Parameters *p)
 {
     ModelOptions o = {};
@@ -281,6 +294,21 @@ static ModelOptions resolve_options(const Parameters *p)
         fail("with the energy budget the metabolic heat is that of the budget: metabolism = auto, deb or none");
         return {};
     }
+    if (!p->deb) // the budget's choices are checked without it too: a misspelling is not ignored
+    {
+        choose("deb_start", p->deb_start, deb_start_names, DebStart_count, "");
+        choose("deb_ageing_death", p->deb_ageing_death, ageing_death_names, AgeingDeath_count, "");
+        choose("deb_c_T", p->deb_c_T, temperature_correction_names, TemperatureCorrection_count, "");
+        choose("deb_batch", p->deb_batch, batch_rule_names, BatchRule_count, "");
+        choose("deb_batch_size", p->deb_batch_size, batch_size_names, BatchSize_count, "");
+        choose("deb_lambda_change", p->deb_lambda_change, lambda_change_names, LambdaChange_count, "");
+        choose("deb_reproduction_mode", p->deb_reproduction_mode, reproduction_mode_names, ReproductionMode_count, "");
+        choose("deb_reproduction", p->deb_reproduction, deb_release_names, DebRelease_count, "");
+        cue_name("deb_breeding_start", p->deb_breeding_start, start_cues, array_count(start_cues));
+        cue_name("deb_breeding_end", p->deb_breeding_end, end_cues, array_count(end_cues));
+        if (failed())
+            return {};
+    }
     o.behaviour_active = (BehaviourActive)choose("behaviour_active", p->behaviour_active, behaviour_active_names,
                                                  BehaviourActive_count, "");
     o.behaviour_shelter = (BehaviourShelter)choose("behaviour_shelter", p->behaviour_shelter, behaviour_shelter_names,
@@ -304,6 +332,23 @@ static ModelOptions resolve_options(const Parameters *p)
     o.drinking = (Drinking)choose("drinking", p->drinking, drinking_names, Drinking_count, "");
     o.wet_ground = (WetGround)choose("wet_ground", p->wet_ground, wet_ground_names, WetGround_count, "");
     o.drinking_water = choose_list("drinking_water", &p->drinking_water, drinking_water_names, DrinkingWater_count);
+    const f64 positive_values[] = {p->standard_mass_g, p->specific_heat_J_kg_K, p->substrate_depth_m,
+                                   p->oxygen_extraction_percent};
+    const char *const positive_names[] = {"standard_mass_g", "specific_heat_J_kg_K", "substrate_depth_m",
+                                          "oxygen_extraction_percent"};
+    for (u64 i = 0; i < array_count(positive_values); ++i)
+    {
+        if (!(positive_values[i] > 0.0))
+        {
+            fail("%s must be positive: %g", positive_names[i], positive_values[i]);
+            return {};
+        }
+    }
+    if (!(p->hydration_lethal >= 0.0 && p->hydration_lethal < 1.0))
+    {
+        fail("hydration_lethal must be at least 0 and below 1");
+        return {};
+    }
     if (o.drinking != Drinking_none && !(p->drinking_rate > 0.0))
     {
         fail("drinking_rate must be positive");

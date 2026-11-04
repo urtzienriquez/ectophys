@@ -80,9 +80,22 @@ static f64 parse_field(const char *begin, const char *end)
     if (read.ec == std::errc() && read.ptr == end)
         return value;
     char text[256];
-    const u64 length = minimum((u64)(end - begin), (u64)sizeof(text) - 1);
+    const u64 length = (u64)(end - begin);
+    if (length >= sizeof(text))
+    {
+        fail("environment: a field of more than %d characters", (s32)sizeof(text) - 1);
+        return {};
+    }
     memcpy(text, begin, length);
     text[length] = 0;
+    u64 quotes = 0;
+    for (u64 i = 0; i < length; ++i)
+        quotes += text[i] == '"';
+    if (quotes % 2)
+    {
+        fail("environment: a field with an unmatched quote (a quoted field may not hold a comma): %s", text);
+        return {};
+    }
     clean(text);
     return parse_value(text);
 }
@@ -131,6 +144,16 @@ const Column column_table[] = {
     {"wind_speed_m_s", &Conditions::wind_speed_m_s, missing, true},
     {"zenith_deg", &Conditions::zenith_deg, 90.0, false},
 };
+
+// whether the name is one of the columns of the table
+static bool known_column(const char *name)
+{
+    for (u64 c = 0; c < array_count(column_table); ++c)
+        if (same_text(column_table[c].name, name))
+            return true;
+    return false;
+}
+
 inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_time, bool needs_weather, Arena *arena)
 {
     TimeBlock("read environment");
@@ -149,12 +172,21 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
     const char *at = text, *const text_end = text + size;
     const char *header_end = end_of_line(at, text_end, &at);
     const TextList header = split(copy_part(arena, text, (u64)(header_end - text)), arena);
-    // the columns of the header (a name given twice is one column, which both fill)
+    // the known columns of the header; the fields of the others are not read
     NamedColumns data = {};
-    F64List **column_of_field = push_array(arena, F64List *, header.count); // the column of each field
+    F64List **column_of_field = push_array(arena, F64List *, header.count); // the column of each field, or 0
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
-        NamedColumn *column = named_column(&data, header.texts[name_index]);
+        const char *name = header.texts[name_index];
+        column_of_field[name_index] = 0;
+        if (!known_column(name))
+            continue;
+        if (given_column(&data, name))
+        {
+            fail("environment column given twice: %s", name);
+            return {};
+        }
+        NamedColumn *column = named_column(&data, name);
         if (!column)
             return {};
         column_of_field[name_index] = &column->values;
@@ -180,11 +212,15 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
                 const char *comma = field;
                 while (comma < line_end && *comma != ',')
                     ++comma;
-                value = parse_field(field, comma);
+                if (column_of_field[i])
+                    value = parse_field(field, comma);
                 field = comma + 1;
             }
-            append(arena, column_of_field[i], value);
+            if (column_of_field[i])
+                append(arena, column_of_field[i], value);
         }
+        if (failed())
+            return {};
     }
     return environment_table(&data, needs_time, needs_weather, arena);
 }
@@ -258,6 +294,18 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     for (u64 conditions_index = 0; conditions_index < n; ++conditions_index)
     {
         Conditions *conditions = &rows[conditions_index];
+        if (conditions->humidity_air_percent < 0.0 || conditions->humidity_air_percent > 100.0)
+        {
+            fail("humidity_air_percent must be between 0 and 100: %g in row %llu", conditions->humidity_air_percent,
+                 (unsigned long long)conditions_index + 1);
+            return {};
+        }
+        if (!(conditions->pressure_Pa > 0.0))
+        {
+            fail("pressure_Pa must be positive: %g in row %llu", conditions->pressure_Pa,
+                 (unsigned long long)conditions_index + 1);
+            return {};
+        }
         if (isnan(conditions->temperature_substrate_C))
         {
             conditions->temperature_substrate_C = conditions->temperature_air_C;

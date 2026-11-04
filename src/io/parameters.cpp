@@ -18,11 +18,14 @@ static bool is_blank(const char *text)
     return true;
 }
 
-static f64 to_number(const char *key, const char *value)
+// a finite decimal number (also inf for the parameters whose default is infinite: none of
+// them is a NaN, and hexadecimal is not taken)
+static f64 to_number(const char *key, const char *value, bool infinite_allowed)
 {
     u64 used = 0;
     f64 number = 0.0;
-    if (read_number(value, &number, &used) && is_blank(value + used))
+    if (read_number(value, &number, &used) && is_blank(value + used) && !strpbrk(value, "xX") && !isnan(number) &&
+        (isfinite(number) || infinite_allowed))
         return number;
     fail("parameter %s: not a number: %s", key, value);
     return {};
@@ -44,7 +47,7 @@ static Numbers to_numbers(const char *key, const char *value, Arena *arena)
     const TextList items = split_text(arena, value, ',');
     f64 *values = push_array(arena, f64, items.count);
     for (u64 item_index = 0; item_index < items.count; ++item_index)
-        values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]));
+        values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), false);
     Numbers numbers = {values, items.count};
     return numbers;
 }
@@ -86,7 +89,14 @@ static void append_numbers(TextBuilder *out, const Numbers *values)
 }
 
 typedef void SetFunction(Parameters *p, const char *key, const char *value, Arena *arena);
-typedef void GetFunction(const Parameters *p, TextBuilder *out); // writes the value at the end of out
+typedef void GetFunction(const Parameters *p, TextBuilder *out);     // writes the value at the end of out
+typedef bool SameFunction(const Parameters *a, const Parameters *b); // the values are equal
+
+// equal lists of numbers (exactly, not as their text)
+static bool same_numbers(const Numbers *a, const Numbers *b)
+{
+    return a->count == b->count && (a->count == 0 || memcmp(a->values, b->values, a->count * sizeof(f64)) == 0);
+}
 
 struct Entry
 {
@@ -96,6 +106,7 @@ struct Entry
     const char *description;
     SetFunction *set;
     GetFunction *get;
+    SameFunction *same; // numbers compared exactly; 0: compared as their text
 };
 
 // generated from the list: entry_set_<name> reads the text of a value into the member,
@@ -103,11 +114,15 @@ struct Entry
 #define NUMBER(name, group, text, ...)                                                                                 \
     static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *)                                 \
     {                                                                                                                  \
-        p->name = to_number(k, v);                                                                                     \
+        p->name = to_number(k, v, isinf((f64)(__VA_ARGS__)));                                                          \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
     {                                                                                                                  \
         append_text(out, number_text(p->name).chars);                                                                  \
+    }                                                                                                                  \
+    static bool entry_same_##name(const Parameters *a, const Parameters *b)                                            \
+    {                                                                                                                  \
+        return a->name == b->name;                                                                                     \
     }
 #define FLAG(name, group, text, ...)                                                                                   \
     static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *)                                 \
@@ -135,6 +150,10 @@ struct Entry
     static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
     {                                                                                                                  \
         append_numbers(out, &p->name);                                                                                 \
+    }                                                                                                                  \
+    static bool entry_same_##name(const Parameters *a, const Parameters *b)                                            \
+    {                                                                                                                  \
+        return same_numbers(&a->name, &b->name);                                                                       \
     }
 #define TEXTS(name, group, text, ...)                                                                                  \
     static void entry_set_##name(Parameters *p, const char *, const char *v, Arena *arena)                             \
@@ -221,13 +240,15 @@ static void get_feeding(const Parameters *p, TextBuilder *out)
 
 // every parameter, in the order of parameter_list.h
 const Entry entry_table[] = {
-#define NUMBER(name, group, text, ...) {#name, "number", group, text, entry_set_##name, entry_get_##name},
-#define FLAG(name, group, text, ...) {#name, "flag", group, text, entry_set_##name, entry_get_##name},
-#define TEXT(name, group, text, ...) {#name, "text", group, text, entry_set_##name, entry_get_##name},
-#define NUMBERS(name, group, text, ...) {#name, "numbers", group, text, entry_set_##name, entry_get_##name},
-#define TEXTS(name, group, text, ...) {#name, "texts", group, text, entry_set_##name, entry_get_##name},
+#define NUMBER(name, group, text, ...)                                                                                 \
+    {#name, "number", group, text, entry_set_##name, entry_get_##name, entry_same_##name},
+#define FLAG(name, group, text, ...) {#name, "flag", group, text, entry_set_##name, entry_get_##name, 0},
+#define TEXT(name, group, text, ...) {#name, "text", group, text, entry_set_##name, entry_get_##name, 0},
+#define NUMBERS(name, group, text, ...)                                                                                \
+    {#name, "numbers", group, text, entry_set_##name, entry_get_##name, entry_same_##name},
+#define TEXTS(name, group, text, ...) {#name, "texts", group, text, entry_set_##name, entry_get_##name, 0},
 #define FIELD(type, name, ...)
-#define ENTRY(name, kind, group, text, set, get) {#name, kind, group, text, set, get},
+#define ENTRY(name, kind, group, text, set, get) {#name, kind, group, text, set, get, 0},
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
@@ -330,6 +351,11 @@ inline void read_parameter_file(const char *path, Parameters *parameters, const 
             return;
         }
         const char *key = trimmed(arena, copy_part(arena, content, (u64)(equals - content)));
+        if (!find_entry(key))
+        {
+            fail("%s:%d: unknown parameter: %s", path, line_number, key);
+            return;
+        }
         if (kind && strcmp(parameter_kind(key), kind) != 0)
         {
             fail("%s:%d: %s is %s, not %s", path, line_number, key, kind_text(parameter_kind(key)), kind_text(kind));
@@ -455,6 +481,12 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
         const Entry *entry = &entry_table[entry_index];
         if (!compared(entry->name))
             continue;
+        if (entry->same)
+        {
+            if (!entry->same(a, b))
+                different = entry->name;
+            continue;
+        }
         TextBuilder value_a = make_text_builder(&arena), value_b = make_text_builder(&arena);
         entry->get(a, &value_a);
         entry->get(b, &value_b);

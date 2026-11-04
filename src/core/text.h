@@ -76,7 +76,8 @@ struct TextBuilder
     char *chars;
     u64 length, capacity;
 };
-static void append_part(TextBuilder *t, const char *text, u64 count)
+// room for count more characters and the 0
+static void reserve(TextBuilder *t, u64 count)
 {
     if (t->length + count + 1 > t->capacity)
     {
@@ -86,9 +87,14 @@ static void append_part(TextBuilder *t, const char *text, u64 count)
         char *chars = push_array(t->arena, char, capacity);
         if (t->length)
             memcpy(chars, t->chars, t->length);
+        poison_memory(t->chars, t->capacity); // the old text, unused
         t->chars = chars;
         t->capacity = capacity;
     }
+}
+static void append_part(TextBuilder *t, const char *text, u64 count)
+{
+    reserve(t, count);
     memcpy(t->chars + t->length, text, count);
     t->length += count;
     t->chars[t->length] = 0;
@@ -97,14 +103,21 @@ static void append_text(TextBuilder *t, const char *text)
 {
     append_part(t, text, strlen(text));
 }
+// formatted as printf does, whatever its length
 __attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *t, const char *format, ...)
 {
-    char text[1024];
-    va_list values;
+    va_list values, again;
     va_start(values, format);
-    const s32 length = vsnprintf(text, sizeof(text), format, values);
+    va_copy(again, values);
+    const s32 length = vsnprintf(0, 0, format, values);
     va_end(values);
-    append_part(t, text, minimum((u64)maximum(length, 0), (u64)sizeof(text) - 1));
+    if (length > 0)
+    {
+        reserve(t, (u64)length);
+        vsnprintf(t->chars + t->length, (u64)length + 1, format, again);
+        t->length += (u64)length;
+    }
+    va_end(again);
 }
 // an empty text in the arena
 static TextBuilder make_text_builder(Arena *arena)

@@ -10,7 +10,7 @@
 static f64 brunt_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa)
 {
     // Brunt (1932): R_sky = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb
-    const f64 vapour_pressure_mb = vapour_pressure_Pa / 100.0;
+    const f64 vapour_pressure_mb = maximum(vapour_pressure_Pa / 100.0, 0.0);
     const f64 sky_emissivity = 0.52 + 0.065 * sqrt(vapour_pressure_mb);
     return sky_emissivity * stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(temperature_air_C));
 }

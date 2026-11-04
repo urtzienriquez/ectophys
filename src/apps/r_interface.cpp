@@ -43,6 +43,27 @@ static const char *side_element(char *text, u64 size, const char *side, const ch
     return text;
 }
 
+// a vector of the microclimate with one value per hour (or none, when it may be absent)
+static bool check_hourly(const Numbers *values, const char *name, u64 hours, bool needed)
+{
+    if (values->count == hours || (!needed && values->count == 0))
+        return true;
+    fail("microclimate: %s needs one value per hour (%llu), not %llu", name, (unsigned long long)hours,
+         (unsigned long long)values->count);
+    return false;
+}
+
+// a soil table of the microclimate with one row per hour and one column per depth (or none)
+static bool check_soil_table(const NodeTable *table, const char *name, u64 hours, u64 depths, bool needed)
+{
+    if ((table->hours == hours && table->nodes == depths) || (!needed && table->nodes == 0))
+        return true;
+    fail("microclimate: %s needs one row per hour (%llu) and one column per depth of depths_cm (%llu), not %llu x %llu",
+         name, (unsigned long long)hours, (unsigned long long)depths, (unsigned long long)table->hours,
+         (unsigned long long)table->nodes);
+    return false;
+}
+
 static Microclimate microclimate_from_list(const Rcpp::List *list, Arena *arena)
 {
     Microclimate m = {};
@@ -112,6 +133,16 @@ static Microclimate microclimate_from_list(const Rcpp::List *list, Arena *arena)
         fail("the day of the year needs one value per hour of the microclimate");
         return {};
     }
+    const u64 hours = m.solar_global_W_m2.count, depths = m.depths_cm.count;
+    if (hours == 0 || depths == 0)
+    {
+        fail("microclimate: solar_global_W_m2 and depths_cm need at least one value");
+        return {};
+    }
+    if (!check_hourly(&m.zenith_deg, "zenith_deg", hours, true) ||
+        !check_hourly(&m.shade_min_percent, "shade_min_percent", hours, true) ||
+        !check_hourly(&m.shade_max_percent, "shade_max_percent", hours, true))
+        return {};
     const char *const sides[] = {"open", "shaded"};
     for (u64 side_index = 0; side_index < array_count(sides); ++side_index)
     {
@@ -134,6 +165,28 @@ static Microclimate microclimate_from_list(const Rcpp::List *list, Arena *arena)
             nodes_or_empty(list, side_element(name, sizeof(name), side, "soil_water_potential_J_kg"), arena);
         soil->thermal_conductivity_W_m_K =
             nodes_or_empty(list, side_element(name, sizeof(name), side, "soil_thermal_conductivity_W_m_K"), arena);
+        // the open side is needed, the shaded one optional
+        const bool needed = side_index == 0;
+        const Numbers *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
+                                                  &weather->wind_speed_m_s, &weather->temperature_sky_C};
+        const char *const weather_names[] = {"temperature_air_C", "humidity_air_percent", "wind_speed_m_s",
+                                             "temperature_sky_C"};
+        for (u64 i = 0; i < array_count(weather_columns); ++i)
+        {
+            if (!check_hourly(weather_columns[i], side_element(name, sizeof(name), side, weather_names[i]), hours,
+                              needed))
+                return {};
+        }
+        const NodeTable *const soil_tables[] = {&soil->temperature_C, &soil->air_humidity_percent,
+                                                &soil->water_potential_J_kg, &soil->thermal_conductivity_W_m_K};
+        const char *const soil_names[] = {"soil_temperature_C", "soil_air_humidity_percent",
+                                          "soil_water_potential_J_kg", "soil_thermal_conductivity_W_m_K"};
+        for (u64 i = 0; i < array_count(soil_tables); ++i)
+        {
+            if (!check_soil_table(soil_tables[i], side_element(name, sizeof(name), side, soil_names[i]), hours, depths,
+                                  needed && i == 0))
+                return {};
+        }
     }
     return m;
 }
@@ -204,8 +257,8 @@ static LifeCycle life_cycle_from(const Rcpp::List *list, Arena *arena)
     return cycle;
 }
 
-// The numeric (and logical) columns of an R list or data frame, copied into the arena; dates and
-// text are ignored.
+// The known numeric (and logical) columns of an R list or data frame, copied into the arena;
+// dates, text and other columns are ignored.
 static NamedColumns columns_from(const Rcpp::List *columns, Arena *arena)
 {
     Rcpp::CharacterVector column_names = columns->names();
@@ -213,10 +266,15 @@ static NamedColumns columns_from(const Rcpp::List *columns, Arena *arena)
     for (R_xlen_t i = 0; i < columns->size(); ++i)
     {
         SEXP column = (*columns)[i];
-        if (!Rf_isNumeric(column) && !Rf_isLogical(column))
+        const char *name = CHAR(STRING_ELT(column_names, i));
+        if ((!Rf_isNumeric(column) && !Rf_isLogical(column)) || !known_column(name))
             continue;
-        // (a name given twice: the last column)
-        NamedColumn *named = named_column(&data, copy_text(arena, CHAR(STRING_ELT(column_names, i))));
+        if (given_column(&data, name))
+        {
+            fail("environment column given twice: %s", name);
+            return {};
+        }
+        NamedColumn *named = named_column(&data, copy_text(arena, name));
         if (!named)
             return {};
         const Rcpp::NumericVector values(column); // (logical values as numbers)
@@ -319,6 +377,11 @@ Rcpp::List model_run_cpp(Rcpp::CharacterVector parameters, Rcpp::Nullable<Rcpp::
         free_arena(&call);
         Rcpp::stop("ectophys: %s", error.what());
     }
+    catch (...) // an R error on its way through (Rcpp's long jump)
+    {
+        free_arena(&call);
+        throw;
+    }
 }
 
 // The body geometry for each standard mass (g).
@@ -342,6 +405,11 @@ Rcpp::List body_geometry_cpp(Rcpp::CharacterVector parameters, Rcpp::NumericVect
     {
         free_arena(&call);
         Rcpp::stop("ectophys: %s", error.what());
+    }
+    catch (...) // an R error on its way through (Rcpp's long jump)
+    {
+        free_arena(&call);
+        throw;
     }
 }
 
@@ -370,6 +438,11 @@ Rcpp::List core_from_skin_cpp(Rcpp::CharacterVector parameters, Rcpp::List envir
         free_arena(&call);
         Rcpp::stop("ectophys: %s", error.what());
     }
+    catch (...) // an R error on its way through (Rcpp's long jump)
+    {
+        free_arena(&call);
+        throw;
+    }
 }
 
 // The environment table of a microhabitat (surface, water, retreat_open_<d>cm or
@@ -377,15 +450,16 @@ Rcpp::List core_from_skin_cpp(Rcpp::CharacterVector parameters, Rcpp::List envir
 // substrate at the surface (0 = surface); in water the animal is at water_depth_fraction of the
 // pond. Returns list(columns = <named list>, soil_node = <0-based node of the substrate>).
 // [[Rcpp::export]]
-Rcpp::List microhabitat_environment_cpp(Rcpp::List microclimate, SEXP microhabitat, f64 shade_percent,
-                                        s32 surface_node, f64 water_depth_fraction, SEXP water_properties)
+Rcpp::List microhabitat_environment_cpp(Rcpp::List microclimate, SEXP microhabitat, f64 shade_percent, s32 surface_node,
+                                        f64 water_depth_fraction, SEXP water_properties)
 {
     Arena call = {};
     try
     {
         clear_error();
         const Microclimate climate = microclimate_from_list(&microclimate, &call);
-        const Microhabitat place = parse_microhabitat(Rcpp::as<const char *>(microhabitat), &climate, (u64)surface_node);
+        const Microhabitat place =
+            parse_microhabitat(Rcpp::as<const char *>(microhabitat), &climate, (u64)surface_node);
         Parameters p = default_parameters();
         p.water_properties = copy_text(&call, Rcpp::as<const char *>(water_properties));
         const ModelOptions options = resolve_options(&p);
@@ -415,6 +489,11 @@ Rcpp::List microhabitat_environment_cpp(Rcpp::List microclimate, SEXP microhabit
         free_arena(&call);
         Rcpp::stop("ectophys: %s", error.what());
     }
+    catch (...) // an R error on its way through (Rcpp's long jump)
+    {
+        free_arena(&call);
+        throw;
+    }
 }
 
 // One decision of behaviour at one hour of a microclimate, for an animal with a given core
@@ -428,6 +507,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
                                  f64 water_depth_fraction, f64 time_since_contact_s)
 {
     Arena call = {};
+    Arena decision = {}; // the decision's temporary memory: the steps, in the call's arena, outlive it
     try
     {
         clear_error();
@@ -456,7 +536,7 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
         BehaviourExplanation explanation = {};
         explanation.arena = &call;
         BehaviourMemory memory = {};
-        memory.arena = &call;
+        memory.arena = &decision;
         memory.explanation = &explanation;
         const Numbers *times = &places.times;
         if (hour < 0 || hour + 1 >= (s32)times->count)
@@ -515,13 +595,21 @@ Rcpp::List explain_behaviour_cpp(Rcpp::CharacterVector parameters, Rcpp::List mi
         const Rcpp::List result = Rcpp::List::create(
             Rcpp::Named("steps") = steps, Rcpp::Named("options") = options, Rcpp::Named("chosen") = chosen_row,
             Rcpp::Named("place") = describe_place(&chosen, &climate, &animal.options).chars);
+        free_arena(&decision);
         free_arena(&call);
         return result;
     }
     catch (const std::exception &error)
     {
+        free_arena(&decision);
         free_arena(&call);
         Rcpp::stop("ectophys: %s", error.what());
+    }
+    catch (...) // an R error on its way through (Rcpp's long jump)
+    {
+        free_arena(&decision);
+        free_arena(&call);
+        throw;
     }
 }
 

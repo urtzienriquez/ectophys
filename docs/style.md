@@ -150,9 +150,15 @@ them when changing the code;
   longest message is about 250); the compiler checks each format against its values. The code checks `failed()` once at the end of each phase (the inputs, the start
   of a run, each hour, the run) and where a zero value could not be used (an index, the start of
   an integration), not after every call.
-- Setup validates what the runs read every hour, so that the hours cannot fail on their inputs.
-  The inner loop has no checks: the integrator looks once after each trial step, and takes an
-  error there as a reason to shorten the step.
+- Setup validates what the runs read every hour, so that the hours cannot fail on their inputs:
+  every value read from text is a finite decimal number (`inf` only where the default is
+  infinite), every hourly vector and soil table from R has one value per hour (and per depth),
+  each environment column is given once, and a value that divides (a mass, a depth, a specific
+  heat) is positive. The inner loop has no checks: the integrator looks once after each trial
+  step, and takes an error there as a reason to shorten the step.
+- A NaN is never taken as an answer: the root finders fail when the function is not a number
+  (a bracket with a NaN is no bracket), and range checks are written `!(x >= a && x <= b)`, so
+  that a NaN fails them.
 - `fail()` is marked cold, so the paths to it stay out of the way of the code that runs; the
   state of the errors is one per thread, so that runs on two threads keep their errors apart.
 - Errors reach `main`, which prints them, and the R interface, which raises them as R errors;
@@ -179,8 +185,16 @@ them when changing the code;
   when the program starts.
 - Whoever makes an arena frees it at its one exit: a function that owns one is a wrapper around
   an inner function that takes it (`run_transient` and `run_transient_in`, `main` and `run`), so
-  that no early return leaks; an R export frees its arena before it returns or raises its error.
-  The sanitizer build reports any block not given back.
+  that no early return leaks; an R export frees its arena before it returns or raises its error,
+  or lets an R error through (`catch (...)`, freed, rethrown). The sanitizer build reports any
+  block not given back.
+- In the sanitizer build an arena poisons what it has not given out: a gap after each piece, the
+  rest of a block, the memory a temporary region gave back and the old array of a list that grew.
+  A read past a piece or into memory given back is reported, as with `malloc`; the release
+  builds have no gap and the same layout as before.
+- Memory that outlives a temporary region is not taken inside it from the same arena: the steps
+  of an explanation of behaviour (R) are in the call's arena, the decision's temporary memory in
+  an arena of its own.
 - The rows of a result are one array (`SimulationResult::values`), written into directly; the
   command line writes its CSV as one text with one `fwrite`. A file is read whole into an arena
   (`core/files.h`), ended by a 0, and then gone through with pointers.

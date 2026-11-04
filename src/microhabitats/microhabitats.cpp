@@ -47,13 +47,32 @@ static bool shaded_ground_available(const Microclimate *climate)
     return true;
 }
 
+// retreat_open_<depth>cm or retreat_shade_<depth>cm: the depth and whether the ground is shaded
+static bool retreat_name(const char *name, f64 *depth, bool *shaded)
+{
+    const char *open = "retreat_open_", *shade = "retreat_shade_";
+    const bool is_open = strncmp(name, open, strlen(open)) == 0;
+    const bool is_shade = strncmp(name, shade, strlen(shade)) == 0;
+    const u64 length = strlen(name);
+    const u64 start = is_open ? strlen(open) : strlen(shade);
+    u64 used = 0;
+    char depth_text[64] = {};
+    if ((is_open || is_shade) && length > 2 + start && length - 2 - start < sizeof(depth_text))
+        memcpy(depth_text, name + start, length - 2 - start);
+    *shaded = is_shade;
+    return (is_open || is_shade) && length > 2 && strcmp(name + length - 2, "cm") == 0 &&
+           read_number(depth_text, depth, &used) && used == strlen(depth_text);
+}
+
 static MicrohabitatKind microhabitat_kind(const char *name)
 {
+    f64 depth = 0.0;
+    bool shaded = false;
     if (same_text(name, "surface"))
         return MicrohabitatKind_surface;
     if (same_text(name, "water"))
         return MicrohabitatKind_water;
-    if (strncmp(name, "retreat_", 8) == 0)
+    if (retreat_name(name, &depth, &shaded))
         return MicrohabitatKind_retreat;
     fail("microhabitat must be surface, water, retreat_open_<depth>cm or retreat_shade_<depth>cm, not %s", name);
     return {};
@@ -115,18 +134,9 @@ static Microhabitat parse_microhabitat(const char *name, const Microclimate *cli
         place.node = 0;
         return place;
     }
-    const char *open = "retreat_open_", *shade = "retreat_shade_";
-    const bool is_open = strncmp(name, open, strlen(open)) == 0;
-    const bool is_shade = strncmp(name, shade, strlen(shade)) == 0;
-    const u64 length = strlen(name);
-    const u64 start = is_open ? strlen(open) : strlen(shade);
     f64 depth = 0.0;
-    u64 used = 0;
-    char depth_text[64] = {};
-    if ((is_open || is_shade) && length > 2 + start && length - 2 - start < sizeof(depth_text))
-        memcpy(depth_text, name + start, length - 2 - start);
-    if ((is_open || is_shade) && length > 2 && strcmp(name + length - 2, "cm") == 0 &&
-        read_number(depth_text, &depth, &used) && used == strlen(depth_text))
+    bool is_shade = false;
+    if (retreat_name(name, &depth, &is_shade))
     {
         place.kind = MicrohabitatKind_retreat;
         char what[128];
@@ -364,6 +374,8 @@ inline NamedColumns microhabitat_environment(const Microclimate *climate, const 
     NamedColumns columns = {};
     if (place->kind == MicrohabitatKind_surface)
         check_shade(climate, shade_percent);
+    if (place->kind == MicrohabitatKind_water && !(depth_fraction >= 0.0 && depth_fraction <= 1.0))
+        fail("water_depth_fraction must be between 0 and 1: %g", depth_fraction);
     if (failed())
         return {};
     const f64 position = place->kind == MicrohabitatKind_water ? depth_fraction : shade_percent;

@@ -41,6 +41,11 @@ static BodyGeometry compute_body_geometry(const Parameters *p, const ModelOption
 static BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, f64 standard_mass_g,
                                           const Posture *posture)
 {
+    if (!(standard_mass_g > 0.0 && isfinite(standard_mass_g)))
+    {
+        fail("the body mass must be positive and finite: %g g", standard_mass_g);
+        return {};
+    }
     BodyGeometry g = {};
     g.posture = *posture;
     g.silhouette_scale = 1.0;
@@ -122,7 +127,7 @@ static BodyGeometry compute_body_geometry(const Parameters *p, const ModelOption
         g.characteristic_length = p->convection_length_m;
 
     g.exposed_area = g.total_area - g.contact_area;
-    if (g.exposed_area <= 0.0)
+    if (!(g.exposed_area > 0.0))
     {
         fail("contact area must be smaller than total area");
         return {};

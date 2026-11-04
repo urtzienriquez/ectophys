@@ -42,8 +42,8 @@ static f64 core_to_skin_conductance(const Parameters *p, const ModelOptions *o, 
 
 static f64 substrate_to_core_hemisphere_conductance(const Parameters *p, const ModelOptions *o, const BodyGeometry *g)
 {
-    if (o->conduction != Conduction_tracy_hemisphere)
-        return 0.0;
+    if (o->conduction != Conduction_tracy_hemisphere || g->contact_area == 0.0)
+        return 0.0; // (no contact: no conduction, K_vc -> 0 as A_v -> 0)
     const f64 k = p->tissue_conductivity_W_m_K;
     const f64 j = p->conduction_correction;
     // Tracy Eq. 7: K_vc = (J / 2) [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t; half the contact area at

@@ -10,7 +10,9 @@
 //   free_arena(&arena);
 //
 // Pieces never move: a pointer is valid until its temporary memory ends or the arena is freed.
-// An arena is not copied (the copy would share its blocks).
+// An arena is not copied (the copy would share its blocks). With the address sanitizer
+// (./build.sh debug) the memory between pieces, given back or not yet given is poisoned, so a
+// read past a piece or into memory given back is reported.
 
 #ifndef ECTOPHYS_CORE_ARENA_H
 #define ECTOPHYS_CORE_ARENA_H
@@ -20,6 +22,17 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/asan_interface.h>
+#define poison_memory(address, size) ASAN_POISON_MEMORY_REGION((address), (size))
+#define unpoison_memory(address, size) ASAN_UNPOISON_MEMORY_REGION((address), (size))
+const u64 arena_gap = 16; // poisoned bytes after each piece
+#else
+#define poison_memory(address, size) ((void)(address), (void)(size))
+#define unpoison_memory(address, size) ((void)(address), (void)(size))
+const u64 arena_gap = 0;
+#endif
 
 // a block: this header, then its memory
 struct ArenaBlock
@@ -58,22 +71,25 @@ static void *push_size(Arena *arena, u64 size)
     {
         const u64 address = (u64)(block_memory(arena->block) + arena->used);
         const u64 start = arena->used + (arena_alignment - address % arena_alignment) % arena_alignment;
-        if (start + size <= arena->block->size)
+        if (start + size + arena_gap <= arena->block->size)
         {
-            arena->used = start + size;
+            arena->used = start + size + arena_gap;
+            unpoison_memory(block_memory(arena->block) + start, size);
             return block_memory(arena->block) + start;
         }
     }
-    const u64 block_size = maximum(size + arena_alignment, arena_block_size);
+    const u64 block_size = maximum(size + arena_alignment + arena_gap, arena_block_size);
     ArenaBlock *block = (ArenaBlock *)malloc(sizeof(ArenaBlock) + block_size);
     if (!block)
         abort(); // out of memory: nothing the model can do
     block->previous = arena->block;
     block->size = block_size;
     arena->block = block;
+    poison_memory(block_memory(block), block_size);
     const u64 address = (u64)block_memory(block);
     const u64 start = (arena_alignment - address % arena_alignment) % arena_alignment;
-    arena->used = start + size;
+    arena->used = start + size + arena_gap;
+    unpoison_memory(block_memory(block) + start, size);
     return block_memory(block) + start;
 }
 #define push_array(arena, type, count) ((type *)push_size((arena), sizeof(type) * (count)))
@@ -95,6 +111,8 @@ static void end_temporary_memory(TemporaryMemory temporary)
         arena->block = previous;
     }
     arena->used = temporary.used;
+    if (arena->block)
+        poison_memory(block_memory(arena->block) + arena->used, arena->block->size - arena->used);
 }
 
 // A list of numbers that grows in an arena: when it is full, its values move to an array twice
@@ -114,6 +132,7 @@ static void append(Arena *arena, F64List *list, f64 value)
         f64 *values = push_array(arena, f64, capacity);
         if (list->count)
             memcpy(values, list->values, list->count * sizeof(f64));
+        poison_memory(list->values, list->capacity * sizeof(f64)); // the old array, unused
         list->values = values;
         list->capacity = capacity;
     }

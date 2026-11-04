@@ -745,6 +745,12 @@ static bool continue_after_event(TransientRun *run)
     run->rehydration_water_kg += standard_mass_kg - y[run->layout.body_mass];
     y[run->layout.body_mass] = standard_mass_kg;
     set_state(&run->integrator, y);
+    if (!(lethal_or_full(run, y) > 0.0)) // rehydrated but still lethal: the same event again, forever
+    {
+        fail("a rehydrated body is still at lethal dehydration (hydration_lethal %g)",
+             run->parameters->hydration_lethal);
+        return false;
+    }
     return true;
 }
 
@@ -1003,6 +1009,14 @@ static void start_transient(TransientRun *started, const LifeCycle *cycle, RunEn
     run->start = run->knots.values[0];
     const f64 end = run->knots.values[run->knots.count - 1];
     F64List output_times = {};
+    if (!(p->output_interval_s >= 0.0) ||
+        (p->output_interval_s > 0.0 && (end - run->start) / p->output_interval_s > 1e7))
+    {
+        fail("output_interval_s must be 0 (the environment times) or a positive interval giving at most 10 million "
+             "outputs: %g",
+             p->output_interval_s);
+        return;
+    }
     if (p->output_interval_s > 0.0)
     {
         for (f64 t = run->start; t < end - 1e-9; t += p->output_interval_s)
@@ -1139,7 +1153,7 @@ static void finish_transient(TransientRun *run, SimulationResult *out)
     const OdeIntegrator *integrator = &run->integrator;
     TextBuilder times = make_text_builder(out->arena);
     for (u64 i = 0; i < run->event_times.count; ++i)
-        append_format(&times, "%s%g", i ? ";" : "", run->event_times.values[i]);
+        append_format(&times, "%s%.10g", i ? ";" : "", run->event_times.values[i]);
     memcpy(out->columns, run->out.columns, run->out.column_count * sizeof(const char *));
     out->column_count = run->out.column_count;
     out->values = run->out.values;

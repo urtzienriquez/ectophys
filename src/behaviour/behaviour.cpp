@@ -198,7 +198,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *an
     }
     rules.water_depth_min = range->values[0];
     rules.water_depth_max = range->values[1];
-    if (p->water_depth_fraction < rules.water_depth_min || p->water_depth_fraction > rules.water_depth_max)
+    if (!(p->water_depth_fraction >= rules.water_depth_min && p->water_depth_fraction <= rules.water_depth_max))
     {
         fail("water_depth_fraction must be within water_depth_range");
         return {};

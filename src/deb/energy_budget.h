@@ -62,6 +62,7 @@ struct DebState
     f64 reserve_J;           // E
     f64 length_cm;           // L, structural length
     f64 maturity_J;          // E_H
+    f64 maturity_reached_J;  // the highest E_H so far: a stage or phase passed is not left
     f64 reproduction_J;      // E_R
     f64 stomach_J;           // E_s
     f64 ageing_acceleration; // q (1/d2)

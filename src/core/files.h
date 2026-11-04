@@ -12,7 +12,8 @@
 #include "text.h"
 
 // the contents of a file, in the arena and ended by a 0, and in *size their length; false if it
-// cannot be opened or read (a directory). Read in blocks to its end (a pipe has no size).
+// cannot be opened or read (a directory). Read in blocks to its end (a pipe has no size). A
+// UTF-8 byte order mark at the start (as spreadsheets write) is left out.
 static bool read_entire_file(const char *path, Arena *arena, const char **contents, u64 *size)
 {
     FILE *file = fopen(path, "rb");
@@ -25,8 +26,9 @@ static bool read_entire_file(const char *path, Arena *arena, const char **conten
         append_part(&text, block, read);
     const bool ok = !ferror(file);
     fclose(file);
-    *contents = text.chars;
-    *size = text.length;
+    const u64 mark = text.length >= 3 && memcmp(text.chars, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    *contents = text.chars + mark;
+    *size = text.length - mark;
     return ok;
 }
 

@@ -1,5 +1,6 @@
 #include "metabolism_respiration.h"
 #include "../core/types.h"
+#include "../core/errors.h"
 
 #include <math.h>
 
@@ -15,6 +16,12 @@ static f64 metabolic_heat(const Parameters *p, f64 temperature_core_C, f64 body_
     // Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W)
     return (20.1 / 3600.0) * power_of_ten(p->metabolic_temperature_coefficient * temperature) *
            p->metabolic_coefficient * pow(body_mass_g, p->metabolic_mass_exponent);
+}
+
+// vapour pressure at or above the air pressure: the air would be all vapour (cold)
+__attribute__((cold, noinline)) static void fail_vapour_pressure(f64 vapour_pressure, f64 pressure)
+{
+    fail("respiration: vapour pressure %g Pa is not below the air pressure %g Pa", vapour_pressure, pressure);
 }
 
 static Respiration respiration(const Parameters *p, f64 metabolism_W, f64 respiratory_quotient, f64 temperature_core_C,
@@ -62,6 +69,8 @@ static Respiration respiration(const Parameters *p, f64 metabolism_W, f64 respir
             : c->temperature_air_C + p->exhaled_temperature_fraction * (lung_temperature - c->temperature_air_C);
     const f64 exhaled_vapour_pressure = saturation_vapour_pressure(exhaled_temperature);
     const f64 water_out = air_out * exhaled_vapour_pressure / (pressure - exhaled_vapour_pressure);
+    if (!(exhaled_vapour_pressure < pressure && ambient_vapour_pressure < pressure))
+        fail_vapour_pressure(maximum(exhaled_vapour_pressure, ambient_vapour_pressure), pressure);
 
     // m_o = (n_w,out - n_w,in) 18 g/mol
     result.water_kg_s = (water_out - water_in) * 18.0 * kilograms_per_gram;

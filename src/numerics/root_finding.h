@@ -14,6 +14,12 @@
 
 typedef f64 RootFunction(void *data, f64 x);
 
+// error of a function that is not a number (cold)
+__attribute__((cold, noinline)) static void fail_not_a_number(f64 x)
+{
+    fail("root search: the function is not a number at %g", x);
+}
+
 // Brent's method from a bracket [a, b], fa and fb of opposite sign (Brent 1973; Press et al.
 // 1992 zbrent): inverse quadratic interpolation, or secant, falling back on bisection.
 static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, f64 fb, f64 tolerance)
@@ -83,6 +89,11 @@ static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, 
         fa = fb;
         b += fabs(d) > tol ? d : (middle > 0.0 ? tol : -tol);
         fb = function(data, b);
+        if (isnan(fb))
+        {
+            fail_not_a_number(b);
+            return {};
+        }
     }
     return b;
 }
@@ -107,7 +118,7 @@ static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f
         fa = function(data, a);
         fb = function(data, b);
     }
-    if (fa * fb > 0.0)
+    if (!(fa * fb <= 0.0)) // NaN too
     {
         fail_to_bracket(a, fa, b, fb);
         return {};
