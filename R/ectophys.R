@@ -75,15 +75,10 @@ load_ectophys <- function(force = FALSE) {
 
 object_files <- function(source_dir) list.files(source_dir, pattern = "\\.o$", full.names = TRUE, recursive = TRUE)
 
-# The options behaviour considers at one hour (day of year `doy`, `hour` 0-23) of a micro
-# run, for an animal with the given core temperature and hydration that is now in
-# `current_microhabitat` (and `current_shade` at the surface). `microhabitat` and `shade`
-# are, as in run_model(), where it returns to. Returns a data frame
-# of the options, in the order they were considered, with their predicted temperature and
 # The command-line program (bin/ectophys), for use outside R.
 ectophys_executable <- function() file.path(ectophys_dir(), "bin", "ectophys")
 build_ectophys <- function() {
-  status <- system2("make", c("-C", shQuote(ectophys_dir())), stdout = TRUE, stderr = TRUE)
+  status <- system2("sh", shQuote(file.path(ectophys_dir(), "build.sh")), stdout = TRUE, stderr = TRUE)
   if (!file.exists(ectophys_executable())) stop("build failed:\n", paste(status, collapse = "\n"))
   invisible(ectophys_executable())
 }
@@ -154,8 +149,10 @@ model_settings <- function(...) {
 # conditions, for run_deb(). The other arguments are the conditions it does not give
 # (model_values("environment")), name = value or lists of them; each one value or, where it
 # changes in time, one per hour (food deb_X..., water to drink drinking_water_available,
-# the pond from pond_from_soil(), or a run of aquaclim, run_aqua(), whose pond is taken from it):
-#   site <- model_environment(micro, pond_from_soil(micro, depth_cm = 50), deb_X_water = 20)
+# the pond: a run of aquaclim, run_aqua(), whose water and ice are taken from it, or measured
+# water temperatures as temperature_water_profile_C, water_depth_cm and water_ice_m):
+#   site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()),
+#                             deb_X_water = 20)
 # The soil hydraulic parameters of a micro output are taken from it unless given.
 model_environment <- function(...) {
   arguments <- list(...)
@@ -186,13 +183,12 @@ model_environment <- function(...) {
 # fractions of the depth.
 .is_aqua_run <- function(x) is.data.frame(x) && all(c("depth_m", "temperature_0_C", "temperature_100_C") %in% names(x))
 
-# The pond of a run of aquaclim as conditions: the water at the surface and the bottom, the
-# depth (cm) and the temperature at every fraction of the depth (an hour x points matrix).
+# The pond of a run of aquaclim as conditions: the depth (cm), the temperature at every
+# fraction of the depth (an hour x points matrix) and the ice (m).
 .pond_from_aqua <- function(run) {
   profile <- as.matrix(run[grep("^temperature_[0-9]+_C$", names(run))])
   dimnames(profile) <- NULL
-  list(temperature_water_surface_C = profile[, 1], temperature_water_bottom_C = profile[, ncol(profile)],
-       water_depth_cm = run$depth_m * 100, temperature_water_profile_C = profile)
+  list(water_depth_cm = run$depth_m * 100, temperature_water_profile_C = profile, water_ice_m = run$ice_m)
 }
 
 # ---- the building of the three objects (internal) ----
@@ -706,9 +702,13 @@ explain_behaviour <- function(environment, parameters, settings, doy, hour, now)
   met <- as.data.frame(micro$metout)
   row <- which(met$DOY == doy & met$TIME / 60 == hour)
   if (length(row) != 1) stop("explain_behaviour: no single hour of micro at that doy and hour", call. = FALSE)
-  values <- .full_values(parameters, settings, .run_conditions(environment, .soil_parameters_from_micro(micro, 1)))
-  mass_kg <- state$hydration * parameters$standard_mass_g / 1000
+  # the conditions as in a run: those given hourly (food, water to drink) go into the microclimate
+  conditions <- .check_values(.run_conditions(environment, .soil_parameters_from_micro(micro, 1)), "environment", "conditions")
   climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
+  hourly <- .hourly_conditions(conditions, NULL, climate, parameters$microhabitat)
+  climate <- hourly$microclimate
+  values <- .full_values(parameters, settings, hourly$conditions)
+  mass_kg <- state$hydration * parameters$standard_mass_g / 1000
   result <- .ectophys$explain_behaviour_cpp(.parameter_text(values), climate, row - 1, state$temperature_core_C, mass_kg,
                                             state$microhabitat, state$shade_percent, state$water_depth_fraction,
                                             state$time_since_contact_s)
@@ -764,9 +764,9 @@ environment_at <- function(environment, parameters, settings = model_settings())
 
 .check_run <- function(environment, parameters, settings, caller) {
   if (!inherits(environment, "ectophys_environment")) stop(caller, ": environment must come from model_environment()", call. = FALSE)
-  if (!inherits(parameters, c("ectophys_parameters", "ectophys_life_cycle"))) {
-    stop(caller, ": parameters must come from model_parameters()",
-         if (caller == "run_model") " or model_life_cycle()", call. = FALSE)
+  life_cycle <- caller == "run_model"  # the only one that runs a life cycle
+  if (!inherits(parameters, if (life_cycle) c("ectophys_parameters", "ectophys_life_cycle") else "ectophys_parameters")) {
+    stop(caller, ": parameters must come from model_parameters()", if (life_cycle) " or model_life_cycle()", call. = FALSE)
   }
   if (!inherits(settings, "ectophys_settings")) stop(caller, ": settings must come from model_settings()", call. = FALSE)
 }
@@ -810,9 +810,8 @@ environment_at <- function(environment, parameters, settings = model_settings())
   if (is.null(conditions)) list() else conditions
 }
 
-# The pond of an environment: its hourly conditions (from pond_from_soil()).
-.pond_names <- c("temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm",
-                 "temperature_water_profile_C")
+# The pond of an environment: its hourly conditions (from a run of aquaclim, or measured).
+.pond_names <- c("water_depth_cm", "temperature_water_profile_C", "water_ice_m")
 .pond <- function(environment) {
   pond <- environment$conditions[intersect(.pond_names, names(environment$conditions))]
   pond[lengths(pond) > 0]
@@ -839,7 +838,7 @@ environment_at <- function(environment, parameters, settings = model_settings())
     return(output)
   }
   values <- .full_values(parameters, settings, conditions)
-  .result_frame(.ectophys$model_run_cpp(.parameter_text(values), columns, microclimate), parameters, settings)
+  .result_frame(.ectophys$model_run_cpp(.parameter_text(values), columns, microclimate, NULL), parameters, settings)
 }
 
 # The conditions given hourly (one value per hour or row) go with the hours of the
@@ -980,56 +979,13 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   .build_values("parameters", animal, list(male), paste(label, "male"), label)
 }
 
-# A pond approximated from the soil of a NicheMapR micro output, without a pond model, as
-# the conditions of model_environment(): the water temperature at the surface and at the
-# bottom are those of the soil at surface_cm and depth_cm (nodes of micro$DEP), under open
-# or shaded ground, and not below ice_C (water under ice); the depth of the pond is depth_cm,
-# or with depth_from_pool = TRUE that of the water pooled on the surface (metout POOLDEP,
-# mm, up to depth_cm; 0 = dry), with the bottom at the deepest node within the water each
-# hour:
-#   model_environment(micro, pond_from_soil(micro, depth_cm = 30))
-# Soil conducts heat but does not mix as water does, so this is a proxy: measured water
-# temperatures (loggers) or a pond model replace it, given as the same conditions
-# (temperature_water_surface_C, temperature_water_bottom_C, water_depth_cm, one per hour).
-# After Enriquez-Urzelai et al. (2019, Global Change Biology 25: 2633-2647), who took the
-# water of a 30 cm pond as the saturated soil two nodes above the pond depth, with water
-# pooled by a clay soil (90% clay), rainmult = 2.8 and rainfrac = 0.1 in NicheMapR's
-# microclimate model.
-pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("shaded", "open"),
-                           depth_from_pool = FALSE, ice_C = 0) {
-  ground <- match.arg(ground)
-  soil <- micro[[if (ground == "shaded") "shadsoil" else "soil"]]
-  if (is.null(soil)) stop("pond_from_soil: micro has no soil temperatures under ", ground, " ground (runshade = 1 for shaded)", call. = FALSE)
-  depths <- micro$DEP
-  node_of <- function(cm) {
-    node <- which(abs(depths - cm) < 1e-9)
-    if (length(node) != 1) stop("pond_from_soil: no soil node at ", cm, " cm (micro$DEP: ", paste(depths, collapse = ", "), ")", call. = FALSE)
-    node
-  }
-  temperatures <- unname(as.matrix(soil)[, -(1:2), drop = FALSE])  # hour x node
-  surface_node <- node_of(surface_cm)
-  bottom_node <- rep(node_of(depth_cm), nrow(temperatures))
-  pond <- list()
-  if (depth_from_pool) {
-    pool_cm <- pmin(as.data.frame(micro$metout)$POOLDEP / 10, depth_cm)
-    # the deepest node within the water, and at least the surface node
-    bottom_node <- vapply(pool_cm, function(d) max(surface_node, which(depths <= d + 1e-9)), numeric(1))
-    pond$water_depth_cm <- pool_cm
-  } else {
-    pond$water_depth_cm <- rep(depth_cm, nrow(temperatures))
-  }
-  pond$temperature_water_surface_C <- pmax(temperatures[, surface_node], ice_C)
-  pond$temperature_water_bottom_C <- pmax(temperatures[cbind(seq_len(nrow(temperatures)), bottom_node)], ice_C)
-  pond[c("temperature_water_surface_C", "temperature_water_bottom_C", "water_depth_cm")]
-}
-
 # ---- the micro output as the C++ code reads it (internal) ----
 
 # The environment table of one place from a micro environment (the environment is built by
 # the C++ code, src/microhabitats/), with the conditions substrate_soil_node,
-# solar_diffuse_fraction, water_profile and the pond of the environment:
+# solar_diffuse_fraction and the pond of the environment:
 #   microhabitat: "surface", "water" (the pond, at depth fraction water_depth_fraction, 0
-#     surface to 1 bottom, with the profile water_profile; the water is the substrate, with
+#     surface to 1 bottom; the water is the substrate, with
 #     the conductivity of the setting water_properties), or a retreat (burrow) at a soil
 #     node, "retreat_open_<d>cm" under open ground or "retreat_shade_<d>cm" under shaded
 #     ground, for a depth d of micro$DEP (0, 2.5, 5, 10, 15, 20, 30, 50, 100, 200 cm for
@@ -1050,10 +1006,9 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
   climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
   result <- .ectophys$microhabitat_environment_cpp(climate, microhabitat, shade,
                                                    .condition(environment, "substrate_soil_node") - 1,
-                                                   water_depth_fraction, .condition(environment, "water_profile"),
-                                                   water_properties)
+                                                   water_depth_fraction, water_properties)
   met <- as.data.frame(micro$metout)
-  table <- data.frame(doy = met$DOY, hour = met$TIME / 60, result$columns)
+  table <- data.frame(doy = met$DOY, hour = met$TIME / 60, result$columns[names(result$columns) != "doy"])
   if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(table)) {
     table <- cbind(date = micro$dates, table)
   }
@@ -1083,7 +1038,7 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
 
 # The microclimate of a NicheMapR micro_* output as the C++ code reads it (the names of
 # src/microhabitats/microhabitats.h; soil profiles as hour x node matrices), with the pond
-# of the environment (`pond`, hourly conditions from pond_from_soil()).
+# of the environment (`pond`, hourly conditions from a run of aquaclim, or measured).
 .microclimate_from_micro <- function(micro, diffuse_fraction = 0.15, pond = list()) {
   met <- as.data.frame(micro$metout)
   hours <- nrow(met)
@@ -1124,13 +1079,11 @@ pond_from_soil <- function(micro, depth_cm = 30, surface_cm = 2.5, ground = c("s
          ground_reflectivity = if (is.null(micro$REFL)) 0.2 else micro$REFL,
          diffuse_fraction = diffuse_fraction,
          depths_cm = if (is.null(micro$DEP)) numeric(0) else micro$DEP,
-         # the pond, hourly, for the microhabitat "water": the water temperature at the
-         # surface and at the bottom (C) and the depth (cm; 0 = dry)
-         temperature_water_surface_C = hourly_pond("temperature_water_surface_C"),
-         temperature_water_bottom_C = hourly_pond("temperature_water_bottom_C"),
+         # the pond, hourly, for the microhabitat "water": the depth (cm; 0 = dry) and the
+         # water temperature at evenly spaced depth fractions (C; an hour x point matrix, from
+         # a run of aquaclim, run_aqua(), or measured; a vector = uniform water)
          water_depth_cm = hourly_pond("water_depth_cm"),
-         # optionally, the temperature at evenly spaced depth fractions (an hour x point
-         # matrix, from a run of aquaclim, run_aqua())
+         water_ice_m = hourly_pond("water_ice_m"),  # the ice on the pond (m)
          temperature_water_profile_C = if (is.null(pond$temperature_water_profile_C)) NULL else {
            profile <- as.matrix(pond$temperature_water_profile_C)
            if (nrow(profile) != hours) stop("temperature_water_profile_C: give one row per hour of the microclimate (", hours, ")", call. = FALSE)

@@ -1,20 +1,16 @@
 #include "skin_balance.h"
+#include "../core/types.h"
+#include "../core/errors.h"
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
-#include <stdexcept>
+#include <math.h>
 
 #include "../core/profiler.h"
 #include "../numerics/root_finding.h"
 #include "constants.h"
 
-namespace ectophys
-{
-
-SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *o, const BodyGeometry *g,
-                                       const Conditions *c, const AirState *air, double temperature_core_C,
-                                       double body_water_potential_J_kg)
+static SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *o, const BodyGeometry *g,
+                                              const Conditions *c, const AirState *air, f64 temperature_core_C,
+                                              f64 body_water_potential_J_kg)
 {
     SkinBalanceInputs in = {};
     in.radiation = absorbed_radiation(p, o, g, c, air);
@@ -27,15 +23,14 @@ SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *
     in.emission_factor = p->longwave_emissivity * stefan_boltzmann_constant * g->exposed_area * p->view_factor;
     in.exposed_area = g->exposed_area;
     in.evaporation = prepare_evaporation(p, o, g, air, temperature_core_C, body_water_potential_J_kg);
-    if (!std::isnan(c->temperature_water_C))
+    if (!isnan(c->temperature_water_C))
     {
         // in water: the submerged part, A_w = f_sub (A_s + A_v), exchanges heat with the
         // water; radiation, convection and evaporation act on the part above it, so their
         // areas are multiplied by 1 - f_sub. At the surface f_sub = submerged_fraction; below
         // it (water_depth_fraction > 0) the whole body is under water, f_sub = 1.
-        const double submerged =
-            c->water_depth_fraction > 0.0 ? 1.0 : std::min(std::max(p->submerged_fraction, 0.0), 1.0);
-        const double in_air = 1.0 - submerged;
+        const f64 submerged = c->water_depth_fraction > 0.0 ? 1.0 : minimum(maximum(p->submerged_fraction, 0.0), 1.0);
+        const f64 in_air = 1.0 - submerged;
         in.in_water = true;
         in.temperature_water_C = c->temperature_water_C;
         in.submerged_area = submerged * g->total_area;
@@ -43,21 +38,21 @@ SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *
         in.water_speed_m_s = p->water_speed_m_s;
         in.water_properties = o->water_properties;
         AbsorbedRadiation &r = in.radiation;
-        if (o->water_light == WaterLight::attenuated && submerged > 0.0)
+        if (o->water_light == WaterLight_attenuated && submerged > 0.0)
         {
             // the sunlight on the submerged part, I(z) = I(0) exp(-K_d z) at the depth z of the
             // body (skin_balance.h): the solar terms times (1 - f_sub) + f_sub exp(-K_d z), the
             // long-wave terms times 1 - f_sub (water is opaque to them)
-            const double depth = c->water_depth_fraction > 0.0 ? c->submersion_depth_m : 0.0;
-            if (std::isnan(depth))
+            const f64 depth = c->water_depth_fraction > 0.0 ? c->submersion_depth_m : 0.0;
+            if (isnan(depth))
             {
-                throw std::invalid_argument(
-                    "water_light = attenuated needs the depth of the animal under water: the pond "
-                    "depth (water_depth_cm) or the environment column submersion_depth_m");
+                fail("water_light = attenuated needs the depth of the animal under water: the pond "
+                     "depth (water_depth_cm) or the environment column submersion_depth_m");
+                return in; // the same object as the other return, so that it is built in place
             }
-            const double under_water = submerged * std::exp(-p->water_light_attenuation_per_m * std::max(depth, 0.0));
-            const double sunlit = in_air + under_water;
-            const double solar = r.solar_direct + r.solar_scattered + r.solar_reflected;
+            const f64 under_water = submerged * exp(-p->water_light_attenuation_per_m * maximum(depth, 0.0));
+            const f64 sunlit = in_air + under_water;
+            const f64 solar = r.solar_direct + r.solar_scattered + r.solar_reflected;
             r.solar_direct *= sunlit;
             r.solar_scattered *= sunlit;
             r.solar_reflected *= sunlit;
@@ -84,10 +79,15 @@ SkinBalanceInputs prepare_skin_balance(const Parameters *p, const ModelOptions *
     return in;
 }
 
-SkinBalance evaluate_skin_balance(const SkinBalanceInputs *in, double temperature_skin_C)
+// Inlined into each search for T_s (skin_residual), where it runs 4 times per evaluation of the
+// model: said explicitly, because the compiler's own choice changes with the size of the rest
+// of the program (measured: 8% of the skin balance when it was left out).
+__attribute__((always_inline)) inline SkinBalance evaluate_skin_balance(const SkinBalanceInputs *in,
+                                                                        f64 temperature_skin_C)
 {
     SkinBalance s; // not = {}: this runs at every iteration of Eq. 6, and zeroing it is measurable
     s.temperature_skin_C = temperature_skin_C;
+    s.residual_slope_W_K = NAN; // set by solve_skin_balance
     s.radiation = in->radiation;
     // Q_abs (Eq. 5, radiation.cpp)
     s.radiation_absorbed_W = in->radiation.total;
@@ -98,14 +98,13 @@ SkinBalance evaluate_skin_balance(const SkinBalanceInputs *in, double temperatur
     s.blood_to_skin_W = 0.0;
     if (in->blood_heating_W_K > 0.0 || in->blood_cooling_W_K > 0.0)
     {
-        const double blood =
-            temperature_skin_C > in->temperature_core_C ? in->blood_heating_W_K : in->blood_cooling_W_K;
+        const f64 blood = temperature_skin_C > in->temperature_core_C ? in->blood_heating_W_K : in->blood_cooling_W_K;
         s.blood_to_skin_W = blood * (in->temperature_core_C - temperature_skin_C);
         s.core_to_skin_W += s.blood_to_skin_W;
     }
     // emitted: epsilon sigma F A_s T_s^4
-    const double skin_kelvin = celsius_to_kelvin(temperature_skin_C);
-    const double skin_kelvin_squared = skin_kelvin * skin_kelvin;
+    const f64 skin_kelvin = celsius_to_kelvin(temperature_skin_C);
+    const f64 skin_kelvin_squared = skin_kelvin * skin_kelvin;
     s.longwave_emitted_W = in->emission_factor * skin_kelvin_squared * skin_kelvin_squared;
     // convection: h_c A_s (T_s - T_a), with h_c at this T_s (free convection depends on it)
     s.convection = convection_coefficients(&in->convection, temperature_skin_C);
@@ -126,10 +125,32 @@ SkinBalance evaluate_skin_balance(const SkinBalanceInputs *in, double temperatur
     return s;
 }
 
-SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *guess)
+// the data of the residual of Eq. 6: the inputs, and the last three evaluations (the root is
+// one of them, so the balance at the root does not have to be evaluated again)
+struct SkinResidual
+{
+    const SkinBalanceInputs *in;
+    SkinBalance *recent; // [3]
+    s32 next;
+};
+
+// Eq. 6 as a residual, zero at the skin temperature:
+//   Q_abs + K_cs (T_c - T_s) + h_w A_w (T_w - T_s)
+//     - epsilon sigma F A_s T_s^4 - h_c A_s (T_s - T_a) - L h_D A_s (rho_s - rho_a)
+static f64 skin_residual(void *data, f64 temperature_skin)
+{
+    SkinResidual *r = (SkinResidual *)data;
+    SkinBalance *s = &r->recent[r->next];
+    r->next = (r->next + 1) % 3;
+    *s = evaluate_skin_balance(r->in, temperature_skin);
+    return s->radiation_absorbed_W + s->core_to_skin_W + s->water_to_skin_W - s->longwave_emitted_W - s->convection_W -
+           s->evaporation_W;
+}
+
+static SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *guess)
 {
     TimeBlock("skin balance");
-    const SkinGuess no_guess{}; // not given: from the inner node
+    const SkinGuess no_guess = no_skin_guess;
     if (!guess)
         guess = &no_guess;
     // the last three evaluations: the root is one of them, so the balance at the root does not
@@ -138,35 +159,27 @@ SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *gue
     // three at every solve is measurable)
     SkinBalance recent[3];
     for (SkinBalance &r : recent)
-        r.temperature_skin_C = std::numeric_limits<double>::quiet_NaN();
-    int next = 0;
-    // Eq. 6 as a residual, zero at the skin temperature:
-    //   Q_abs + K_cs (T_c - T_s) + h_w A_w (T_w - T_s)
-    //     - epsilon sigma F A_s T_s^4 - h_c A_s (T_s - T_a) - L h_D A_s (rho_s - rho_a)
-    auto residual = [&](double temperature_skin)
-    {
-        SkinBalance &s = recent[next];
-        next = (next + 1) % 3;
-        s = evaluate_skin_balance(in, temperature_skin);
-        return s.radiation_absorbed_W + s.core_to_skin_W + s.water_to_skin_W - s.longwave_emitted_W - s.convection_W -
-               s.evaporation_W;
-    };
+        r.temperature_skin_C = NAN;
+    SkinResidual residual = {in, recent, 0};
     // T_s lies within 30 C of the core, air and substrate temperatures (the bracket is
     // widened if not)
-    const double water = in->in_water ? in->temperature_water_C : in->temperature_core_C;
-    const double lower =
-        std::min({in->temperature_core_C, in->temperature_air_C, in->temperature_substrate_C, water}) - 30.0;
-    const double upper =
-        std::max({in->temperature_core_C, in->temperature_air_C, in->temperature_substrate_C, water}) + 30.0;
+    const f64 water = in->in_water ? in->temperature_water_C : in->temperature_core_C;
+    const f64 lower =
+        minimum(minimum(minimum(in->temperature_core_C, in->temperature_air_C), in->temperature_substrate_C), water) -
+        30.0;
+    const f64 upper =
+        maximum(maximum(maximum(in->temperature_core_C, in->temperature_air_C), in->temperature_substrate_C), water) +
+        30.0;
     // from the guess, with a Newton step on the slope of the residual of the last solve (the
     // residual is nearly linear in T_s, so the step lands close to the root even when T_s has
     // moved by degrees), then secant steps; without a guess, from the temperature of the inner
     // node (the core, or the shell), which the skin is near, with a first step of 1 C
     const bool guessed = guess->temperature_C > lower && guess->temperature_C < upper; // false for NaN
-    double slope = std::numeric_limits<double>::quiet_NaN();
-    const double root =
-        guessed ? find_root_secant(residual, guess->temperature_C, guess->slope_W_K, 0.1, lower, upper, 1.0e-9, &slope)
-                : find_root_secant(residual, in->temperature_core_C, slope, 1.0, lower, upper, 1.0e-9, &slope);
+    f64 slope = NAN;
+    const f64 root = guessed ? find_root_secant(skin_residual, &residual, guess->temperature_C, guess->slope_W_K, 0.1,
+                                                lower, upper, 1.0e-9, &slope)
+                             : find_root_secant(skin_residual, &residual, in->temperature_core_C, slope, 1.0, lower,
+                                                upper, 1.0e-9, &slope);
     SkinBalance result; // set below, from recent or by an evaluation (not = {}: measurable)
     bool found = false;
     for (const SkinBalance &r : recent)
@@ -182,5 +195,3 @@ SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *gue
     result.residual_slope_W_K = slope;
     return result;
 }
-
-} // namespace ectophys

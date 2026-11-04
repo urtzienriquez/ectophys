@@ -19,6 +19,10 @@ compare <- function(name, new, old) {
   for (column in names(old)) {
     a <- new[[column]]; b <- old[[column]]
     if (!identical(is.na(a), is.na(b))) return(sprintf("missing values differ in %s", column))
+    if (!is.numeric(b)) {
+      if (!identical(a, b)) return(sprintf("values differ in %s", column))
+      next
+    }
     ok <- !is.na(b)
     if (any(ok)) {
       # equal values (infinite ones too, e.g. a soil that never limits uptake) differ by 0
@@ -42,7 +46,7 @@ still <- as.data.frame(run_case(still_case))
 plain_case <- still_case
 plain_case$values$regulation <- character(0)
 plain_case$environment <- as.data.frame(
-  .ectophys$microhabitat_environment_cpp(still_case$microclimate, "surface", 0, 0, 0, "linear", "polynomials")$columns)
+  .ectophys$microhabitat_environment_cpp(still_case$microclimate, "surface", 0, 0, 0, "polynomials")$columns)
 plain_case$microclimate <- NULL
 plain <- as.data.frame(run_case(plain_case))
 common <- intersect(names(plain), names(still))

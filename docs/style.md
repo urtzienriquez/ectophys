@@ -1,0 +1,225 @@
+# How the code is written
+
+ectophys is plain data and functions, in C++17 that uses few C++ features. Each choice below was
+made for a reason, most often measured, and the measurements are given where they decided. Keep
+them when changing the code; [code.md](code.md) says where everything is, and its section
+Performance gives the rules that keep the model fast.
+
+## Data and functions
+
+- Every type is a struct with public fields, built by a function named `make_...`, `read_...` or
+  `default_...` (`make_animal()`, `read_environment_table()`, `default_parameters()`). The work
+  is done by functions that take the data they need, `fluxes(&animal, &inputs, &conditions, ...)`;
+  no struct has a member function.
+- What the parameters fix (the animal, its behaviour rules, the energy budget's constants) is
+  kept apart from what a run changes (its state, the inputs of the hour, the memory of
+  behaviour). Data shared by several runs is only read.
+- A run is one struct (`TransientRun`) in the frame of the function that runs it, with its
+  animals, their behaviour rules and the energy budget as values in it. Nothing is allocated on
+  its own or owned through a pointer (no `new`, `delete` or `std::unique_ptr`), and the end of
+  the run frees it all.
+
+## Types and the C library
+
+- The sized types have short names (`core/types.h`, on `<stdint.h>`): `f64` for every quantity,
+  `u64` for indices and counts, `s32` and `s64` for signed integers, `u8` for bytes; `main`
+  keeps `int`. The size of a value is part of what it means and of what it costs.
+- `bool` for truth values. 32-bit truth values were tried: a year ran 0.6% slower, because the
+  structs read at every evaluation grow.
+- Casts are written as in C, `(f64)count`.
+- The C library through its C headers (`<math.h>`, `<stdio.h>`, `<string.h>`), its functions
+  without `std::` (`sqrt`, `isnan`, `fprintf`), and `NAN` and `INFINITY` for the special values.
+  The machine code is the same as with `<cmath>`. Of the C++ library the code keeps
+  `std::vector`, `std::string`, `std::map` (tables of names at the edges) and `<charconv>`
+  (section The C++ that stays).
+- The small functions that replace `<algorithm>` are in `core/types.h`: `minimum` and `maximum`
+  (for f64, s32 and u64; they compare as `std::min` and `std::max` do, so a NaN gives the same
+  result), `swap`, `first_not_below` (a bisection, as `std::lower_bound`) and `sort_increasing`
+  (a heap sort: the times of a run are two sorted lists one after the other, which an insertion
+  sort would take in n^2). Copies are `memcpy`, fills are loops.
+- No `std::pair`: two values that go together are a struct with named fields (`NamedValue`,
+  `NamedColumn`, `InfoItem`).
+- Text is written with `snprintf` (`number_text`, `%.10g`, and `integer_text` in
+  `core/numbers.h`; `%g` where a stream with its default precision wrote it) and split by
+  `split_text` and `split_words` (`core/text.h`, with the rules of `std::getline` and of
+  `>>`); no streams. The profiler reads the system's monotonic clock (`clock_gettime`), not
+  `<chrono>`.
+
+## Functions, files and the build
+
+- Both programs are one translation unit each: `src/apps/main.cpp` and `src/apps/r_interface.cpp`
+  include `src/ectophys.cpp`, which includes every module (a unity build). A build compiles each
+  module once (13 s instead of 19 s when measured) and the compiler sees every function at once;
+  the runs take the same time or less.
+- Every function is `static`. A function that one of the two programs does not use is `inline`
+  instead, since an unused `static` function draws the compiler's warning: `read_parameter_file`,
+  `describe_parameters`, `read_environment_table`, `print_profile` and `run_simulation` from a
+  table and `error_message` are the command line's; `microhabitat_environment`, `parse_stage`,
+  `run_simulation` from a microclimate and `clear_error` are R's. No namespaces: the linker sees only `main` and R's entry points,
+  so no name can clash with another package loaded in R.
+- Includes, in every file (headers too): the file's own header (in a `.cpp`), then
+  `core/types.h`, then `core/errors.h`; then the system headers; then the headers of the
+  project, each block sorted, the project's by their path from `src/` (a header of the same
+  folder by its name alone). Every file includes what it uses itself.
+- `build.sh` builds the command line (`./build.sh`), the profiler build (`profiler`), the debug
+  build (`debug`: unoptimised, asserts, the address and undefined-behaviour sanitizers) and the
+  tool of `tools/` (`fit`); R builds its own with `Rcpp::sourceCpp`. Code that serves the model
+  without being part of it (a tool with its own `main`, the tests) stays out of `src/`, which R
+  watches to know when to recompile.
+
+## Zero is the default
+
+- A struct set to `{}` is valid; locals of struct type are written `T x = {}` (or `T x = {...}`).
+  Where another value is the default, the code that makes the struct gives it
+  (`default_parameters()`, `default_solver_options()`, `no_skin_guess`); structs have no default
+  member initialisers. The parameters' defaults are in their one list (`io/parameter_list.h`).
+- Six locals of the inner loop are not zeroed, each with a comment saying so: `Fluxes f` and
+  `limb_inputs` and `water_inputs` in `fluxes()` (`core/animal.cpp`), and `s`, `recent[3]` and
+  `result` in the skin balance (`physics/skin_balance.cpp`). Zeroing them cost about 6% of a
+  lizard's year (measured, by file). Every field they hold is set before it is read.
+
+## Arrays and tables
+
+- `std::vector` for every array whose size is known only when the program runs: it frees
+  itself, and converts to and from R's vectors. A table whose size is fixed when the code is
+  compiled is a plain array (`Parameters stages[Stage_count]`, the names of an option); no
+  `std::array`.
+- A table of values by soil node and hour is one array (`NodeTable`, node after node, as R
+  stores a matrix); the geometries of an animal are one vector, `[state * Orientation_count +
+  orientation]`.
+- Constant tables are plain `const` at file scope, made before `main` (the environment's
+  `column_table`, the option names), not `static const` or function-local statics.
+
+## Options
+
+- Every choice of formulation or rule is a text parameter whose values are a list,
+  `X(Shape, cylinder)`, from which one macro makes the enum (`Shape_cylinder`, ..., `Shape_count`)
+  and another the table of names (`shape_names[]`): a value and its name cannot get out of step.
+  The lists are in `core/options.h`, and for the energy budget in `deb/energy_budget.h` and
+  `deb/reproduction.h`; the stages of a life cycle are one too (`core/life_cycle.h`).
+- A text is resolved once, before the run, by `choose()`, which also writes the error that lists
+  the allowed values; the run switches on enums and never compares text. Adding a value is one
+  entry of its list and a case where it is used.
+
+## Arguments
+
+- Pointers, not references, for every argument that is not a number: `const T *` to read it,
+  `T *` to change it, `const char *` for text. The `&` at the call shows that the function gets
+  the object itself, not a copy, and a pointer can say "not given" (`nullptr`). The machine
+  code is the same as with references. (The R interface's exports take Rcpp's values, and
+  `catch` takes a reference.)
+- A function that another calls back (the function of a root finder, the derivatives and the
+  stop condition of the integrator) is a pointer to a named function and a `void *` to a
+  struct of what it needs (`RootFunction`, `DerivativeFunction`). Each root finder is `static`
+  and called with a constant function, so the compiler makes a copy for that function and
+  inlines it: as fast as a template.
+- No templates, lambdas, `auto` or `std::function`. The parameters' setters and getters are
+  named functions generated from their list; the output columns go through a `ColumnSink`
+  (names for the header, values for a row), one `add_column` per column.
+
+## Errors
+
+- Errors are values, not exceptions (`core/errors.h`). A function that finds one records it with
+  `fail()` and returns a zero value, which the code after it can use; only the first error is
+  kept. `fail()` and `add_to_error()` write their message as `printf` does
+  (`fail("%s: %s is not field=value", name, word)`), into one buffer of 2048 characters (the
+  longest message is about 250); the compiler checks each format against its values. The code checks `failed()` once at the end of each phase (the inputs, the start
+  of a run, each hour, the run) and where a zero value could not be used (an index, the start of
+  an integration), not after every call.
+- Setup validates what the runs read every hour, so that the hours cannot fail on their inputs.
+  The inner loop has no checks: the integrator looks once after each trial step, and takes an
+  error there as a reason to shorten the step.
+- `fail()` is marked cold, so the paths to it stay out of the way of the code that runs; the
+  state of the errors is one per thread, so that runs on two threads keep their errors apart.
+- Errors reach `main`, which prints them, and the R interface, which raises them as R errors;
+  each R export clears the state at its start, since an error left by an earlier call that R
+  interrupted is not this call's (`clear_error()`). `main` prints `error_message()`; R takes
+  the message out with `take_error()` and raises it (`stop_with_error()`). The R interface is
+  the only place that catches, for Rcpp's own exceptions.
+- Asserts check the code's own invariants (sizes, brackets, interpolation weights); the
+  command line's release build compiles them out, the debug build keeps them, and so does R's
+  build (it does not define `NDEBUG`), which they do not slow (measured: within 1.6% either way
+  on every run of `tests/speed.R`). An assert must stay cheap: no search, no allocation.
+
+## Memory
+
+- A run allocates while it is set up and not again: the temporary arrays of a step of the
+  integrator (the matrix and stages of Rosenbrock, the power iteration, the state at an event)
+  come from an arena (`core/arena.h`), one block sized when the integrator is made and taken
+  back as a whole after each use; behaviour does the same for each decision. A frog's year
+  makes about 2500 allocations, where it made 28000.
+- The rows of a result are one buffer (`SimulationResult::values`), written into directly; the
+  command line writes its CSV as one text with one `fwrite`. A file is read whole into memory
+  (`core/files.h`) and then gone through with pointers.
+- `std::string` only in input, output and validation, never in a run.
+
+## Speed decisions that were measured
+
+- The saturation vapour pressure is a polynomial fit of the Goff-Gratch equation (relative
+  error 2.2e-15, below the equation's own in double), about 6% of a year.
+- Small powers are multiplications and roots (`physics/powers.h`), about 5% of a year.
+- `evaluate_skin_balance` is forced inline: after the files changed, the compiler stopped
+  inlining it, which cost 8% of the skin balance.
+- The numbers of the CSV files are read with `std::from_chars` and written with `std::to_chars`,
+  the fastest exact conversions there are: with `strtod` and `snprintf` a frog's year on the
+  command line took 31.4 ms instead of 20.5 ms and a lizard's 80.7 ms instead of 61.3 ms (about
+  half for reading the environment, half for writing the output). Messages and the run
+  information, written once, use `snprintf`.
+- `interpolate_conditions` goes through a list of pointers to the members of `Conditions`, and
+  assumes nothing about the layout; as an array of doubles it was 1-2.5% faster (measured
+  2026-11-04), not taken for now.
+- The rows of places (`microhabitats/microhabitats.cpp`) carry the member of `Conditions` each
+  value sets, written with its column's name by one macro, `COLUMN(member)`; a row becomes
+  conditions without looking names up (a `std::map` of strings, before), from the defaults of
+  the table made once. The 64 rows kept by a run are found by their hours, kept in an array of
+  their own, and then their keys, never by reading the rows. Both together: years with
+  behaviour 6-11% faster, identical results.
+- The first step after a target (an hour) of an explicit step (Dormand-Prince) is half the
+  step of the hour before, when that would not reach the target anyway: the inputs change
+  their slope at the hour, and 64% of those first steps were rejected (94-97% of all the
+  rejections of a frog's and a lizard's year). Years 3-12% faster, the error against
+  tolerances a million times tighter the same or smaller (`tests/speed.R accuracy`).
+
+## Formatting and comments
+
+- Every file is formatted with clang-format: Microsoft style, Allman braces, 120 columns,
+  `SortIncludes: Never` (the include order above is kept by hand), `IndentCaseLabels: true`.
+  A table laid out to be read is kept between `// clang-format off` and `// clang-format on`.
+- Comments say why, and where a number comes from. Each published equation is written in the
+  code as printed and as evaluated, with the differences; sources are cited where they are used.
+  British spelling.
+
+## Changing the code
+
+- A change that reorganises the code must give identical results: the regression tests
+  (`tests/run_tests.R`) to a relative 1e-12 with identical solver counts, the command line's
+  outputs byte for byte, and the same error messages.
+- A change that moves results (a faster formulation, a fix) is judged by the comparisons of the
+  paper with Tracy, NicheMapR and the field data: it is taken if they hold, and the references
+  are written again (`tests/make_reference.R`).
+- Measure before and after any change that could affect speed: the tests report the time of
+  the year runs, `tests/speed.R` times more, and `./build.sh profiler` says where the time goes.
+  The debug build, with the sanitizers, is the first place to look when a run crashes.
+
+## The C++ that stays, and what goes
+
+- The rule for libraries: the inner loop (an evaluation of the derivatives, the skin balance,
+  the integrator's steps) uses no library beyond the C math functions, and our own code where a
+  measurement shows it faster (the vapour pressure's polynomial, `physics/powers.h`). At the
+  edges (input, output, validation, the run information) the code uses what is simplest and
+  exact: the C library first, the C++ library where it is measurably better (`<charconv>`) or
+  saves much code (`std::vector`, `std::string`, `std::map`). Neither changes the speed of a
+  run: indexing a `std::vector` is the machine code of indexing an array, and the strings and
+  maps are not used once a run starts.
+- Not used: streams (`snprintf` and `core/text.h` instead), `<algorithm>` (`core/types.h`),
+  `std::pair` (structs with named fields), `<chrono>` (`clock_gettime`). They were replaced
+  with identical results and simpler code; new code does not bring them back.
+- No default arguments: every call gives every argument, so what a call does is visible at the
+  call.
+- `fail()` takes a format and its values, as `printf`; it has no `std::string` overload.
+- The exports of the R interface have no default arguments either: R passes every argument
+  (`NULL` for one not given).
+- Kept: overloaded functions where the arguments say which (two `spawn`, two
+  `compute_body_geometry`, three `run_simulation`), and the profiler's block (`TimeBlock`),
+  timed by a struct's constructor and destructor, so that a block cannot forget its end; it
+  compiles to nothing outside the profiler build.

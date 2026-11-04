@@ -149,42 +149,41 @@ test_cases <- function() {
   add("frog_week_in_water", water_week, "transient", "frog", submerged_fraction = 0.8,
       hydration_initial = 0.9)
   water_climate <- summer_week_climate
-  water_climate$temperature_water_C <- 21 + 3 * sin(2 * pi * (seq_along(water_climate$solar_global_W_m2) - 1) / 24 - 2.36)
+  water_climate$temperature_water_profile_C <- matrix(21 + 3 * sin(2 * pi * (seq_along(water_climate$solar_global_W_m2) - 1) / 24 - 2.36))
   add("bullfrog_week_water_refuge", NULL, "transient", "frog", standard_mass_g = 300, regulation = c("temperature", "water"), refuges = c("water", "soil"), submerged_fraction = 0.9, temperature_preferred_C = 30,
       temperature_voluntary_min_C = 26, temperature_voluntary_max_C = 33, temperature_precision = 0.5,
       on_lethal_dehydration = "rehydrate", microclimate = water_climate)
-  # ponds: the water of the microclimate at the open soil temperatures of 2.5 cm (surface)
-  # and 30 cm (bottom), not below 0 C; a tadpole that moves through the water column
-  # (steady state, a year), and in a summer week (transient, the mixed profile); and a pond
-  # that is dry from day 200 to day 260, where the tadpole waits on the dry bed
+  # ponds: the pond of a run of aquaclim on the weather of the microclimate (data/madison_pond.csv,
+  # made by make_pond.R: the depth, the ice and the water at every tenth of the depth); a tadpole that moves
+  # through the water column (steady state, a year), and in a summer week (transient); and a
+  # pond that is dry from day 200 to day 260, where the tadpole waits on the dry bed
+  pond <- utils::read.csv(file.path(test_dir, "data", "madison_pond.csv"))
   pond_climate <- climate
-  pond_climate$temperature_water_surface_C <- pmax(climate$open_soil_temperature_C[, 2], 0)
-  pond_climate$temperature_water_bottom_C <- pmax(climate$open_soil_temperature_C[, 7], 0)
+  pond_climate$water_depth_cm <- pond$depth_m * 100
+  pond_climate$water_ice_m <- pond$ice_m
+  pond_climate$temperature_water_profile_C <- unname(as.matrix(pond[grep("^temperature_", names(pond))]))
   tadpole <- list(standard_mass_g = 0.5, microhabitat = "water", active_places = "water", refuges = character(0),
                   water_depth_fraction = 0.5, temperature_preferred_C = 24, temperature_voluntary_min_C = 15,
                   temperature_voluntary_max_C = 30, temperature_precision = 1, regulation = "temperature")
   do.call(add, c(list("tadpole_year_pond_steady", NULL, "steady_state", "newt", microclimate = pond_climate), tadpole))
-  do.call(add, c(list("tadpole_week_pond_mixed", NULL, "transient", "newt", water_profile = "mixed",
+  do.call(add, c(list("tadpole_week_pond", NULL, "transient", "newt",
                       microclimate = slice_microclimate(pond_climate, 180 * 24 + seq_len(7 * 24 + 1))), tadpole))
   drying_climate <- pond_climate
-  drying_climate$water_depth_cm <- ifelse(seq_len(8760) > 200 * 24 & seq_len(8760) <= 260 * 24, 0, 30)
+  drying_climate$water_depth_cm <- ifelse(seq_len(8760) > 200 * 24 & seq_len(8760) <= 260 * 24, 0, pond_climate$water_depth_cm)
   do.call(add, c(list("tadpole_year_pond_drying", NULL, "steady_state", "newt", on_dry_pond = "surface",
                       microclimate = drying_climate), tadpole))
-  # the water of a 30 cm pond: sunlight that reaches the submerged tadpole at its depth
-  # (attenuated), and the reference properties of liquid water
+  # sunlight that reaches the submerged tadpole at its depth (attenuated), and the reference
+  # properties of liquid water
   deep_week <- slice_microclimate(pond_climate, 180 * 24 + seq_len(7 * 24 + 1))
-  deep_week$water_depth_cm <- rep(30, length(deep_week$temperature_water_surface_C))
   do.call(add, c(list("tadpole_week_pond_light", NULL, "transient", "newt", water_light = "attenuated",
                       water_light_attenuation_per_m = 3, microclimate = deep_week), tadpole))
   do.call(add, c(list("tadpole_week_pond_reference_water", NULL, "transient", "newt",
                       water_properties = "reference", microclimate = deep_week), tadpole))
-  # the pond as a temperature profile (as a run of aquaclim, run_aqua(), gives it): points at every
-  # tenth of the depth, curved between the surface and the bottom
-  profile_week <- deep_week
-  fractions <- seq(0, 1, by = 0.1)
-  profile_week$temperature_water_profile_C <- outer(deep_week$temperature_water_surface_C, 1 - fractions^2) +
-    outer(deep_week$temperature_water_bottom_C, fractions^2)
-  do.call(add, c(list("tadpole_week_pond_profile", NULL, "transient", "newt", microclimate = profile_week), tadpole))
+  # measured water: two points, at the surface and at the bottom (as two loggers give it)
+  two_points_week <- deep_week
+  two_points_week$temperature_water_profile_C <- deep_week$temperature_water_profile_C[, c(1, 11)]
+  do.call(add, c(list("tadpole_week_pond_two_points", NULL, "transient", "newt", microclimate = two_points_week),
+                 tadpole))
   # life cycles (the energy budget sets the stage): from an egg on the pond bottom, a larva
   # that moves through the water column (metamorphosis at E_Hj), then a juvenile on land;
   # and an adult from puberty that is in the pond from day 80 to day 150 (a breeding
@@ -245,6 +244,15 @@ test_cases <- function() {
       on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
       life = list(stages = list(adult = list()),
                   periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
+  # the same adult as an animal that can enter the pond under ice (in the pond from day 80
+  # even under the ice; the adult above waits on land until the ice melts)
+  add("life_cycle_breeding_under_ice", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
+      deb = "std", metabolism = "deb", deb_start = "puberty", feeding = "stomach", temperature_voluntary_min_C = 10,
+      temperature_voluntary_max_C = 30, temperature_preferred_C = 22, spawning_places = "water",
+      on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
+      life = list(stages = list(adult = list()),
+                  periods = list(breeding = list(values = c(in_pond, list(enters_water_under_ice = TRUE)),
+                                                 stages = "adult", doy = 80:150)), doy = doy))
   # a male of the same: the reproduction buffer released continuously (deb_reproduction),
   # in the pond in the breeding period only (spawning_places elsewhere none)
   add("life_cycle_male_breeding", NULL, "steady_state", "newt", regulation = c("temperature", "water"),

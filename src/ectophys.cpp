@@ -1,7 +1,7 @@
 // The whole model as one translation unit (a "unity build"): the command-line program
 // (apps/main.cpp) and the R interface (apps/r_interface.cpp) each include this file, and
 // the compiler sees every function at once, and a build compiles the model once instead of
-// once per module (make: about 13 s instead of 19 s). The runs take the same time (2-3%
+// once per module (when measured, 13 s instead of 19 s). The runs take the same time (2-3%
 // less for bin/ectophys, no difference from R) and give identical results. The modules
 // stay separate files with their own headers; only the build is different.
 //

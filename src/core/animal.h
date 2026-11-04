@@ -41,70 +41,71 @@
 #ifndef ECTOPHYS_CORE_ANIMAL_H
 #define ECTOPHYS_CORE_ANIMAL_H
 
-#include <array>
-#include <limits>
+#include "types.h"
+
+#include <math.h>
 #include <vector>
 
 #include "../body/geometry.h"
+#include "options.h"
 #include "../deb/energy_budget.h"
 #include "../io/environment.h"
 #include "../io/parameters.h"
 #include "../physics/skin_balance.h"
-#include "options.h"
-
-namespace ectophys
-{
 
 // The temperatures of the nodes of the body other than the core (Tracy 1982, Figs. 4 and
 // 6): the shell (thermal_layers = core_shell) and the limbs (appendages = limbs). NaN: not
 // known, taken at the core temperature (a body of uniform temperature).
 struct BodyNodes
 {
-    double shell_C = std::numeric_limits<double>::quiet_NaN();
-    double limbs_C = std::numeric_limits<double>::quiet_NaN();
+    f64 shell_C;
+    f64 limbs_C;
 };
+
+// the nodes not given: at the core temperature
+const BodyNodes no_body_nodes = {NAN, NAN};
 
 // Everything the model computes at one moment; the output columns are these quantities
 // (water in g/min instead of kg/s).
 struct Fluxes
 {
-    double temperature_core_C;        // T_c
-    double temperature_skin_C;        // T_s
-    double body_mass_g;               // m
-    double hydration;                 // theta = m / W
-    double water_potential_J_kg;      // Psi
-    SkinBalance skin;                 // the terms of Eq. 6, h_c, h_D, Q_abs components
-    double metabolism_W;              // M
-    double respiration_W;             // L V (rho_l - rho_a)
-    double substrate_to_core_W;       // K_vc (T_v - T_c), Eq. 7 ventral conduction
-    double core_to_skin_W;            // K_cs (T_c - T_s), Eq. 7 dorsal conduction
-    double temperature_core_rate_K_s; // dT_c/dt
+    f64 temperature_core_C;        // T_c
+    f64 temperature_skin_C;        // T_s
+    f64 body_mass_g;               // m
+    f64 hydration;                 // theta = m / W
+    f64 water_potential_J_kg;      // Psi
+    SkinBalance skin;              // the terms of Eq. 6, h_c, h_D, Q_abs components
+    f64 metabolism_W;              // M
+    f64 respiration_W;             // L V (rho_l - rho_a)
+    f64 substrate_to_core_W;       // K_vc (T_v - T_c), Eq. 7 ventral conduction
+    f64 core_to_skin_W;            // K_cs (T_c - T_s), Eq. 7 dorsal conduction
+    f64 temperature_core_rate_K_s; // dT_c/dt
     // the rate of the mean temperature of the body, all the heat it gains from the
     // environment over its whole heat capacity (dT_c/dt for a body of one node)
-    double temperature_body_rate_K_s;
-    double evaporation_kg_s;          // m_a (skin)
-    double eyes_kg_s;                 // eyes
-    double respiration_kg_s;          // m_o (respiratory)
-    double uptake_kg_s;               // m_s
-    double food_water_kg_s;           // DEB: food and metabolic water less that of faeces and urine (0 without)
-    double drinking_kg_s;             // m_d, the water drunk (0 when not drinking)
-    double uptake_equilibrium_kg_s;   // m_eq
-    double soil_conductivity_kg_s_m3; // k_soil used
-    double soil_diffusivity_m2_s;     // D used
-    double urination_kg_s;            // m_u
-    double storage_kg_s;              // m_st = dm/dt
-    double time_constant_s;           // tau = m c_p / (core-to-environment conductance), NaN if skipped
-    double temperature_correction;    // c_T(T_c) of the DEB model, NaN without it
+    f64 temperature_body_rate_K_s;
+    f64 evaporation_kg_s;          // m_a (skin)
+    f64 eyes_kg_s;                 // eyes
+    f64 respiration_kg_s;          // m_o (respiratory)
+    f64 uptake_kg_s;               // m_s
+    f64 food_water_kg_s;           // DEB: food and metabolic water less that of faeces and urine (0 without)
+    f64 drinking_kg_s;             // m_d, the water drunk (0 when not drinking)
+    f64 uptake_equilibrium_kg_s;   // m_eq
+    f64 soil_conductivity_kg_s_m3; // k_soil used
+    f64 soil_diffusivity_m2_s;     // D used
+    f64 urination_kg_s;            // m_u
+    f64 storage_kg_s;              // m_st = dm/dt
+    f64 time_constant_s;           // tau = m c_p / (core-to-environment conductance), NaN if skipped
+    f64 temperature_correction;    // c_T(T_c) of the DEB model, NaN without it
     // the other nodes (NaN, or 0 for the heat flows, when the body has none)
-    double temperature_shell_C;        // T_sh (core_shell)
-    double temperature_shell_rate_K_s; // dT_sh/dt
-    double core_to_shell_W;            // (K_csh + K_b) (T_c - T_sh), tissue and blood
-    double blood_to_shell_W;           // K_b (T_c - T_sh) or, without a shell, K_b (T_c - T_s): the blood's part
-    double temperature_limbs_C;        // T_l (limbs)
-    double temperature_limbs_rate_K_s; // dT_l/dt
-    double core_to_limbs_W;            // (K_t + K_bl) (T_c - T_l)
-    double blood_to_limbs_W;           // K_bl (T_c - T_l)
-    SkinBalance limbs;                 // the energy balance of the limbs' surface, at T_l
+    f64 temperature_shell_C;        // T_sh (core_shell)
+    f64 temperature_shell_rate_K_s; // dT_sh/dt
+    f64 core_to_shell_W;            // (K_csh + K_b) (T_c - T_sh), tissue and blood
+    f64 blood_to_shell_W;           // K_b (T_c - T_sh) or, without a shell, K_b (T_c - T_s): the blood's part
+    f64 temperature_limbs_C;        // T_l (limbs)
+    f64 temperature_limbs_rate_K_s; // dT_l/dt
+    f64 core_to_limbs_W;            // (K_t + K_bl) (T_c - T_l)
+    f64 blood_to_limbs_W;           // K_bl (T_c - T_l)
+    SkinBalance limbs;              // the energy balance of the limbs' surface, at T_l
 };
 
 // The animal: what its parameters fix, computed once when it is made, and the geometry
@@ -117,23 +118,23 @@ struct Animal
     Posture default_posture; // the posture of the parameters
     // per body state (options.body_states): the parameters, with the physiological values
     // of the state (solar_absorptivity, skin_resistance_s_m, skin_wet_fraction), and the
-    // geometry in each orientation, [state][orientation]
+    // geometry in each orientation (one vector, state by state)
     std::vector<Parameters> state_parameters;
-    std::vector<std::array<BodyGeometry, 3>> geometries;
-    double standard_mass_kg; // W
-    bool has_shell = false;  // thermal_layers = core_shell
-    bool has_limbs = false;  // appendages = limbs
+    std::vector<BodyGeometry> geometries; // [state * Orientation_count + orientation]
+    f64 standard_mass_kg;                 // W
+    bool has_shell;                       // thermal_layers = core_shell
+    bool has_limbs;                       // appendages = limbs
 };
 
-Animal make_animal(const Parameters *parameters, double standard_mass_g);
+static Animal make_animal(const Parameters *parameters, f64 standard_mass_g);
 // a new standard mass (the energy budget grows the body): the geometry of every posture
-void set_standard_mass(Animal *animal, double standard_mass_g);
+static void set_standard_mass(Animal *animal, f64 standard_mass_g);
 // the body geometry, and the parameters, in a posture
-const BodyGeometry *geometry(const Animal *animal, const Posture *posture);
-const Parameters *parameters_in(const Animal *animal, const Posture *posture);
+static const BodyGeometry *geometry(const Animal *animal, const Posture *posture);
+static const Parameters *parameters_in(const Animal *animal, const Posture *posture);
 // the posture of an animal closest to one of another animal (of a life cycle): the same
 // orientation, and the body state of the same name, or its usual one
-Posture posture_like(const Animal *animal, const Posture *posture, const Animal *other);
+static Posture posture_like(const Animal *animal, const Posture *posture, const Animal *other);
 
 // What the body brings to an evaluation besides its temperature and mass, which a run
 // changes from hour to hour.
@@ -148,17 +149,25 @@ Posture posture_like(const Animal *animal, const Posture *posture, const Animal 
 // thirsty, physiology/drinking.h).
 struct BodyInputs
 {
-    const EnergyBudget *budget = nullptr; // none: the metabolism of the parameters
-    double heat_reference_W = 0.0;
-    double oxygen_reference_W = 0.0;
-    double water_reference_kg_s = 0.0;
-    double respiratory_quotient = 0.8;
-    bool drinking = false;
+    const EnergyBudget *budget; // none: the metabolism of the parameters
+    f64 heat_reference_W;
+    f64 oxygen_reference_W;
+    f64 water_reference_kg_s;
+    f64 respiratory_quotient;
+    bool drinking;
     // the body is the mother of a viviparous embryo (energy_budget.h, carried_by_mother()): her
     // allometric metabolism (none with metabolism = none), not that of the embryo's budget, and
     // no water of its food or metabolism; c_T is still that of the budget
-    bool carried = false;
+    bool carried;
 };
+
+// no energy budget, not drinking, a respiratory quotient of 0.8
+static BodyInputs default_body_inputs()
+{
+    BodyInputs inputs = {};
+    inputs.respiratory_quotient = 0.8;
+    return inputs;
+}
 
 // Where each state is in the vector of the integration (-1: not in this run). Every run
 // has the core temperature T_c (C), the body mass m (kg; the hydration level is
@@ -168,45 +177,42 @@ struct BodyInputs
 // any stage), their temperatures (C).
 struct StateLayout
 {
-    long temperature_core = 0, body_mass = 1;
-    long evaporation = 2, eyes = 3, respiration = 4, uptake = 5, urination = 6; // totals
-    long deb_time = -1, drinking = -1, shell = -1, limbs = -1;
-    size_t size = 7;
+    s64 temperature_core, body_mass;
+    s64 evaporation, eyes, respiration, uptake, urination; // totals
+    s64 deb_time, drinking, shell, limbs;
+    u64 size;
 };
-StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, bool limbs);
+static StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, bool limbs);
 // the temperatures of the shell and the limbs in a state, for an animal that has them
-BodyNodes nodes_in(const Animal *animal, const StateLayout *layout, const double *state);
+static BodyNodes nodes_in(const Animal *animal, const StateLayout *layout, const f64 *state);
 
 // Everything at one moment.
 // with_time_constant = false skips the time constant (not needed to integrate)
 // skin_guess: where to start solving Eq. 6 for T_s (physics/skin_balance.h; none: from
 // the inner node)
 // nodes: the temperatures of the shell and limbs, when the body has them (NaN: at T_c)
-Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions, double time_since_contact_s,
-              double temperature_core_C, double body_mass_kg, const Posture *posture, bool with_time_constant = true,
-              const SkinGuess *skin_guess = nullptr, const BodyNodes *nodes = nullptr);
+static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
+                     f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg, const Posture *posture,
+                     bool with_time_constant, const SkinGuess *skin_guess, const BodyNodes *nodes);
 // The same with the shell and the limbs at their steady state for this core temperature.
-Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
-                           double time_since_contact_s, double temperature_core_C, double body_mass_kg,
-                           const Posture *posture, bool with_time_constant = true);
+static Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
+                                  f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg,
+                                  const Posture *posture, bool with_time_constant);
 // The rates of every state of the layout (the right-hand side of the integration), from the
 // state and into the rates, each of layout.size values. skin_guess: on entry where to start
 // solving Eq. 6, on return the T_s found (and the slope there), for the next evaluation.
-void derivatives(const Animal *animal, const BodyInputs *inputs, const StateLayout *layout,
-                 const Conditions *conditions, double time_since_contact_s, const double *state, const Posture *posture,
-                 double *rates, SkinGuess *skin_guess);
+static void derivatives(const Animal *animal, const BodyInputs *inputs, const StateLayout *layout,
+                        const Conditions *conditions, f64 time_since_contact_s, const f64 *state,
+                        const Posture *posture, f64 *rates, SkinGuess *skin_guess);
 
 // T_c at which dT_c/dt = 0 for fixed hydration (Tracy's steady-state predictions),
 // searched from a guess (NaN: the air temperature), for example the T_c of the moment.
 // The soil uptake is evaluated at the given time since contact (infinite = equilibrium).
-Fluxes steady_state(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions, double hydration,
-                    double time_since_contact_s, const Posture *posture,
-                    double temperature_core_guess_C = std::numeric_limits<double>::quiet_NaN());
+static Fluxes steady_state(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions, f64 hydration,
+                           f64 time_since_contact_s, const Posture *posture, f64 temperature_core_guess_C);
 // T_c from Eq. 7 at steady state with a given (measured) skin temperature
 // (Tracy's Table 3 "dissection" of the core balance).
-double core_from_skin(const Animal *animal, const Conditions *conditions, double temperature_skin_C, double hydration,
-                      const Posture *posture);
-
-} // namespace ectophys
+static f64 core_from_skin(const Animal *animal, const Conditions *conditions, f64 temperature_skin_C, f64 hydration,
+                          const Posture *posture);
 
 #endif

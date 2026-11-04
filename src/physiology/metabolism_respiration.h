@@ -7,16 +7,16 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 #define ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 
+#include "../core/types.h"
+
 #include "../io/environment.h"
 #include "../io/parameters.h"
 #include "../physics/air_properties.h"
 
-namespace ectophys
-{
-
 // M = (20.1 / 3600) a m_g^b 10^(c T) (W): the oxygen consumption a m_g^b 10^(c T) (ml/h)
-// at 20.1 J per ml O2; T limited to 1-50 C (metabolism = allometric).
-double metabolic_heat(const Parameters *parameters, double temperature_core_C, double body_mass_g);
+// at 20.1 J per ml O2; T limited to 1-50 C, and below 0 C a minimal 1e-4 W (metabolism =
+// allometric).
+static f64 metabolic_heat(const Parameters *parameters, f64 temperature_core_C, f64 body_mass_g);
 
 // oxygen demand -> air flow; inhaled air at ambient humidity, exhaled air saturated at
 // core temperature; heat loss is latent heat minus the sensible warming of inhaled air.
@@ -24,12 +24,10 @@ double metabolic_heat(const Parameters *parameters, double temperature_core_C, d
 // Below the water surface (water_depth_fraction > 0) there is no respiratory exchange.
 struct Respiration
 {
-    double water_kg_s; // m_o
-    double heat_W;     // L V (rho_l - rho_a)
+    f64 water_kg_s; // m_o
+    f64 heat_W;     // L V (rho_l - rho_a)
 };
-Respiration respiration(const Parameters *parameters, double metabolism_W, double respiratory_quotient,
-                        double temperature_core_C, const Conditions *conditions, const AirState *air);
-
-} // namespace ectophys
+static Respiration respiration(const Parameters *parameters, f64 metabolism_W, f64 respiratory_quotient,
+                               f64 temperature_core_C, const Conditions *conditions, const AirState *air);
 
 #endif

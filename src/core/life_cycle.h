@@ -17,26 +17,25 @@
 #ifndef ECTOPHYS_CORE_LIFE_CYCLE_H
 #define ECTOPHYS_CORE_LIFE_CYCLE_H
 
-#include <array>
+#include "types.h"
+
 #include <string>
 #include <vector>
 
+#include "options.h"
 #include "../deb/energy_budget.h"
 #include "../io/parameters.h"
 
-namespace ectophys
+// the stages, in the order of the energy budget (as an option family, core/options.h)
+#define STAGE_VALUES(X) X(Stage, embryo) X(Stage, larva) X(Stage, juvenile) X(Stage, adult)
+enum Stage : u32
 {
-
-enum class Stage
-{
-    embryo = 0,
-    larva = 1,
-    juvenile = 2,
-    adult = 3
+    STAGE_VALUES(OPTION_VALUE) Stage_count
 };
-constexpr size_t stage_count = 4;
-const char *stage_name(Stage stage);
-Stage parse_stage(const char *name_text); // throws on another name
+const char *const stage_names[] = {STAGE_VALUES(OPTION_NAME)};
+inline Stage parse_stage(const char *name_text); // fails (core/errors.h) on another name
+// every value counts as a difference (first_difference(), io/parameters.h)
+static bool every(const char *name);
 
 struct Period
 {
@@ -48,37 +47,36 @@ struct Period
 
 struct LifeCycle
 {
-    std::array<Parameters, stage_count> stages; // indexed by Stage
-    std::vector<Period> periods;                // in order of priority
-    // the parameter sets, numbered: the stages 0-3, then the periods
-    size_t sets() const
-    {
-        return stage_count + periods.size();
-    }
-    const Parameters *set(size_t index) const
-    {
-        return &(index < stage_count ? stages[index] : periods[index - stage_count].parameters);
-    }
+    Parameters stages[Stage_count]; // indexed by Stage
+    std::vector<Period> periods;    // in order of priority
 };
 
+// the parameter sets of a life cycle, numbered: the stages 0-3, then the periods
+static u64 parameter_set_count(const LifeCycle *cycle)
+{
+    return Stage_count + cycle->periods.size();
+}
+static const Parameters *parameter_set(const LifeCycle *cycle, u64 index)
+{
+    return &(index < Stage_count ? cycle->stages[index] : cycle->periods[index - Stage_count].parameters);
+}
+
 // A life cycle of one animal: the same parameters at every stage, no periods.
-LifeCycle single_animal(const Parameters *parameters);
+static LifeCycle single_animal(const Parameters *parameters);
 
 // Whether the parameters change through the life (stages differ, or periods).
-bool changes(const LifeCycle *cycle);
+static bool changes(const LifeCycle *cycle);
 
 // The stage of an energy budget state.
-Stage life_stage(const EnergyBudget *budget, const DebState *state);
+static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 
-// Throws when the life cycle is not valid: stages that differ, or periods limited to
+// Fails (core/errors.h) when the life cycle is not valid: stages that differ, or periods limited to
 // stages, without the energy budget; period hours of another length than the
 // microclimate (hours); settings, environment conditions or budget parameters that differ.
-void check_life_cycle(const LifeCycle *cycle, size_t hours);
+static void check_life_cycle(const LifeCycle *cycle, u64 hours);
 
 // The parameter set of an hour: the first period that holds, otherwise the stage (the
 // stage is adult without the energy budget: budget and state null).
-size_t select_set(const LifeCycle *cycle, size_t hour, const EnergyBudget *budget, const DebState *state);
-
-} // namespace ectophys
+static u64 select_set(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state);
 
 #endif

@@ -17,189 +17,213 @@
 // temperature_skin_C of every row. A second file OUTPUT_CSV.info records the parameters
 // used and how the run ended.
 
+#include "../core/types.h"
+#include "../core/errors.h"
+
 #include <charconv>
-#include <cmath>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <math.h>
+#include <stdio.h>
 #include <string>
 #include <vector>
 
 #include "../core/profiler.h"
 #include "../ectophys.cpp" // the whole model (a unity build)
 
-using namespace ectophys;
-
-namespace
+// The output CSV as one text: the header, then every row, the numbers with 10 significant
+// digits (printf's %.10g), formatted with std::to_chars (the fastest exact conversion: snprintf
+// made the run of a year on the command line 30-50% slower), NA for a missing value. It is
+// written with one fwrite.
+static void append_number(std::string *text, f64 value)
 {
-
-// An output CSV file, and the line being written (reused, so that writing a row does not
-// allocate).
-struct CsvFile
-{
-    std::ofstream file;
-    std::string line;
-};
-
-void open_csv(CsvFile *csv, const char *path_text)
-{
-    const std::string path = path_text;
-    csv->file.open(path);
-    if (!csv->file)
-        throw std::runtime_error("cannot write output file: " + path);
-}
-
-void write_header(CsvFile *csv, const std::vector<std::string> *names)
-{
-    for (size_t i = 0; i < names->size(); ++i)
-        csv->file << (i ? "," : "") << (*names)[i];
-    csv->file << "\n";
-}
-
-// 10 significant digits (as std::setprecision(10)), formatted with std::to_chars
-void write_row(CsvFile *csv, const std::vector<double> *values)
-{
-    std::string &line = csv->line;
-    line.clear();
-    char number[32];
-    for (size_t i = 0; i < values->size(); ++i)
+    if (isnan(value))
     {
-        if (i)
-            line += ',';
-        if (std::isnan((*values)[i]))
-        {
-            line += "NA";
-        }
-        else
-        {
-            const auto end =
-                std::to_chars(number, number + sizeof number, (*values)[i], std::chars_format::general, 10).ptr;
-            line.append(number, end);
-        }
+        *text += "NA";
+        return;
     }
-    line += '\n';
-    csv->file << line;
+    char number[32];
+    char *const end = std::to_chars(number, number + sizeof number, value, std::chars_format::general, 10).ptr;
+    text->append(number, end);
 }
 
-void write_info(const char *path_text, const Parameters *p,
-                const std::vector<std::pair<std::string, std::string>> *info)
+static std::string csv_text(const SimulationResult *result)
 {
-    const std::string path = path_text;
-    std::ofstream file(path + ".info");
-    for (const auto &item : *info)
-        file << item.first << " = " << item.second << "\n";
-    file << "# parameters used\n" << describe_parameters(p);
+    const u64 columns = result->columns.size(), rows = result_rows(result);
+    std::string text;
+    text.reserve(16 * (rows + 1) * columns); // about the length of a number and its comma
+    for (u64 j = 0; j < columns; ++j)
+    {
+        if (j)
+            text += ',';
+        text += result->columns[j];
+    }
+    text += '\n';
+    const f64 *values = result->values.data();
+    for (u64 i = 0; i < rows; ++i)
+    {
+        for (u64 j = 0; j < columns; ++j)
+        {
+            if (j)
+                text += ',';
+            append_number(&text, values[i * columns + j]);
+        }
+        text += '\n';
+    }
+    return text;
 }
 
-void write_result(const char *path_text, const Parameters *p, const SimulationResult *result)
+static void write_text(FILE *file, const std::string *text)
+{
+    fwrite(text->data(), 1, text->size(), file);
+}
+
+static void write_info(const char *path_text, const Parameters *p, const std::vector<InfoItem> *info)
+{
+    const std::string path = std::string(path_text) + ".info";
+    std::string text;
+    for (const InfoItem &item : *info)
+        text += item.name + " = " + item.value + "\n";
+    text += "# parameters used\n" + describe_parameters(p);
+    FILE *file = fopen(path.c_str(), "wb");
+    if (!file)
+        return;
+    write_text(file, &text);
+    fclose(file);
+}
+
+static void write_result(const char *path_text, const Parameters *p, const SimulationResult *result)
 {
     const std::string path = path_text;
     TimeBlock("write output");
-    CsvFile csv = {};
-    open_csv(&csv, path.c_str());
-    write_header(&csv, &result->columns);
-    for (const std::vector<double> &row : result->rows)
-        write_row(&csv, &row);
+    FILE *file = fopen(path.c_str(), "wb");
+    if (!file)
+    {
+        fail("cannot write output file: %s", path.c_str());
+        return;
+    }
+    const std::string text = csv_text(result);
+    write_text(file, &text);
+    fclose(file);
     write_info(path.c_str(), p, &result->info);
     if (result->stopped_early)
     {
-        std::cerr << "stopped at t = " << result->stop_time_s << " s: " << result->stop_reason << "\n";
+        fprintf(stderr, "stopped at t = %g s: %s\n", result->stop_time_s, result->stop_reason.c_str());
     }
 }
 
-} // namespace
+// prints the error of the run and gives the exit status of a failed run
+static s32 exit_with_error()
+{
+    fprintf(stderr, "ectophys: %s\n", error_message());
+    return 1;
+}
 
-int main(int argc, char **argv)
+int main(s32 argc, char **argv)
 {
     if (argc == 2 && std::string(argv[1]) == "--defaults")
     {
-        const Parameters defaults{};
-        std::cout << parameter_table(&defaults);
+        const Parameters defaults = default_parameters();
+        fputs(parameter_table(&defaults).c_str(), stdout);
         return 0;
     }
     // a calculation other than a run, named before the files
     const std::string calculation = argc > 1 ? argv[1] : "";
     const bool other = calculation == "geometry" || calculation == "core_from_skin";
-    const int first = other ? 2 : 1;
+    const s32 first = other ? 2 : 1;
     if (argc < first + 3)
     {
-        std::cerr << "usage: ectophys [geometry | core_from_skin] PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV\n"
-                     "                [SETTINGS_FILE] [key=value ...]\n"
-                     "       ectophys --defaults   (table of all parameters, settings and environment\n"
-                     "                              conditions, with their kind and default)\n"
-                     "  PARAMETER_FILE: the parameters of the animal (e.g. presets/newt.txt); '-' uses the\n"
-                     "    built-in defaults, Tracy's Rana pipiens\n"
-                     "  SETTINGS_FILE: the settings of the run (mode, processes, solver, ...)\n"
-                     "  key=value: any parameter, setting or environment condition\n"
-                     "  ENVIRONMENT_CSV '-' is allowed for geometry (the standard_mass_g of the parameters)\n";
+        fputs("usage: ectophys [geometry | core_from_skin] PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV\n"
+              "                [SETTINGS_FILE] [key=value ...]\n"
+              "       ectophys --defaults   (table of all parameters, settings and environment\n"
+              "                              conditions, with their kind and default)\n"
+              "  PARAMETER_FILE: the parameters of the animal (e.g. presets/newt.txt); '-' uses the\n"
+              "    built-in defaults, Tracy's Rana pipiens\n"
+              "  SETTINGS_FILE: the settings of the run (mode, processes, solver, ...)\n"
+              "  key=value: any parameter, setting or environment condition\n"
+              "  ENVIRONMENT_CSV '-' is allowed for geometry (the standard_mass_g of the parameters)\n",
+              stderr);
         return 2;
     }
-    try
+    Parameters parameters = default_parameters();
+    const std::string parameter_path = argv[first];
+    const std::string environment_path = argv[first + 1];
+    const std::string output_path = argv[first + 2];
+    if (parameter_path != "-")
+        read_parameter_file(parameter_path.c_str(), &parameters, "parameters");
+    for (s32 i = first + 3; i < argc; ++i)
     {
-        Parameters parameters = {};
-        const std::string parameter_path = argv[first];
-        const std::string environment_path = argv[first + 1];
-        const std::string output_path = argv[first + 2];
-        if (parameter_path != "-")
-            read_parameter_file(parameter_path.c_str(), &parameters, "parameters");
-        for (int i = first + 3; i < argc; ++i)
+        const std::string argument = argv[i];
+        const u64 equals = argument.find('=');
+        if (equals == std::string::npos)
         {
-            const std::string argument = argv[i];
-            const size_t equals = argument.find('=');
-            if (equals == std::string::npos)
+            if (i != first + 3)
             {
-                if (i != first + 3)
-                    throw std::invalid_argument("expected key=value: " + argument);
-                read_parameter_file(argument.c_str(), &parameters, "settings");
+                fail("expected key=value: %s", argument.c_str());
+                return exit_with_error();
             }
-            else
-            {
-                set_parameter(&parameters, argument.substr(0, equals).c_str(), argument.substr(equals + 1).c_str());
-            }
-        }
-
-        if (calculation == "geometry")
-        {
-            std::vector<double> masses{parameters.standard_mass_g};
-            if (environment_path != "-")
-            {
-                const EnvironmentTable table = read_environment_table(environment_path.c_str(), false, false);
-                masses.clear();
-                for (const Conditions &row : table.rows)
-                {
-                    const double mass = row.standard_mass_g;
-                    masses.push_back(std::isnan(mass) ? parameters.standard_mass_g : mass);
-                }
-            }
-            const SimulationResult result = body_geometry(&parameters, &masses);
-            write_result(output_path.c_str(), &parameters, &result);
-        }
-        else if (environment_path == "-")
-        {
-            throw std::invalid_argument("an environment file is needed");
-        }
-        else if (calculation == "core_from_skin")
-        {
-            const EnvironmentTable table = read_environment_table(environment_path.c_str(), false);
-            const SimulationResult result = core_from_skin(&parameters, &table);
-            write_result(output_path.c_str(), &parameters, &result);
+            read_parameter_file(argument.c_str(), &parameters, "settings");
         }
         else
         {
-            // time is needed by a transient run and mode given; the weather is optional in mode given
-            const bool needs_time = parameters.mode == "transient" || parameters.mode == "given";
-            const EnvironmentTable environment =
-                read_environment_table(environment_path.c_str(), needs_time, parameters.mode != "given");
-            const SimulationResult result = run_simulation(&parameters, &environment);
-            write_result(output_path.c_str(), &parameters, &result);
+            set_parameter(&parameters, argument.substr(0, equals).c_str(), argument.substr(equals + 1).c_str());
         }
     }
-    catch (const std::exception &error)
+
+    if (calculation == "geometry")
     {
-        std::cerr << "ectophys: " << error.what() << "\n";
-        return 1;
+        std::vector<f64> masses{parameters.standard_mass_g};
+        if (environment_path != "-")
+        {
+            const EnvironmentTable table = read_environment_table(environment_path.c_str(), false, false);
+            if (failed())
+                return exit_with_error();
+            masses.clear();
+            for (const Conditions &row : table.rows)
+            {
+                const f64 mass = row.standard_mass_g;
+                masses.push_back(isnan(mass) ? parameters.standard_mass_g : mass);
+            }
+        }
+        const SimulationResult result = body_geometry(&parameters, &masses);
+        if (failed())
+            return exit_with_error();
+        write_result(output_path.c_str(), &parameters, &result);
+        if (failed())
+            return exit_with_error();
     }
-    print_profile(); // only in bin/ectophys_profile (make PROFILER=1)
+    else if (environment_path == "-")
+    {
+        fail("an environment file is needed");
+        return exit_with_error();
+    }
+    else if (calculation == "core_from_skin")
+    {
+        const EnvironmentTable table = read_environment_table(environment_path.c_str(), false, true);
+        if (failed())
+            return exit_with_error();
+        const SimulationResult result = core_from_skin(&parameters, &table);
+        if (failed())
+            return exit_with_error();
+        write_result(output_path.c_str(), &parameters, &result);
+        if (failed())
+            return exit_with_error();
+    }
+    else
+    {
+        // time is needed by a transient run and mode given; the weather is optional in mode given
+        const bool needs_time =
+            parameters.mode == run_mode_names[RunMode_transient] || parameters.mode == run_mode_names[RunMode_given];
+        const EnvironmentTable environment = read_environment_table(environment_path.c_str(), needs_time,
+                                                                    parameters.mode != run_mode_names[RunMode_given]);
+        if (failed())
+            return exit_with_error();
+        const SimulationResult result = run_simulation(&parameters, &environment);
+        if (failed())
+            return exit_with_error();
+        write_result(output_path.c_str(), &parameters, &result);
+        if (failed())
+            return exit_with_error();
+    }
+    print_profile(); // only in bin/ectophys_profile (./build.sh profiler)
     return 0;
 }
 

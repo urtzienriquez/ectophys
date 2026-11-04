@@ -4,14 +4,12 @@
 #ifndef ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 #define ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 
-#include <cmath>
-#include <cstddef>
-#include <stdexcept>
-#include <utility>
-#include <vector>
+#include "../core/types.h"
+#include "../core/errors.h"
 
-namespace ectophys
-{
+#include <assert.h>
+#include <math.h>
+#include <vector>
 
 // LU decomposition with partial pivoting, P A = L U (Golub and Van Loan 2013, Algorithm
 // 3.4.1; as ludcmp and lubksb in Press et al. 1992). lu_factorise() stores L (below the
@@ -20,64 +18,65 @@ namespace ectophys
 // The buffers are kept and reused from one factorisation to the next.
 struct LuFactors
 {
-    std::vector<double> lu;    // L and U, n x n by rows
-    std::vector<size_t> pivot; // the row swapped with row k at step k
-    size_t n = 0;
+    std::vector<f64> lu;    // L and U, n x n by rows
+    std::vector<u64> pivot; // the row swapped with row k at step k
+    u64 n;
 };
 
-inline void lu_factorise(LuFactors *f, const std::vector<double> *a, size_t n)
+static void lu_factorise(LuFactors *f, const f64 *a, u64 n)
 {
-    f->lu = *a;
+    f->lu.assign(a, a + n * n);
     f->n = n;
     f->pivot.resize(n);
-    auto at = [&](size_t i, size_t j) -> double & { return f->lu[i * n + j]; };
-    for (size_t k = 0; k < n; ++k)
+    f64 *lu = f->lu.data(); // row i, column j at lu[i * n + j]
+    for (u64 k = 0; k < n; ++k)
     {
-        size_t largest = k;
-        for (size_t i = k + 1; i < n; ++i)
+        u64 largest = k;
+        for (u64 i = k + 1; i < n; ++i)
         {
-            if (std::fabs(at(i, k)) > std::fabs(at(largest, k)))
+            if (fabs(lu[i * n + k]) > fabs(lu[largest * n + k]))
                 largest = i;
         }
-        if (!(at(largest, k) != 0.0))
-            throw std::runtime_error("singular matrix in the implicit stages");
+        if (!(lu[largest * n + k] != 0.0))
+        {
+            fail("singular matrix in the implicit stages");
+            return;
+        }
         f->pivot[k] = largest;
         if (largest != k)
         {
-            for (size_t j = 0; j < n; ++j)
-                std::swap(at(k, j), at(largest, j));
+            for (u64 j = 0; j < n; ++j)
+                swap(&lu[k * n + j], &lu[largest * n + j]);
         }
-        for (size_t i = k + 1; i < n; ++i)
+        for (u64 i = k + 1; i < n; ++i)
         {
-            const double l = at(i, k) /= at(k, k);
-            for (size_t j = k + 1; j < n; ++j)
-                at(i, j) -= l * at(k, j);
+            const f64 l = lu[i * n + k] /= lu[k * n + k];
+            for (u64 j = k + 1; j < n; ++j)
+                lu[i * n + j] -= l * lu[k * n + j];
         }
     }
 }
 
-inline void lu_solve(const LuFactors *f, std::vector<double> *b)
+static void lu_solve(const LuFactors *f, f64 *b)
 {
-    const size_t n = f->n;
-    auto at = [&](size_t i, size_t j) { return f->lu[i * n + j]; };
-    for (size_t k = 0; k < n; ++k)
+    const u64 n = f->n;
+    const f64 *lu = f->lu.data();
+    for (u64 k = 0; k < n; ++k)
     {
         if (f->pivot[k] != k)
-            std::swap((*b)[k], (*b)[f->pivot[k]]);
+            swap(&b[k], &b[f->pivot[k]]);
     }
-    for (size_t i = 1; i < n; ++i)
+    for (u64 i = 1; i < n; ++i)
     {
-        for (size_t j = 0; j < i; ++j)
-            (*b)[i] -= at(i, j) * (*b)[j];
+        for (u64 j = 0; j < i; ++j)
+            b[i] -= lu[i * n + j] * b[j];
     }
-    for (size_t i = n; i-- > 0;)
+    for (u64 i = n; i-- > 0;)
     {
-        for (size_t j = i + 1; j < n; ++j)
-            (*b)[i] -= at(i, j) * (*b)[j];
-        (*b)[i] /= at(i, i);
+        for (u64 j = i + 1; j < n; ++j)
+            b[i] -= lu[i * n + j] * b[j];
+        b[i] /= lu[i * n + i];
     }
 }
-
-} // namespace ectophys
 
 #endif

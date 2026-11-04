@@ -28,38 +28,35 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_DRINKING_H
 #define ECTOPHYS_PHYSIOLOGY_DRINKING_H
 
+#include "../core/types.h"
+
 #include <vector>
 
 #include "../core/options.h"
 #include "../io/parameters.h"
 
-namespace ectophys
-{
-
 // The weather of the hours (or rows) from which the water available at the surface is
 // found; empty vectors are not given.
 struct DrinkingWeather
 {
-    std::vector<double> time_s;               // from midnight of the first day
-    std::vector<double> rainfall_mm;          // rain of the hour
-    std::vector<double> dew_mm_h;             // dew fall
-    std::vector<double> temperature_ground_C; // for dew without dew data
-    std::vector<double> temperature_air_C;
-    std::vector<double> humidity_air_percent;
-    std::vector<double> available; // given, 0-1
+    std::vector<f64> time_s;               // from midnight of the first day
+    std::vector<f64> rainfall_mm;          // rain of the hour
+    std::vector<f64> dew_mm_h;             // dew fall
+    std::vector<f64> temperature_ground_C; // for dew without dew data
+    std::vector<f64> temperature_air_C;
+    std::vector<f64> humidity_air_percent;
+    std::vector<f64> available; // given, 0-1
 };
 
 // The water available at the surface in every hour of the weather (0-1).
-std::vector<double> drinking_water_by_hour(const Parameters *parameters, const ModelOptions *options,
-                                           const DrinkingWeather *weather);
+static std::vector<f64> drinking_water_by_hour(const Parameters *parameters, const ModelOptions *options,
+                                               const DrinkingWeather *weather);
 
 // Whether the animal drinks in the coming hour: thirsty below drinking_hydration_start,
 // until full when it already was, at or above CT_min.
-bool drinking_thirsty(const Parameters *parameters, bool was_thirsty, double hydration, double temperature_core_C);
+static bool drinking_thirsty(const Parameters *parameters, bool was_thirsty, f64 hydration, f64 temperature_core_C);
 
 // m_d (kg/s), drinking = "rate", with the water available a and the hydration theta.
-double drinking_kg_s(const Parameters *parameters, double available, double hydration, double standard_mass_kg);
-
-} // namespace ectophys
+static f64 drinking_kg_s(const Parameters *parameters, f64 available, f64 hydration, f64 standard_mass_kg);
 
 #endif

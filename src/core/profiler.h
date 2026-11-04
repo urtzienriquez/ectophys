@@ -1,9 +1,9 @@
-// A profiler of blocks of code (after Casey Muratori's, Computer Enhance, listing 96): put
+// A profiler of blocks of code, timed with the processor's counter where it has one: put
 // TimeBlock("name") at the start of a block, or TimeFunction at the start of a function,
 // and print_profile() at the end of the program reports, for each name, the time spent in
 // it with and without the blocks inside it, and how often it ran.
 //
-// It is compiled only with ECTOPHYS_PROFILER=1 (make PROFILER=1, bin/ectophys_profile);
+// It is compiled only with ECTOPHYS_PROFILER=1 (./build.sh profiler, bin/ectophys_profile);
 // otherwise every macro is empty and costs nothing. It needs the program to be one
 // translation unit (src/ectophys.cpp): __COUNTER__ numbers the blocks of one translation
 // unit. The R interface never enables it.
@@ -11,15 +11,16 @@
 #ifndef ECTOPHYS_CORE_PROFILER_H
 #define ECTOPHYS_CORE_PROFILER_H
 
+#include "types.h"
+
 #ifndef ECTOPHYS_PROFILER
 #define ECTOPHYS_PROFILER 0
 #endif
 
 #if ECTOPHYS_PROFILER
 
-#include <chrono>
-#include <cstdint>
-#include <cstdio>
+#include <stdio.h>
+#include <time.h>
 
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(_MSC_VER)
@@ -29,37 +30,40 @@
 #endif
 #endif
 
-namespace ectophys
+// the monotonic clock of the system, in nanoseconds
+static u64 read_clock_ns()
 {
+    timespec now = {};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (u64)now.tv_sec * 1000000000ull + (u64)now.tv_nsec;
+}
 
 // the time stamp counter on x86 (a few cycles to read); elsewhere (e.g. the ARM of a Mac)
-// the steady clock in nanoseconds
-inline uint64_t read_profile_timer()
+// the monotonic clock
+static u64 read_profile_timer()
 {
 #if defined(__x86_64__) || defined(_M_X64)
     return __rdtsc();
 #else
-    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
+    return read_clock_ns();
 #endif
 }
 
 struct ProfileAnchor
 {
-    uint64_t elapsed_exclusive; // without the blocks inside it
-    uint64_t elapsed_inclusive; // with them
-    uint64_t hit_count;
+    u64 elapsed_exclusive; // without the blocks inside it
+    u64 elapsed_inclusive; // with them
+    u64 hit_count;
     const char *label;
 };
 // slot 0 is the program outside any block
 static ProfileAnchor profile_anchors[64];
-static uint32_t profile_parent;
-static uint64_t profile_start = read_profile_timer();
+static u32 profile_parent;
+static u64 profile_start = read_profile_timer();
 
 struct ProfileBlock
 {
-    ProfileBlock(const char *label_, uint32_t anchor_index_)
+    ProfileBlock(const char *label_, u32 anchor_index_)
     {
         parent_index = profile_parent;
         anchor_index = anchor_index_;
@@ -71,7 +75,7 @@ struct ProfileBlock
 
     ~ProfileBlock()
     {
-        const uint64_t elapsed = read_profile_timer() - start;
+        const u64 elapsed = read_profile_timer() - start;
         profile_parent = parent_index;
         ProfileAnchor *parent = profile_anchors + parent_index;
         ProfileAnchor *anchor = profile_anchors + anchor_index;
@@ -84,22 +88,22 @@ struct ProfileBlock
     }
 
     const char *label;
-    uint64_t old_elapsed_inclusive;
-    uint64_t start;
-    uint32_t parent_index;
-    uint32_t anchor_index;
+    u64 old_elapsed_inclusive;
+    u64 start;
+    u32 parent_index;
+    u32 anchor_index;
 };
 
-// ticks of read_profile_timer() per second, measured against the steady clock over 100 ms
-inline double profile_timer_frequency()
+// ticks of read_profile_timer() per second, measured against the monotonic clock over 100 ms
+static f64 profile_timer_frequency()
 {
 #if defined(__x86_64__) || defined(_M_X64)
-    const auto clock_start = std::chrono::steady_clock::now();
-    const uint64_t timer_start = read_profile_timer();
-    double seconds = 0.0;
-    while (seconds < 0.1)
-        seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - clock_start).count();
-    return (double)(read_profile_timer() - timer_start) / seconds;
+    const u64 clock_start = read_clock_ns();
+    const u64 timer_start = read_profile_timer();
+    u64 elapsed_ns = 0;
+    while (elapsed_ns < 100000000)
+        elapsed_ns = read_clock_ns() - clock_start;
+    return (f64)(read_profile_timer() - timer_start) / (1.0e-9 * (f64)elapsed_ns);
 #else
     return 1.0e9;
 #endif
@@ -107,32 +111,28 @@ inline double profile_timer_frequency()
 
 inline void print_profile()
 {
-    const uint64_t total = read_profile_timer() - profile_start;
-    const double frequency = profile_timer_frequency();
-    std::fprintf(stderr, "\nprofile: %.1f ms in total\n", 1000.0 * (double)total / frequency);
+    const u64 total = read_profile_timer() - profile_start;
+    const f64 frequency = profile_timer_frequency();
+    fprintf(stderr, "\nprofile: %.1f ms in total\n", 1000.0 * (f64)total / frequency);
     for (const ProfileAnchor &anchor : profile_anchors)
     {
         if (!anchor.elapsed_inclusive)
             continue;
-        std::fprintf(stderr, "  %-28s %10llu hits %9.2f ms %6.2f%%", anchor.label, (unsigned long long)anchor.hit_count,
-                     1000.0 * (double)anchor.elapsed_exclusive / frequency,
-                     100.0 * (double)anchor.elapsed_exclusive / (double)total);
+        fprintf(stderr, "  %-28s %10llu hits %9.2f ms %6.2f%%", anchor.label, (unsigned long long)anchor.hit_count,
+                1000.0 * (f64)anchor.elapsed_exclusive / frequency, 100.0 * (f64)anchor.elapsed_exclusive / (f64)total);
         if (anchor.elapsed_inclusive != anchor.elapsed_exclusive)
-            std::fprintf(stderr, "  (%6.2f%% with the blocks inside)",
-                         100.0 * (double)anchor.elapsed_inclusive / (double)total);
-        std::fprintf(stderr, "\n");
+            fprintf(stderr, "  (%6.2f%% with the blocks inside)", 100.0 * (f64)anchor.elapsed_inclusive / (f64)total);
+        fprintf(stderr, "\n");
     }
 }
 
-} // namespace ectophys
-
 #define ECTOPHYS_NAME_CONCAT2(A, B) A##B
 #define ECTOPHYS_NAME_CONCAT(A, B) ECTOPHYS_NAME_CONCAT2(A, B)
-#define TimeBlock(name) ::ectophys::ProfileBlock ECTOPHYS_NAME_CONCAT(profile_block_, __LINE__)(name, __COUNTER__ + 1)
+#define TimeBlock(name) ::ProfileBlock ECTOPHYS_NAME_CONCAT(profile_block_, __LINE__)(name, __COUNTER__ + 1)
 #define TimeFunction TimeBlock(__func__)
 // at the end of the translation unit: every block has a slot
 #define ProfilerEndOfCompilationUnit                                                                                   \
-    static_assert(__COUNTER__ < sizeof(::ectophys::profile_anchors) / sizeof(::ectophys::profile_anchors[0]),          \
+    static_assert(__COUNTER__ < sizeof(::profile_anchors) / sizeof(::profile_anchors[0]),                              \
                   "more profiled blocks than slots in profile_anchors")
 
 #else
@@ -140,12 +140,9 @@ inline void print_profile()
 #define TimeBlock(...)
 #define TimeFunction
 #define ProfilerEndOfCompilationUnit static_assert(true, "")
-namespace ectophys
-{
 inline void print_profile()
 {
 }
-} // namespace ectophys
 
 #endif
 

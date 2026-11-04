@@ -9,18 +9,15 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_WATER_POTENTIAL_H
 #define ECTOPHYS_PHYSIOLOGY_WATER_POTENTIAL_H
 
+#include "../core/types.h"
+
 #include "../core/options.h"
 #include "../io/parameters.h"
-
-namespace ectophys
-{
 
 // Body water potential (J/kg, <= 0) at a hydration level (body mass / standard mass).
 // water_potential = polynomial: Tracy's Eq. 19 (bars of suction for hydration in
 // percent; above 100% the value at 100% is used). specific_hydration:
 // psi = psi_full + ln(hydration) / s.
-double water_potential(const Parameters *parameters, const ModelOptions *options, double hydration);
-
-} // namespace ectophys
+static f64 water_potential(const Parameters *parameters, const ModelOptions *options, f64 hydration);
 
 #endif

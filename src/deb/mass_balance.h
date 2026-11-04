@@ -29,45 +29,42 @@
 #ifndef ECTOPHYS_DEB_MASS_BALANCE_H
 #define ECTOPHYS_DEB_MASS_BALANCE_H
 
-#include "../io/parameters.h"
+#include "../core/types.h"
 
-namespace ectophys
-{
+#include "../io/parameters.h"
 
 struct MassFluxes
 {
-    double food_mol = 0.0;           // J_X (< 0: food used)
-    double structure_mol = 0.0;      // J_V
-    double reserve_mol = 0.0;        // J_E
-    double faeces_mol = 0.0;         // J_P
-    double carbon_dioxide_mol = 0.0; // J_C
-    double water_mol = 0.0;          // J_H, metabolic water
-    double oxygen_mol = 0.0;         // J_O (< 0: oxygen used)
-    double nitrogen_waste_mol = 0.0; // J_N
-    double heat_J = 0.0;             // heat dissipated
+    f64 food_mol;           // J_X (< 0: food used)
+    f64 structure_mol;      // J_V
+    f64 reserve_mol;        // J_E
+    f64 faeces_mol;         // J_P
+    f64 carbon_dioxide_mol; // J_C
+    f64 water_mol;          // J_H, metabolic water
+    f64 oxygen_mol;         // J_O (< 0: oxygen used)
+    f64 nitrogen_waste_mol; // J_N
+    f64 heat_J;             // heat dissipated
 };
 
 // The constants of the mass balance, from the parameters: built once with the budget.
 struct MassBalance
 {
     // molar masses (g/C-mol) of food, structure, reserve, faeces and nitrogenous waste
-    double molar_mass_food, molar_mass_structure, molar_mass_reserve, molar_mass_faeces;
-    double molar_mass_nitrogen_waste;
-    double structure_mol_cm3;      // M_V
-    double structure_energy_J_cm3; // mu_V M_V, the energy released by burning structure
+    f64 molar_mass_food, molar_mass_structure, molar_mass_reserve, molar_mass_faeces;
+    f64 molar_mass_nitrogen_waste;
+    f64 structure_mol_cm3;      // M_V
+    f64 structure_energy_J_cm3; // mu_V M_V, the energy released by burning structure
     // the chemical potentials of food and reserve, kappa_X and the faeces yield y_PX
-    double potential_food, potential_reserve, kappa_food, faeces_yield;
-    double mineral_from_organic[4][4]; // -n_M^-1 n_O
-    double enthalpy_organic[4];        // h of X, V, E, P
-    double enthalpy_nitrogen_waste;
+    f64 potential_food, potential_reserve, kappa_food, faeces_yield;
+    f64 mineral_from_organic[4][4]; // -n_M^-1 n_O
+    f64 enthalpy_organic[4];        // h of X, V, E, P
+    f64 enthalpy_nitrogen_waste;
 };
-MassBalance make_mass_balance(const Parameters *parameters);
+static MassBalance make_mass_balance(const Parameters *parameters);
 // The fluxes of an interval in which p_A dt = assimilated_J was assimilated, reserve and
 // reproduction buffer changed by reserve_change_J and structure by structure_change_cm3 (or
 // the rates, with all three per unit time).
-MassFluxes mass_fluxes(const MassBalance *balance, double assimilated_J, double reserve_change_J,
-                       double structure_change_cm3);
-
-} // namespace ectophys
+static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64 reserve_change_J,
+                              f64 structure_change_cm3);
 
 #endif

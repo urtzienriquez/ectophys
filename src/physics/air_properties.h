@@ -9,54 +9,51 @@
 #ifndef ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 
-namespace ectophys
-{
+#include "../core/types.h"
 
 struct DryAirProperties
 {
-    double density;                       // kg / m3
-    double dynamic_viscosity;             // kg / (m s)
-    double kinematic_viscosity;           // m2 / s
-    double water_vapour_diffusivity;      // m2 / s
-    double thermal_conductivity;          // W / (m K)
-    double latent_heat_of_vaporisation;   // J / kg
-    double thermal_expansion_coefficient; // 1 / K
+    f64 density;                       // kg / m3
+    f64 dynamic_viscosity;             // kg / (m s)
+    f64 kinematic_viscosity;           // m2 / s
+    f64 water_vapour_diffusivity;      // m2 / s
+    f64 thermal_conductivity;          // W / (m K)
+    f64 latent_heat_of_vaporisation;   // J / kg
+    f64 thermal_expansion_coefficient; // 1 / K
 };
 
 // Gas fractions are percentages (20.95, 79.02, 0.03).
-DryAirProperties dry_air_properties(double air_temperature, double pressure, double oxygen_percent = 20.95,
-                                    double nitrogen_percent = 79.02, double carbon_dioxide_percent = 0.03);
+static DryAirProperties dry_air_properties(f64 air_temperature, f64 pressure, f64 oxygen_percent, f64 nitrogen_percent,
+                                           f64 carbon_dioxide_percent);
 
 // The air at the conditions of one moment, computed once per model evaluation and
 // shared by convection, evaporation, radiation and respiration.
 struct AirState
 {
     DryAirProperties dry;
-    double saturation_vapour_pressure; // Pa, at air temperature
-    double vapour_pressure;            // Pa
-    double vapour_density;             // kg / m3
-    double moist_specific_heat;        // J / (kg K)
+    f64 saturation_vapour_pressure; // Pa, at air temperature
+    f64 vapour_pressure;            // Pa
+    f64 vapour_density;             // kg / m3
+    f64 moist_specific_heat;        // J / (kg K)
 };
-AirState air_state(double air_temperature, double humidity_percent, double pressure);
+static AirState air_state(f64 air_temperature, f64 humidity_percent, f64 pressure);
 
 // Saturation vapour pressure over water (or ice below 0 deg C), Pa.
-double saturation_vapour_pressure(double temperature);
+static f64 saturation_vapour_pressure(f64 temperature);
 
 // Water vapour density (kg / m3) at a given temperature and relative humidity (%).
-double vapour_density(double temperature, double humidity_percent);
+static f64 vapour_density(f64 temperature, f64 humidity_percent);
 
 // Water vapour density (kg / m3) at a given vapour pressure (Pa) and temperature.
-double vapour_density_from_pressure(double vapour_pressure, double temperature);
+static f64 vapour_density_from_pressure(f64 vapour_pressure, f64 temperature);
 
 // Specific heat of moist air (J / (kg K)) at a vapour pressure (Pa), from WETAIR.
-double moist_air_specific_heat(double vapour_pressure, double pressure);
+static f64 moist_air_specific_heat(f64 vapour_pressure, f64 pressure);
 
 // Latent heat of vaporisation of water (J / kg) at a given temperature (DRYAIR).
-double latent_heat_of_vaporisation(double temperature);
+static f64 latent_heat_of_vaporisation(f64 temperature);
 
 // Standard-atmosphere pressure (Pa) at an elevation (m).
-double pressure_at_elevation(double elevation);
-
-} // namespace ectophys
+static f64 pressure_at_elevation(f64 elevation);
 
 #endif

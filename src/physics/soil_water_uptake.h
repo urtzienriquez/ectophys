@@ -12,18 +12,17 @@
 #ifndef ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 #define ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 
+#include "../core/types.h"
+
 #include "../body/geometry.h"
 #include "../core/options.h"
 #include "../io/environment.h"
 #include "../io/parameters.h"
 
-namespace ectophys
-{
-
 // Skin hydraulic conductance K_frog (kg / (m2 s (J/kg))) at a core temperature: Tracy's
 // 1.3e-5 g/(cm2 min mb) at 12-28 C and 4e-6 at 6 C; linear in between (Fig. 13),
 // constant outside.
-double uptake_conductance(const Parameters *parameters, double temperature_core_C);
+static f64 uptake_conductance(const Parameters *parameters, f64 temperature_core_C);
 
 // Liquid water uptake from the soil, m_s (kg / s, negative = loss to dry soil), Eq. 2
 // and Appendix I (Eq. I-13), evaluated as (the printed forms and their differences are in
@@ -35,29 +34,27 @@ double uptake_conductance(const Parameters *parameters, double temperature_core_
 // k_soil and D come from the environment when given, otherwise from soil_hydraulics.
 struct SoilUptake
 {
-    double uptake_kg_s;               // m_s
-    double uptake_equilibrium_kg_s;   // m_eq
-    double contact_radius_m;          // r0
-    double soil_conductivity_kg_s_m3; // k_soil used
-    double soil_diffusivity_m2_s;     // D used
+    f64 uptake_kg_s;               // m_s
+    f64 uptake_equilibrium_kg_s;   // m_eq
+    f64 contact_radius_m;          // r0
+    f64 soil_conductivity_kg_s_m3; // k_soil used
+    f64 soil_diffusivity_m2_s;     // D used
 };
 
 // Soil capillary conductivity (kg s / m3) and water diffusivity (m2 / s) at a soil water
 // potential, from Campbell's relations (see Parameters::soil_hydraulics).
 struct SoilHydraulics
 {
-    double conductivity;  // k_soil
-    double diffusivity;   // D
-    double water_content; // theta_soil, m3 / m3
+    f64 conductivity;  // k_soil
+    f64 diffusivity;   // D
+    f64 water_content; // theta_soil, m3 / m3
 };
-SoilHydraulics campbell_soil_hydraulics(const Parameters *parameters, double soil_water_potential_J_kg);
-SoilUptake soil_water_uptake(const Parameters *parameters, const ModelOptions *options, const BodyGeometry *geometry,
-                             const Conditions *conditions, double time_since_contact_s,
-                             double body_water_potential_J_kg, double temperature_core_C);
+static SoilHydraulics campbell_soil_hydraulics(const Parameters *parameters, f64 soil_water_potential_J_kg);
+static SoilUptake soil_water_uptake(const Parameters *parameters, const ModelOptions *options,
+                                    const BodyGeometry *geometry, const Conditions *conditions,
+                                    f64 time_since_contact_s, f64 body_water_potential_J_kg, f64 temperature_core_C);
 
 // exp(x^2) erfc(x), stable for large x.
-double scaled_erfc(double x);
-
-} // namespace ectophys
+static f64 scaled_erfc(f64 x);
 
 #endif

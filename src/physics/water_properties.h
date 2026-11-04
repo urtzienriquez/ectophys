@@ -10,28 +10,25 @@
 #ifndef ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 
-#include "../core/options.h"
+#include "../core/types.h"
 
-namespace ectophys
-{
+#include "../core/options.h"
 
 struct LiquidWater
 {
-    double conductivity_W_m_K; // k_w
-    double viscosity_m2_s;     // nu_w, kinematic
-    double diffusivity_m2_s;   // kappa_w, thermal
-    double expansion_per_K;    // beta_w = -(1 / rho) d rho / dT
+    f64 conductivity_W_m_K; // k_w
+    f64 viscosity_m2_s;     // nu_w, kinematic
+    f64 diffusivity_m2_s;   // kappa_w, thermal
+    f64 expansion_per_K;    // beta_w = -(1 / rho) d rho / dT
 };
 
 // The properties at temperature_C, held within the range of the formulation.
-LiquidWater liquid_water(WaterProperties properties, double temperature_C);
+static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C);
 
 // The density of air-free water at 101.325 kPa (Kell 1975; kg/m3), 0-150 C.
-double water_density_kg_m3(double temperature_C);
+static f64 water_density_kg_m3(f64 temperature_C);
 
 // The specific heat of fresh water (Jamieson et al. 1969; J / (kg K)), 0-180 C.
-double water_specific_heat_J_kg_K(double temperature_C);
-
-} // namespace ectophys
+static f64 water_specific_heat_J_kg_K(f64 temperature_C);
 
 #endif

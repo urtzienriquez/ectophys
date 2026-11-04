@@ -22,7 +22,11 @@ micro <- if (file.exists(guide_micro)) readRDS(guide_micro) else
   micro_global(loc = c(-89.40, 43.07), timeinterval = 365, nyears = 1, runmoist = 1,
                runshade = 1, minshade = 0, maxshade = 90)
 site <- model_environment(micro)
-pond <- model_environment(micro, pond_from_soil(micro, depth_cm = 30, surface_cm = 2.5))
+# the pond: a run of aquaclim on the same microclimate (~/Documents/GitHub/aquaclim, or the
+# folder in AQUACLIM_DIR), 1 m deep at the rim
+source(file.path(Sys.getenv("AQUACLIM_DIR", path.expand("~/Documents/GitHub/aquaclim")), "R", "aquaclim.R"))
+pond <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(depth_max_m = 1, area_m2 = 100,
+                                          light_attenuation_per_m = 3), aqua_settings()))
 
 # the runs: an environment, an animal and the settings that differ from rehydrate
 rehydrate <- model_settings(on_lethal_dehydration = "rehydrate")

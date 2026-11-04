@@ -1,17 +1,12 @@
 #include "geometry.h"
+#include "../core/types.h"
+#include "../core/errors.h"
 
-#include <algorithm>
-#include <cmath>
-#include <stdexcept>
+#include <math.h>
+#include <string>
 
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
-
-namespace ectophys
-{
-
-namespace
-{
 
 // Tracy Eq. 11, the silhouette receiving the direct beam as a percent of A_s + A_v, at the
 // angle z (deg) between the beam and the normal to the frog's frontal plane. As printed
@@ -21,11 +16,11 @@ namespace
 // evaluated as printed, in increasing powers, with the coefficients of
 // silhouette_polynomial and z limited to 0-90 deg:
 //   100 A_sil / (A_s + A_v) = c0 + c1 z + c2 z^2 + c3 z^3 + c4 z^4
-double tracy_silhouette_percent(const Parameters *p, double zenith_deg)
+static f64 tracy_silhouette_percent(const Parameters *p, f64 zenith_deg)
 {
-    const double z = std::min(std::max(zenith_deg, 0.0), 90.0);
-    double percent = 0.0, power = 1.0;
-    for (double coefficient : p->silhouette_polynomial)
+    const f64 z = minimum(maximum(zenith_deg, 0.0), 90.0);
+    f64 percent = 0.0, power = 1.0;
+    for (f64 coefficient : p->silhouette_polynomial)
     {
         percent += coefficient * power;
         power *= z;
@@ -33,9 +28,7 @@ double tracy_silhouette_percent(const Parameters *p, double zenith_deg)
     return percent;
 }
 
-} // namespace
-
-Posture default_posture(const Parameters *p, const ModelOptions *o)
+static Posture default_posture(const Parameters *p, const ModelOptions *o)
 {
     Posture posture = {};
     (void)*p;
@@ -44,26 +37,26 @@ Posture default_posture(const Parameters *p, const ModelOptions *o)
     return posture;
 }
 
-BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, double standard_mass_g)
+static BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, f64 standard_mass_g)
 {
     const Posture posture = default_posture(p, o);
     return compute_body_geometry(p, o, standard_mass_g, &posture);
 }
 
-BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, double standard_mass_g,
-                                   const Posture *posture)
+static BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, f64 standard_mass_g,
+                                          const Posture *posture)
 {
-    BodyGeometry g{};
+    BodyGeometry g = {};
     g.posture = *posture;
     g.silhouette_scale = 1.0;
-    const double w = standard_mass_g;
-    const double cm2 = square_metres_per_square_centimetre;
+    const f64 w = standard_mass_g;
+    const f64 cm2 = square_metres_per_square_centimetre;
     // volume from the standard mass and the body density: V = W / rho
     g.volume = w * kilograms_per_gram / p->body_density_kg_m3;
-    const double cube_root_volume = std::cbrt(g.volume);
-    const double sphere_radius = std::cbrt(0.75 * g.volume / pi); // V = 4/3 pi R^3
+    const f64 cube_root_volume = cbrt(g.volume);
+    const f64 sphere_radius = cbrt(0.75 * g.volume / pi); // V = 4/3 pi R^3
 
-    if (o->shape == Shape::allometric)
+    if (o->shape == Shape_allometric)
     {
         // power functions of the standard mass W (g), in cm2 and cm, then in m2 and m. The
         // defaults are Tracy's Eqs. 8-10, evaluated as printed:
@@ -72,26 +65,26 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
         //   Eq. 8:  A_v = 0.425 W^0.85
         //   Eq. 10: L_sv = 2.68 W^0.288 (cm), the convection length of Tracy's correlations
         // (presets/lizard.txt gives the desert iguana of NicheMapR's ectotherm model)
-        g.total_area = p->area_total_coefficient * std::pow(w, p->area_total_exponent) * cm2;
-        g.contact_area = p->area_contact_coefficient * std::pow(w, p->area_contact_exponent) * cm2;
+        g.total_area = p->area_total_coefficient * pow(w, p->area_total_exponent) * cm2;
+        g.contact_area = p->area_contact_coefficient * pow(w, p->area_contact_exponent) * cm2;
         // the length the convection correlations were fitted with: L_sv for Tracy's, V^(1/3) for
         // the mixed convection
         g.characteristic_length =
-            o->convection == Convection::tracy_frog
-                ? p->snout_vent_coefficient * std::pow(w, p->snout_vent_exponent) * metres_per_centimetre
+            o->convection == Convection_tracy_frog
+                ? p->snout_vent_coefficient * pow(w, p->snout_vent_exponent) * metres_per_centimetre
                 : cube_root_volume;
-        if (o->silhouette == Silhouette::allometric)
+        if (o->silhouette == Silhouette_allometric)
         {
             // A_normal = a W^b, A_parallel = c W^d (the lizard: 3.798 W^0.683 and 0.694 W^0.743,
             // Porter and Tracy 1984, as cited in NicheMapR)
             if (!(p->silhouette_normal_coefficient > 0.0 && p->silhouette_parallel_coefficient > 0.0))
             {
-                throw std::invalid_argument("silhouette = allometric needs silhouette_normal_coefficient and "
-                                            "silhouette_parallel_coefficient (> 0)");
+                fail("silhouette = allometric needs silhouette_normal_coefficient and "
+                     "silhouette_parallel_coefficient (> 0)");
+                return {};
             }
-            g.silhouette_normal = p->silhouette_normal_coefficient * std::pow(w, p->silhouette_normal_exponent) * cm2;
-            g.silhouette_parallel =
-                p->silhouette_parallel_coefficient * std::pow(w, p->silhouette_parallel_exponent) * cm2;
+            g.silhouette_normal = p->silhouette_normal_coefficient * pow(w, p->silhouette_normal_exponent) * cm2;
+            g.silhouette_parallel = p->silhouette_parallel_coefficient * pow(w, p->silhouette_parallel_exponent) * cm2;
         }
         else
         {
@@ -103,14 +96,14 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
         // the radius of the solid in conduction = uniform_heat_generation: a sphere,
         // V = 4/3 pi R^3, or a cylinder of length 4 R, V = 4 pi R^3 (the lizard of NicheMapR's
         // ectotherm model)
-        g.conduction_radius = o->shape_solid == ShapeSolid::sphere ? sphere_radius : std::cbrt(g.volume / (4.0 * pi));
+        g.conduction_radius = o->shape_solid == ShapeSolid_sphere ? sphere_radius : cbrt(g.volume / (4.0 * pi));
     }
-    else if (o->shape == Shape::cylinder)
+    else if (o->shape == Shape_cylinder)
     {
         // V = pi R^2 L with L = 2 R b (b = shape_ratio_b): R = (V / (2 pi b))^(1/3);
         //   A = 2 pi R^2 + 2 pi R L,  A_normal = 2 R L,  A_parallel = pi R^2;  A_v = f_contact A
-        const double radius = std::cbrt(g.volume / (pi * p->shape_ratio_b * 2.0));
-        const double length = 2.0 * radius * p->shape_ratio_b;
+        const f64 radius = cbrt(g.volume / (pi * p->shape_ratio_b * 2.0));
+        const f64 length = 2.0 * radius * p->shape_ratio_b;
         g.total_area = 2.0 * pi * radius * radius + 2.0 * pi * radius * length;
         g.contact_area = p->area_contact_fraction * g.total_area;
         g.characteristic_length = length;
@@ -119,30 +112,29 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
         g.conduction_radius = radius;
     }
     else
-    { // Shape::ellipsoid
+    { // Shape_ellipsoid
         // semi-axes a, b = a shape_ratio_b, c = a shape_ratio_c with V = 4/3 pi a b c;
         // Knud Thomsen's approximation of the surface area, p = 1.6075 (as cited in NicheMapR):
         //   A = 4 pi [((a b)^p + (a c)^p + (b c)^p) / 3]^(1/p)
         // and the term of the conduction (conduction.cpp) S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
-        const double a = std::cbrt(0.75 * g.volume / (pi * p->shape_ratio_b * p->shape_ratio_c));
-        const double b = a * p->shape_ratio_b;
-        const double c = a * p->shape_ratio_c;
-        const double power = 1.6075; // Knud Thomsen's approximation of the surface area
-        g.total_area =
-            4.0 * pi *
-            std::pow((std::pow(a * b, power) + std::pow(a * c, power) + std::pow(b * c, power)) / 3.0, 1.0 / power);
+        const f64 a = cbrt(0.75 * g.volume / (pi * p->shape_ratio_b * p->shape_ratio_c));
+        const f64 b = a * p->shape_ratio_b;
+        const f64 c = a * p->shape_ratio_c;
+        const f64 power = 1.6075; // Knud Thomsen's approximation of the surface area
+        g.total_area = 4.0 * pi * pow((pow(a * b, power) + pow(a * c, power) + pow(b * c, power)) / 3.0, 1.0 / power);
         g.contact_area = p->area_contact_fraction * g.total_area;
         // The view along an axis is pi times the other two semi-axes. With the semi-axes sorted,
         // s1 >= s2 >= s3, the largest silhouette (the body normal to the beam) is pi s1 s2 and
         // the smallest (pointing at the sun) pi s2 s3: a cold animal turns normal to the sun to
         // warm up, which shows it its largest view. The convection length is the smallest
         // semi-axis, at most V^(1/3).
-        double axes[3] = {a, b, c};
-        std::sort(axes, axes + 3, [](double x, double y) { return x > y; });
+        f64 axes[3] = {a, b, c};
+        sort_increasing(axes, 3);
+        swap(&axes[0], &axes[2]); // largest first
         g.silhouette_normal = pi * axes[0] * axes[1];
         g.silhouette_parallel = pi * axes[1] * axes[2];
-        g.characteristic_length = std::min(axes[2], cube_root_volume);
-        const double a2 = a * a, b2 = b * b, c2 = c * c;
+        g.characteristic_length = minimum(axes[2], cube_root_volume);
+        const f64 a2 = a * a, b2 = b * b, c2 = c * c;
         g.ellipsoid_shape_term = a2 * b2 * c2 / (a2 * b2 + a2 * c2 + b2 * c2);
         g.conduction_radius = axes[2];
     }
@@ -152,10 +144,13 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
     // A_s = (A_s + A_v) - A_v
     g.exposed_area = g.total_area - g.contact_area;
     if (g.exposed_area <= 0.0)
-        throw std::invalid_argument("contact area must be smaller than total area");
+    {
+        fail("contact area must be smaller than total area");
+        return {};
+    }
     // A_c, "the surface area of an imaginary plane in the frog's core": no equation in
     // Tracy; A_c = 3.1 W^(2/3) cm2, fitted to his Table 3 (parameters.h)
-    g.core_area = p->area_core_coefficient * std::pow(w, p->area_core_exponent) * cm2;
+    g.core_area = p->area_core_coefficient * pow(w, p->area_core_exponent) * cm2;
     // Tracy's "other areas" (p. 300): diffuse sky sources radiate to the upper half of the
     // body, the ground to the lower half less the contact area. As printed:
     //   "the upper one-half of the animal's total area, (A_s + A_v)/0.5", and
@@ -164,7 +159,7 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
     // Dividing by 0.5 doubles the area, which contradicts "one-half"; evaluated as halves:
     //   A_upper = (A_s + A_v) / 2,  A_lower = (A_s + A_v) / 2 - A_v
     g.upper_half_area = 0.5 * g.total_area;
-    g.lower_half_area = std::max(0.5 * g.total_area - g.contact_area, 0.0);
+    g.lower_half_area = maximum(0.5 * g.total_area - g.contact_area, 0.0);
 
     // the body state (core/options.h, BodyState), as factors on the usual body:
     //   A_v' = f_contact A_v
@@ -174,34 +169,39 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
     //   silhouettes x f_silhouette, or, when silhouette is not given, x A_vis / (A_s + A_v)
     //   A_upper = A_vis / 2,  A_lower = A_vis / 2 - A_v'
     if (posture->body_state >= o->body_states.size())
-        throw std::logic_error("a posture with an unknown body state");
-    const BodyState &state = o->body_states[posture->body_state];
-    if (!state.unchanged())
     {
-        const bool exposed_given = !std::isnan(state.exposed);
-        const double normal_visible = exposed_given ? g.exposed_area + g.contact_area : g.total_area;
+        fail("a posture with an unknown body state");
+        return {};
+    }
+    const BodyState &state = o->body_states[posture->body_state];
+    if (!body_state_unchanged(&state))
+    {
+        const bool exposed_given = !isnan(state.exposed);
+        const f64 normal_visible = exposed_given ? g.exposed_area + g.contact_area : g.total_area;
         g.contact_area *= state.contact;
         g.exposed_area = exposed_given ? state.exposed * g.exposed_area : g.total_area - g.contact_area;
-        const double visible = exposed_given ? g.exposed_area + g.contact_area : g.total_area;
+        const f64 visible = exposed_given ? g.exposed_area + g.contact_area : g.total_area;
         if (!(g.exposed_area > 0.0 && g.contact_area >= 0.0 && visible <= g.total_area * (1.0 + 1e-12)))
         {
-            throw std::invalid_argument("body state " + state.name +
-                                        ": the exposed area must stay positive and the "
-                                        "exposed plus contact area at most the total area");
+            fail("body state %s: the exposed area must stay positive and the exposed plus contact area at most the "
+                 "total area",
+                 state.name.c_str());
+            return {};
         }
-        g.silhouette_scale = std::isnan(state.silhouette) ? visible / normal_visible : state.silhouette;
+        g.silhouette_scale = isnan(state.silhouette) ? visible / normal_visible : state.silhouette;
         g.upper_half_area = 0.5 * visible;
-        g.lower_half_area = std::max(0.5 * visible - g.contact_area, 0.0);
+        g.lower_half_area = maximum(0.5 * visible - g.contact_area, 0.0);
         // the largest silhouette (Eq. 11 at z = 0 for silhouette = zenith) at most half the
         // visible area
-        const double largest =
+        const f64 largest =
             (orientation_matters(o) ? g.silhouette_normal : tracy_silhouette_percent(p, 0.0) / 100.0 * g.total_area) *
             g.silhouette_scale;
         if (largest > 0.5 * visible * (1.0 + 1e-12))
         {
-            throw std::invalid_argument("body state " + state.name +
-                                        ": the silhouette would be more than half the visible "
-                                        "area of the body (a smaller silhouette factor)");
+            fail("body state %s: the silhouette would be more than half the visible area of the body (a smaller "
+                 "silhouette factor)",
+                 state.name.c_str());
+            return {};
         }
     }
 
@@ -211,26 +211,24 @@ BodyGeometry compute_body_geometry(const Parameters *p, const ModelOptions *o, d
     return g;
 }
 
-double silhouette_area(const Parameters *p, const ModelOptions *o, const BodyGeometry *g, double zenith_deg)
+static f64 silhouette_area(const Parameters *p, const ModelOptions *o, const BodyGeometry *g, f64 zenith_deg)
 {
-    double area;
+    f64 area;
     if (!orientation_matters(o))
     { // allometric with silhouette = zenith: Eq. 11 at the zenith angle
         area = tracy_silhouette_percent(p, zenith_deg) / 100.0 * g->total_area;
     }
-    else if (g->posture.orientation == Orientation::normal_to_sun)
+    else if (g->posture.orientation == Orientation_normal_to_sun)
     {
         area = g->silhouette_normal;
     }
-    else if (g->posture.orientation == Orientation::parallel_to_sun)
+    else if (g->posture.orientation == Orientation_parallel_to_sun)
     {
         area = g->silhouette_parallel;
     }
     else
-    { // Orientation::average
+    { // Orientation_average
         area = 0.5 * (g->silhouette_normal + g->silhouette_parallel);
     }
     return area * g->silhouette_scale;
 }
-
-} // namespace ectophys
