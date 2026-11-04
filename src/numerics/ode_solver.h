@@ -1,20 +1,13 @@
-// Adaptive integrators of a system of ordinary differential equations, dy/dt = f(t, y),
-// driven by the caller: advance_to(t) integrates to time t, or stops earlier at an event,
-// the first point where the stop condition becomes negative (located within the step by
-// the Illinois method). The caller then decides what to do: stop, or change the state
-// with set_state() and continue. The methods (IntegrationMethod) share the step-size
-// control and the events:
+// Adaptive ODE integrators, dy/dt = f(t, y), driven by the caller: advance_to(t) integrates to
+// t or stops at an event, where the stop condition first becomes negative (located by the
+// Illinois method); the caller may then set_state() and continue. Methods (IntegrationMethod):
 //   dormand_prince  explicit Runge-Kutta 5(4) (Dormand and Prince 1980; Hairer, Norsett and
-//                   Wanner 1993, Sec. II.5): 6 evaluations of f per step. Its steps must
-//                   stay below about 3.3 time constants of the fastest part of the system (a
-//                   small or wet body, a thin shell, a body in water), however slowly the
-//                   environment changes.
-//   rosenbrock      linearly implicit Rodas4 (Hairer and Wanner 1996, Sec. IV.7, their code
-//                   RODAS): 6 evaluations of f and a Jacobian per step, but stable at any
-//                   step (L-stable), so its steps follow the environment, not the body.
-//   automatic       each in turn, by the stiffness of the moment: Dormand-Prince while its
-//                   steps are limited by accuracy, Rosenbrock while they would be limited
-//                   by stability (as LSODA chooses, Petzold 1983).
+//                   Wanner 1993, Sec. II.5): 6 evaluations per step; steps limited to about 3.3
+//                   time constants of the fastest part of the system
+//   rosenbrock      Rodas4 (Hairer and Wanner 1996, Sec. IV.7, RODAS): 6 evaluations and a
+//                   Jacobian per step, L-stable
+//   automatic       switches by stiffness: Dormand-Prince while accuracy limits its steps,
+//                   Rosenbrock while stability would (as LSODA, Petzold 1983)
 //
 //   OdeIntegrator integrator = make_ode_integrator(derivatives, stop_condition, &data, &state, start_time, &options);
 //   for (u64 i = 0; i < target_count; ++i) {
@@ -29,31 +22,32 @@
 
 #include "../core/types.h"
 
-#include <vector>
-
 #include "../core/arena.h"
 #include "../core/options.h"
 #include "linear_algebra.h"
 
-// the methods, IntegrationMethod: an option family of core/options.h (the setting solver)
+// IntegrationMethod is an option family of core/options.h (the setting solver)
+
+// the body has at most 11
+const u64 ode_states_most = 16;
 
 struct SolverOptions
 {
     IntegrationMethod method;
-    std::vector<f64> relative_tolerance; // one per state
-    std::vector<f64> absolute_tolerance; // one per state
-    f64 initial_step;                    // s
-    f64 maximum_step;                    // s
-    f64 minimum_step;                    // s
-    f64 time_tolerance;                  // times closer than this are the same, s
+    f64 relative_tolerance[ode_states_most]; // one per state
+    f64 absolute_tolerance[ode_states_most]; // one per state
+    f64 initial_step;                        // s
+    f64 maximum_step;                        // s
+    f64 minimum_step;                        // s
+    f64 time_tolerance;                      // times closer than this are the same, s
     s64 maximum_steps;
-    // rosenbrock: the states the rates depend on, whose columns of the Jacobian are computed;
-    // the others are totals that only accumulate (for example the water lost so far), whose
-    // columns are zero. Empty: every state.
-    std::vector<u64> coupled_states;
+    // rosenbrock: the states the rates depend on (Jacobian columns computed); the others only
+    // accumulate (zero columns). None: every state.
+    u64 coupled_states[ode_states_most];
+    u64 coupled_state_count;
 };
 
-// the defaults: Dormand-Prince, a first step of 1 s, steps of 1e-6 s to 10 min, at most 1e8
+// Dormand-Prince, first step 1 s, steps 1e-6 s to 10 min, at most 1e8
 static SolverOptions default_solver_options()
 {
     SolverOptions o = {};
@@ -65,11 +59,10 @@ static SolverOptions default_solver_options()
     return o;
 }
 
-// The functions of an integration: the rates of the state at a time, and the stop condition,
-// whose event happens where it first becomes negative. Both take the data given to
-// make_ode_integrator, what they need besides the state.
-typedef void DerivativeFunction(void *data, f64 time, const std::vector<f64> *state, std::vector<f64> *rates);
-typedef f64 StopFunction(void *data, const std::vector<f64> *state);
+// The rates at a time, and the stop condition (event where it first becomes negative); data
+// is that given to make_ode_integrator.
+typedef void DerivativeFunction(void *data, f64 time, const f64 *state, f64 *rates);
+typedef f64 StopFunction(void *data, const f64 *state);
 
 enum IntegrationOutcome : u32
 {
@@ -78,8 +71,7 @@ enum IntegrationOutcome : u32
     IntegrationOutcome_count
 };
 
-// An integration in progress: what is integrated, where it is, the step-size control and
-// what the steps reuse. Read anything; change it through the functions below.
+// An integration in progress. Read anything; change it through the functions below.
 struct OdeIntegrator
 {
     DerivativeFunction *derivatives;
@@ -88,52 +80,44 @@ struct OdeIntegrator
     SolverOptions options;
     IntegrationMethod method; // of the next step: dormand_prince or rosenbrock
     f64 time;
-    std::vector<f64> state;
-    f64 base_time;    // time of the base point of the steps (time can be snapped to a
-                      // target within the time tolerance)
-    f64 step;         // the step the error control asks for; a step shortened to land
-                      // on a target does not reduce it
-    bool new_state;   // the state is new (construction, set_state, event): check the stop condition
-    bool needs_start; // what the base point needs must be (re)computed
-    // what the integration cost: accepted and rejected steps, evaluations of the derivative
-    // function, accepted Rosenbrock steps and, with automatic, the switches of method
+    u64 state_count;
+    f64 state[ode_states_most];
+    f64 base_time;    // time of the steps' base point (time may be snapped to a target)
+    f64 step;         // asked by the error control; not reduced by a step shortened to a target
+    bool new_state;   // new (construction, set_state, event): check the stop condition
+    bool needs_start; // base-point data must be (re)computed
+    // cost: steps, derivative evaluations, Rosenbrock steps, method switches (automatic)
     s64 accepted_steps, rejected_steps, evaluations;
     s64 rosenbrock_steps, method_switches;
-    // automatic: the explicit steps since the last test of stiffness and between tests, the
-    // implicit steps since the switch and the short ones among the last (ode_solver.cpp)
+    // automatic: stiffness-test counters (ode_solver.cpp)
     s32 explicit_steps_since_test, explicit_steps_between_tests;
     s32 implicit_steps, short_implicit_steps;
-    // the rates at the base point (f), the stages, the trial state and its error estimate
-    std::vector<f64> rates, stage, trial, error;
-    std::vector<std::vector<f64>> k; // the stages k_1 ... k_7
-    // rosenbrock: the coupled states (indices), the Jacobian J (one row per state, one column
-    // per coupled state), df/dt, and the factorised matrix I / (gamma h) - J of the coupled
-    // states for the step size h_factorised
-    std::vector<u64> coupled;
-    std::vector<u8> is_coupled; // 1 for a coupled state
-    std::vector<f64> jacobian, time_rate;
+    // rates at the base point (f), the stages, the trial state and its error estimate
+    f64 rates[ode_states_most], stage[ode_states_most], trial[ode_states_most], error[ode_states_most];
+    f64 k[7][ode_states_most]; // k_1 ... k_7
+    // rosenbrock: coupled state indices, Jacobian J (rows: states; columns: coupled states), df/dt,
+    // and I / (gamma h) - J factorised for h_factorised
+    u64 coupled[ode_states_most];
+    u64 coupled_count;
+    u8 is_coupled[ode_states_most]; // 1 for a coupled state
+    f64 jacobian[ode_states_most * ode_states_most], time_rate[ode_states_most];
     LuFactors implicit_matrix;
     f64 h_factorised;
-    f64 h_time_rate; // the step size df/dt was computed for
-    // the temporary arrays of a step (the matrix and the stages of Rosenbrock, the power
-    // iteration, the state inside a step at an event), sized once: no step allocates
-    Arena scratch;
+    f64 h_time_rate; // step size df/dt was computed for
+    // temporaries of a step, given back at its end: the owner's arena, which outlives the integrator
+    Arena *arena;
 };
 
 static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFunction *stop_condition, void *data,
-                                         const std::vector<f64> *initial_state, f64 start_time,
-                                         const SolverOptions *options);
-// Integrates to target_time (steps never cross it). Returns event, with time and state at
-// the event, if the stop condition becomes negative first, or is negative at the start
-// (after make_ode_integrator() or set_state()). A trial step in which the derivative
-// function fails (for example at an unphysical intermediate state of a too long step) is
-// rejected and retried shorter.
+                                         const f64 *initial_state, u64 state_count, f64 start_time,
+                                         const SolverOptions *options, Arena *arena);
+// Integrates to target_time (steps never cross it). Returns event, with time and state at the
+// event, if the stop condition becomes negative first or is negative at the start. A step whose
+// derivative function fails is rejected and retried shorter.
 static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time);
-// Replaces the state at the current time (for example after an event); the integration
-// continues from it with the same step size.
-static void set_state(OdeIntegrator *integrator, const std::vector<f64> *state);
-// Starts the step-size control again from the initial step (when the dynamics change, for
-// example when the derivative function changes).
+// Replaces the state at the current time; the step size is kept.
+static void set_state(OdeIntegrator *integrator, const f64 *state);
+// Restarts the step-size control from the initial step (when the dynamics change).
 static void restart_step(OdeIntegrator *integrator);
 
 #endif

@@ -1,11 +1,7 @@
-// The properties of liquid water at a temperature, by the setting water_properties:
-//   polynomials  low-order polynomials in 0-40 C
-//   reference    the reference correlations: the density of Kell (1975), the viscosity of
-//                Kestin, Sokolov and Wakeham (1978), the conductivity of Ramires et al.
-//                (1995) and the specific heat of Jamieson et al. (1969); 0-96.85 C
-// (water_properties.cpp, with the equations as printed and as evaluated). They are those of
-// the heat exchange with the water (convection.h) and of the water as the substrate of an
-// animal in it (microhabitats.cpp).
+// Properties of liquid water, setting water_properties:
+//   polynomials  low-order polynomials, 0-40 C
+//   reference    density Kell (1975), viscosity Kestin, Sokolov and Wakeham (1978),
+//                conductivity Ramires et al. (1995), specific heat Jamieson et al. (1969); 0-96.85 C
 
 #ifndef ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
@@ -22,7 +18,7 @@ struct LiquidWater
     f64 expansion_per_K;    // beta_w = -(1 / rho) d rho / dT
 };
 
-// The properties at temperature_C, held within the range of the formulation.
+// At temperature_C, clamped to the formulation's range.
 static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C);
 
 // The density of air-free water at 101.325 kPa (Kell 1975; kg/m3), 0-150 C.

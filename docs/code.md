@@ -47,9 +47,9 @@ the properties of the animal itself.
 | `src/core/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
 | `src/core/types.h` | the sized types, with short names (`f64`, `u64`, `s32`, ...), and `minimum`, `maximum`, `swap`, `first_not_below`, `sort_increasing` |
 | `src/core/errors.h` | errors as values: `fail()`, `failed()`, `take_error()` |
-| `src/core/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`) |
-| `src/core/text.h` | text split into its items (`split_text`, `split_words`) |
-| `src/core/arena.h` | an arena: one block given out in pieces, with temporary memory |
+| `src/core/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`, as a `ShortText`) |
+| `src/core/text.h` | text in arenas: copies (`copy_text`, `copy_part`, `trimmed`), lists (`split_text`, `split_words`), `TextBuilder`, `LongText`, `same_text`, `names_text` |
+| `src/core/arena.h` | arenas: blocks from `malloc` given out in pieces and freed together, temporary memory, `F64List`, `copy_numbers` |
 | `src/core/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
 | `tools/vapour_pressure_fit.cpp` | not part of the model: makes and checks the table of `saturation_vapour_pressure()` (`./build.sh fit`) |
 

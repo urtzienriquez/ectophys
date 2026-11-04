@@ -1,18 +1,9 @@
-// Errors as values. A function that finds an error reports it with fail() and returns a zero
-// value (the zero stub of its result), which the code after it can use: it goes on, and only
-// the first error is kept, since what follows it is a consequence. The code checks failed()
-// once at the end of each phase of the work (the inputs, the start of a run, each hour of a
-// run, the run), and where a zero value could not be used (an index, the size of a loop, the
-// start of an integration), up to the edge of the program (main, the R interface), which
-// prints the message or raises it in R. Inside a run, the integrator takes an error of a
-// trial step (an unphysical state of a too long step) as a reason to shorten it, and clears it.
-//
-// The inner loop, an evaluation of the derivatives (fluxes() and what it calls, and the
-// integrator's stages), does not check: an error there leaves NaN or meaningless values until
-// the trial step ends, where the integrator checks once (numerics/ode_solver.cpp).
-//
-// The state is one per thread: the runs of two threads (two species over one environment)
-// keep their errors apart.
+// Errors as values: fail() records the first error and the function returns a zero value that
+// the code after it can use. failed() is checked at the end of each phase (the inputs, the start
+// of a run, each hour, the run) and where a zero value cannot be used (an index, a loop size), up
+// to main and the R interface. The integrator clears the error of a trial step and shortens it;
+// the derivatives (fluxes() and the integrator's stages) do not check, the integrator checks once
+// per trial step (numerics/ode_solver.cpp). One state per thread.
 
 #ifndef ECTOPHYS_CORE_ERRORS_H
 #define ECTOPHYS_CORE_ERRORS_H
@@ -30,9 +21,8 @@ struct ErrorState
 };
 static thread_local ErrorState global_error;
 
-// records an error (the first since the last clear_error()), its message written as printf
-// writes it; cold, as a throw is: the compiler keeps the path to it, and the writing of its
-// message, out of the way of the code that runs
+// records the first error since clear_error(), printf-formatted; cold, so that its path stays out
+// of the way of the code that runs
 __attribute__((cold, noinline, format(printf, 1, 2))) static void fail(const char *format, ...)
 {
     if (global_error.failed)
@@ -43,8 +33,7 @@ __attribute__((cold, noinline, format(printf, 1, 2))) static void fail(const cha
     vsnprintf(global_error.message, sizeof(global_error.message), format, values);
     va_end(values);
 }
-// whether there is an error; the unlikely case, so that the code after each check is laid out
-// for the run that goes on
+// whether there is an error; unlikely, so the code after each check is laid out for the run
 static bool failed()
 {
     return __builtin_expect(global_error.failed, 0);

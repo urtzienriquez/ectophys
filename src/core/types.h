@@ -1,7 +1,5 @@
-// The sized types, with short names: the size of a value is part of what it means and of
-// what it costs. Built on <stdint.h>, so that s8 is signed on every platform (a plain char
-// is unsigned on ARM Linux). Then the few small functions on values and arrays of them that
-// every module uses (in place of <algorithm>).
+// The sized types, with short names. Built on <stdint.h> so that s8 is signed everywhere (a plain
+// char is unsigned on ARM Linux). Then the few small functions every module uses.
 
 #ifndef ECTOPHYS_CORE_TYPES_H
 #define ECTOPHYS_CORE_TYPES_H
@@ -21,8 +19,10 @@ typedef int64_t s64;
 typedef float f32;
 typedef double f64;
 
-// The smaller and the larger of two values, compared as std::min and std::max compare them
-// (b < a, a < b), so that with a NaN the result is the same: the first value.
+// the number of elements of an array whose size is known where it is used
+#define array_count(array) (sizeof(array) / sizeof((array)[0]))
+
+// b < a and a < b, so that with a NaN the result is the first value
 inline f64 minimum(f64 a, f64 b)
 {
     return b < a ? b : a;
@@ -55,8 +55,7 @@ inline void swap(f64 *a, f64 *b)
     *b = value;
 }
 
-// the index of the first of count sorted values that is not below x (count when none), by
-// bisection: as std::lower_bound
+// the index of the first of count sorted values not below x (count when none), by bisection
 inline u64 first_not_below(const f64 *values, u64 count, f64 x)
 {
     u64 first = 0;
@@ -76,8 +75,7 @@ inline u64 first_not_below(const f64 *values, u64 count, f64 x)
     return first;
 }
 
-// sorts count values in increasing order, in place, by a heap sort (n log n in every case: the
-// times of a run, the outputs and the breakpoints, are two sorted lists put one after the other)
+// heap sort: n log n in every case (the times of a run are two sorted lists one after the other)
 inline void sift_down(f64 *values, u64 root, u64 count)
 {
     for (;;)
@@ -104,7 +102,17 @@ inline void sort_increasing(f64 *values, u64 count)
     }
 }
 
-// Truth values are bool, of one byte: as 32-bit values (b32) a year ran 0.6% slower (measured),
-// since the structs that hold them, read and copied at every evaluation, grow.
+// A list of numbers, and one of texts, held elsewhere (in an arena, or in static memory): what
+// a parameter of several values holds.
+struct Numbers
+{
+    const f64 *values;
+    u64 count;
+};
+struct TextList
+{
+    const char **texts;
+    u64 count;
+};
 
 #endif

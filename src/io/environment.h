@@ -1,65 +1,51 @@
-// Environmental conditions (Tracy's independent variables, Table 2), read from a CSV
-// file with one row per time (transient mode) or per case (steady-state modes).
+// Environmental conditions (Tracy's independent variables, Table 2), from a CSV file with one row
+// per time (transient mode) or per case (steady-state modes).
 //
-// Columns (header names), SI units. Required: temperature_air_C,
-// humidity_air_percent, wind_speed_m_s, and time_s in transient mode.
-// Optional (default). The substrate is what the ventral surface touches and the soil is
-// what the skin takes water from: in water (from a microclimate) both are the water, at its
-// temperature and conductivity and at the potential of free water, 0.
+// Columns (header names), SI units. Required: temperature_air_C, humidity_air_percent,
+// wind_speed_m_s, and time_s in transient mode. Optional (default). In water (from a
+// microclimate) the substrate and the soil are the water: its temperature, conductivity, potential 0.
 //   temperature_substrate_C        T_v (air temperature)
 //   pressure_Pa                    (101325)
-//   radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables
-//                                  4, 5 and 7 (NA = compute Eq. 5 from the components)
+//   radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables 4, 5, 7
+//                                  (NA = Eq. 5 from the components)
 //   solar_direct_W_m2              S, beam on a surface normal to the sun (0)
 //   solar_scattered_W_m2           s, diffuse sky solar on a horizontal surface (0)
-//   zenith_deg                     z, for the silhouette area of Eq. 11 (90)
-//   longwave_sky_W_m2              R_s (NA = Brunt equation from air temperature and humidity)
+//   zenith_deg                     z, for the silhouette of Eq. 11 (90)
+//   longwave_sky_W_m2              R_s (NA = Brunt from air temperature and humidity)
 //   longwave_ground_W_m2           R_g (NA = black body at the substrate temperature)
 //   ground_reflectivity            r (0.2)
-//   cover_fraction                 fraction of the sky hidden by cover; the cover radiates
-//                                  as a black body at air temperature (0)
-//   cover_transmissivity           t, fraction of S + s transmitted by the cover (0)
+//   cover_fraction                 fraction of the sky hidden by cover, a black body at air
+//                                  temperature (0)
+//   cover_transmissivity           t, fraction of S + s through the cover (0)
 //   soil_water_potential_J_kg      Psi_soil (NA = no liquid exchange with the soil)
-//   soil_conductivity_kg_s_m3      k_soil (NA = from the soil_hydraulics parameters;
-//                                  Inf = soil never limits uptake)
-//   soil_diffusivity_m2_s          D (NA = from the soil_hydraulics parameters;
-//                                  0 = equilibrium flux of Eq. 2, no transient term)
-//   soil_contact_start_s           start of contact with the current soil (start of run;
-//                                  in steady_state mode the contact time is time_s minus
-//                                  this, or infinite when it is NA)
-//   substrate_conductivity_W_m_K   thermal conductivity of the substrate, used by
-//                                  conduction = uniform_heat_generation (NA =
-//                                  parameter substrate_conductivity_W_m_K)
-//   standard_mass_g, hydration: per-row values in mode steady_state (without the
-//                                  DEB model), mode given and core_from_skin() (NA = parameters)
+//   soil_conductivity_kg_s_m3      k_soil (NA = soil_hydraulics; Inf = never limits uptake)
+//   soil_diffusivity_m2_s          D (NA = soil_hydraulics; 0 = equilibrium flux of Eq. 2)
+//   soil_contact_start_s           start of contact with the soil (start of run; steady_state:
+//                                  contact time = time_s minus this, infinite when NA)
+//   substrate_conductivity_W_m_K   uniform_heat_generation (NA = the parameter)
+//   standard_mass_g, hydration     per row in steady_state (without DEB), given and
+//                                  core_from_skin() (NA = parameters)
 //   temperature_skin_C             core_from_skin(): the measured skin temperature
-//   temperature_water_C            in water (microhabitat "water"): the water temperature
-//                                  where the animal is (NA = out of water)
-//   water_depth_fraction           in water: where the animal is, 0 at the surface (partly
-//                                  emerged, submerged_fraction) to 1 at the bottom (0)
-//   submersion_depth_m             in water: the depth of the animal below the water
-//                                  surface, m (NA; from a microclimate, water_depth_fraction
-//                                  times the pond depth), for water_light = attenuated
-//   deb_X                          the food density of the hour (energy budget; NA = the
-//                                  condition of the place, deb_X_surface, ..., or deb_X)
-//   rainfall_mm, dew_mm_h          the rain of the hour (mm) and the dew fall (mm/h), for
-//                                  the water to drink of drinking_water rain and dew (NA)
-//   drinking_water_available       the water to drink, 0-1 (drinking_water given; NA). In a
-//                                  run it is that of the hour where the animal is
-//                                  (physiology/drinking.h): it holds over the hour that
-//                                  starts at the row, and is not interpolated
-//   temperature_core_C, foraging   mode given: the body temperature, and whether the animal
-//                                  forages (1) or not (0) until the next row (1); with the
-//                                  DEB model alone the weather columns are not needed
+//   temperature_water_C            in water: the water temperature at the animal (NA = out of water)
+//   water_depth_fraction           in water: 0 at the surface (partly emerged) to 1 at the bottom (0)
+//   submersion_depth_m             in water: depth below the surface, for water_light = attenuated
+//                                  (NA; from a microclimate, water_depth_fraction x pond depth)
+//   deb_X                          food density of the hour (NA = deb_X_surface, ..., or deb_X)
+//   rainfall_mm, dew_mm_h          rain of the hour (mm) and dew fall (mm/h), for drinking_water (NA)
+//   drinking_water_available       water to drink, 0-1 (drinking_water given; NA); holds over the
+//                                  hour that starts at the row, not interpolated
+//   temperature_core_C, foraging   mode given: body temperature, and foraging (1) or not (0) until
+//                                  the next row (1); with DEB alone no weather columns are needed
 
 #ifndef ECTOPHYS_IO_ENVIRONMENT_H
 #define ECTOPHYS_IO_ENVIRONMENT_H
 
 #include "../core/types.h"
 
-#include <map>
-#include <string>
-#include <vector>
+#include <assert.h>
+
+#include "../core/arena.h"
+#include "../core/text.h"
 
 struct Conditions
 {
@@ -86,22 +72,19 @@ struct Conditions
     f64 standard_mass_g;
     f64 hydration;
     f64 temperature_skin_C;
-    // in water (microhabitat "water"): the water temperature; missing (NaN) out of water
+    // in water: the water temperature; NaN out of water
     f64 temperature_water_C;
     f64 water_depth_fraction; // in water: 0 at the surface, 1 at the bottom
     f64 submersion_depth_m;   // in water: the depth below the water surface (NaN = not known)
-    // the food density of the hour where the animal is (the energy budget); missing (NaN)
-    // = the environment conditions deb_X_surface, deb_X_retreat, deb_X_water or deb_X
+    // food density of the hour (NaN = deb_X_surface, deb_X_retreat, deb_X_water or deb_X)
     f64 deb_X;
-    // drinking (physiology/drinking.h): the rain and dew of the hour, and the water to drink
-    // where the animal is (0-1)
+    // the rain and dew of the hour, and the water to drink where the animal is (0-1)
     f64 rainfall_mm;
     f64 dew_mm_h;
     f64 drinking_water_available;
-    // the day of the year (1-365, column doy; NaN = not given): the breeding season of the
-    // energy budget
+    // 1-365, column doy (NaN = not given)
     f64 day_of_year;
-    // mode given: the body temperature, and whether the animal forages (1) or not (0)
+    // mode given: the body temperature, and foraging (1) or not (0)
     f64 temperature_core_C;
     f64 foraging;
 };
@@ -121,20 +104,56 @@ struct TimeInterval
     u64 upper;
     TimePosition position;
 };
-static TimeInterval find_time_interval(const std::vector<f64> *times, f64 time_s);
+static TimeInterval find_time_interval(const Numbers *times, f64 time_s);
 
 // Linear interpolation between two rows (missing and infinite values are not
 // interpolated: the nearer row is used), at time_s.
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s);
 
-// A value of an environment row, by the name of its column.
+// A column of an environment table; names and values in the arena of the call.
+struct NamedColumn
+{
+    const char *name;
+    F64List values;
+};
+struct NamedColumns
+{
+    NamedColumn columns[256];
+    u64 count;
+};
+// the column of the name among those given (0: none)
+static const NamedColumn *given_column(const NamedColumns *columns, const char *name)
+{
+    for (u64 i = 0; i < columns->count; ++i)
+        if (same_text(columns->columns[i].name, name))
+            return &columns->columns[i];
+    return 0;
+}
+// the column of the name, added (empty) if it is not there yet (0 when there is no room; the
+// name must outlive the columns)
+static NamedColumn *named_column(NamedColumns *columns, const char *name)
+{
+    for (u64 i = 0; i < columns->count; ++i)
+        if (same_text(columns->columns[i].name, name))
+            return &columns->columns[i];
+    if (columns->count == array_count(columns->columns))
+    {
+        fail("at most %d columns", (s32)array_count(columns->columns));
+        return 0;
+    }
+    NamedColumn *column = &columns->columns[columns->count++];
+    *column = {};
+    column->name = name;
+    return column;
+}
+
 struct NamedValue
 {
     const char *name;
     f64 value;
 };
-// A value of an environment row: the name of its column and the member of Conditions it sets,
-// written once with COLUMN(member) (the column doy is the member day_of_year).
+// A value of an environment row and the member of Conditions it sets, written COLUMN(member)
+// (column doy sets day_of_year).
 struct RowValue
 {
     const char *name;
@@ -142,22 +161,35 @@ struct RowValue
     f64 value;
 };
 #define COLUMN(member) #member, &Conditions::member
+// One environment row: column names and values, in the order of the environment table.
+struct EnvironmentRow
+{
+    RowValue values[48];
+    u64 count;
+};
+static void append_value(EnvironmentRow *row, RowValue value)
+{
+    assert(row->count < array_count(row->values));
+    row->values[row->count++] = value;
+}
 // The conditions of one row; columns not given or NaN take their defaults, as in the table.
-static Conditions conditions_from_row(const std::vector<RowValue> *row);
+static Conditions conditions_from_row(const EnvironmentRow *row);
 
-// The environment of a run as a table: one row of conditions per time, and the times
-// again, contiguous for the search of conditions_at().
+// The environment of a run: one row of conditions per time, and the times again, contiguous for
+// conditions_at(); in the arena it is made in.
 struct EnvironmentTable
 {
-    std::vector<Conditions> rows;
-    std::vector<f64> times;
+    Conditions *rows;
+    u64 row_count;
+    Numbers times;
 };
 // from a CSV file; needs_weather = false: the air temperature, humidity and wind are not
 // required (mode given)
-inline EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_time, bool needs_weather);
+inline EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_time, bool needs_weather,
+                                               Arena *arena);
 // from named columns in memory (used by the R interface); same names and defaults
-static EnvironmentTable environment_table(const std::map<std::string, std::vector<f64>> *columns, bool needs_time,
-                                          bool needs_weather);
+static EnvironmentTable environment_table(const NamedColumns *columns, bool needs_time, bool needs_weather,
+                                          Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s);
 

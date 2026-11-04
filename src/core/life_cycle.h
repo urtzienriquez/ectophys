@@ -1,82 +1,75 @@
-// A life cycle: the animal has its own parameters (body, skin, physiology, thermal limits,
-// behaviour) at each stage of its life and, optionally, in periods of the year.
+// A life cycle: parameters per stage of life and, optionally, per period of the year.
 //
 // Stages are set by the energy budget, from its maturity E_H:
 //   embryo    E_H < E_Hb
 //   larva     E_Hb <= E_H < E_Hj (with deb_E_Hj > 0; amphibians: the aquatic larva)
 //   juvenile  E_Hj (or E_Hb) <= E_H < E_Hp
 //   adult     E_H >= E_Hp
-// Periods are hours of the microclimate (a season, days of the year, any schedule) in
-// which the animal has other parameters, for example adults in the pond in the breeding
-// season; a period may be limited to some stages. Every hour the animal is the first
-// period that holds, otherwise its stage. The state (body temperature, hydration, energy
-// budget) carries over. Everything shares the settings, the environment conditions and the
-// parameters of the energy budget (deb_*, but deb_K, the half-saturation of the animal's
-// functional response): one budget runs through the life.
+// Periods are hours of the microclimate with other parameters, optionally limited to some
+// stages. Every hour the animal is the first period that holds, otherwise its stage; the
+// state carries over. All sets share the settings, the environment conditions and deb_*
+// but deb_K: one budget runs through the life.
 
 #ifndef ECTOPHYS_CORE_LIFE_CYCLE_H
 #define ECTOPHYS_CORE_LIFE_CYCLE_H
 
 #include "types.h"
 
-#include <string>
-#include <vector>
-
 #include "options.h"
 #include "../deb/energy_budget.h"
 #include "../io/parameters.h"
 
-// the stages, in the order of the energy budget (as an option family, core/options.h)
+// in the order of the energy budget (an option family, core/options.h)
 #define STAGE_VALUES(X) X(Stage, embryo) X(Stage, larva) X(Stage, juvenile) X(Stage, adult)
 enum Stage : u32
 {
     STAGE_VALUES(OPTION_VALUE) Stage_count
 };
 const char *const stage_names[] = {STAGE_VALUES(OPTION_NAME)};
-inline Stage parse_stage(const char *name_text); // fails (core/errors.h) on another name
-// every value counts as a difference (first_difference(), io/parameters.h)
+inline Stage parse_stage(const char *name_text); // fails on another name
+// for first_difference(): every value counts
 static bool every(const char *name);
 
 struct Period
 {
-    std::string name;
+    char name[name_size];
     Parameters parameters;
-    std::vector<char> hours;   // per hour of the microclimate: 1 in the period
-    std::vector<Stage> stages; // the stages it applies to; empty = all
+    const u8 *hours; // per hour of the microclimate: 1 in the period
+    u64 hour_count;
+    Stage stages[Stage_count]; // the stages it applies to; none = all
+    u64 stage_count;
 };
 
 struct LifeCycle
 {
     Parameters stages[Stage_count]; // indexed by Stage
-    std::vector<Period> periods;    // in order of priority
+    Period periods[16];             // in order of priority
+    u64 period_count;
 };
 
-// the parameter sets of a life cycle, numbered: the stages 0-3, then the periods
+// the parameter sets: the stages 0-3, then the periods
 static u64 parameter_set_count(const LifeCycle *cycle)
 {
-    return Stage_count + cycle->periods.size();
+    return Stage_count + cycle->period_count;
 }
 static const Parameters *parameter_set(const LifeCycle *cycle, u64 index)
 {
     return &(index < Stage_count ? cycle->stages[index] : cycle->periods[index - Stage_count].parameters);
 }
 
-// A life cycle of one animal: the same parameters at every stage, no periods.
+// The same parameters at every stage, no periods.
 static LifeCycle single_animal(const Parameters *parameters);
 
-// Whether the parameters change through the life (stages differ, or periods).
+// Whether stages differ or there are periods.
 static bool changes(const LifeCycle *cycle);
 
-// The stage of an energy budget state.
 static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 
-// Fails (core/errors.h) when the life cycle is not valid: stages that differ, or periods limited to
-// stages, without the energy budget; period hours of another length than the
-// microclimate (hours); settings, environment conditions or budget parameters that differ.
+// Fails when stages differ or periods name stages without the energy budget, when period
+// hours are not `hours` long, or when shared values differ.
 static void check_life_cycle(const LifeCycle *cycle, u64 hours);
 
-// The parameter set of an hour: the first period that holds, otherwise the stage (the
-// stage is adult without the energy budget: budget and state null).
+// The first period that holds, otherwise the stage (adult when budget and state are null).
 static u64 select_set(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state);
 
 #endif

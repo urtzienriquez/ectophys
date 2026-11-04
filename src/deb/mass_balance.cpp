@@ -3,41 +3,42 @@
 #include "../core/errors.h"
 
 #include <math.h>
-#include <string>
-#include <vector>
 
-// C, H, O, N indices of a compound, checked
-static std::vector<f64> composition(const std::vector<f64> *indices, const char *name)
+struct Composition
 {
-    if (indices->size() != 4)
+    f64 n[4];
+};
+static Composition composition(const Numbers *indices, const char *name)
+{
+    Composition c = {}; // zero stub, usable by the mass balance
+    if (indices->count != 4)
     {
         fail("%s needs 4 values: the indices of C, H, O and N", name);
-        return std::vector<f64>(4, 0.0); // the zero stub, which the mass balance can use
+        return c;
     }
-    return *indices;
+    memcpy(c.n, indices->values, sizeof(c.n));
+    return c;
 }
 
-// n_H from the chemical potential (as NicheMapR's DEB functions with stoich_mode 0):
-//   n_H = (mu / 10^5 - 4.3842 n_C + 1.8176 n_O - 0.0593 n_N) / 0.9823
-static void hydrogen_from_potential(std::vector<f64> *n, f64 potential_J_mol)
+// n_H from mu (NicheMapR stoich_mode 0; mass_balance.h)
+static void hydrogen_from_potential(Composition *n, f64 potential_J_mol)
 {
-    (*n)[1] = (potential_J_mol / 1.0e5 - 4.3842 * (*n)[0] + 1.8176 * (*n)[2] - 0.0593 * (*n)[3]) / 0.9823;
+    n->n[1] = (potential_J_mol / 1.0e5 - 4.3842 * n->n[0] + 1.8176 * n->n[2] - 0.0593 * n->n[3]) / 0.9823;
 }
 
-// enthalpy of an organic compound, h = 10^5 (4.3284 n_C + 1.0994 n_H - 2.0915 n_O
-// - 0.1510 n_N) J/C-mol (combustion frame of reference)
-static f64 enthalpy(const std::vector<f64> *n)
+// h = 10^5 (4.3284 n_C + 1.0994 n_H - 2.0915 n_O - 0.1510 n_N) J/C-mol (combustion frame)
+static f64 enthalpy(const Composition *n)
 {
-    return 1.0e5 * (4.3284 * (*n)[0] + 1.0994 * (*n)[1] - 2.0915 * (*n)[2] - 0.1510 * (*n)[3]);
+    return 1.0e5 * (4.3284 * n->n[0] + 1.0994 * n->n[1] - 2.0915 * n->n[2] - 0.1510 * n->n[3]);
 }
 
-// molar mass, w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol)
-static f64 molar_mass(const std::vector<f64> *n)
+// w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol)
+static f64 molar_mass(const Composition *n)
 {
-    return 12.0 * (*n)[0] + 1.0 * (*n)[1] + 16.0 * (*n)[2] + 14.0 * (*n)[3];
+    return 12.0 * n->n[0] + 1.0 * n->n[1] + 16.0 * n->n[2] + 14.0 * n->n[3];
 }
 
-// inverse of a 4 x 4 matrix by Gauss-Jordan elimination with partial pivoting
+// Gauss-Jordan elimination with partial pivoting
 static void invert(const f64 a[4][4], f64 inverse[4][4])
 {
     f64 m[4][8];
@@ -83,21 +84,20 @@ static void invert(const f64 a[4][4], f64 inverse[4][4])
     }
 }
 
-// whether the composition of the nitrogenous waste (C, H, O, N) is the one given
-static bool is_waste(const std::vector<f64> *waste, f64 c, f64 h, f64 o, f64 n)
+static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
 {
-    return fabs((*waste)[0] - c) < 1e-9 && fabs((*waste)[1] - h) < 1e-9 && fabs((*waste)[2] - o) < 1e-9 &&
-           fabs((*waste)[3] - n) < 1e-9;
+    return fabs(waste->n[0] - c) < 1e-9 && fabs(waste->n[1] - h) < 1e-9 && fabs(waste->n[2] - o) < 1e-9 &&
+           fabs(waste->n[3] - n) < 1e-9;
 }
 
 static MassBalance make_mass_balance(const Parameters *p)
 {
     MassBalance b = {};
-    std::vector<f64> food = composition(&p->deb_n_X, "deb_n_X");
-    std::vector<f64> structure = composition(&p->deb_n_V, "deb_n_V");
-    std::vector<f64> reserve = composition(&p->deb_n_E, "deb_n_E");
-    std::vector<f64> faeces = composition(&p->deb_n_P, "deb_n_P");
-    const std::vector<f64> waste = composition(&p->deb_n_N, "deb_n_N");
+    Composition food = composition(&p->deb_n_X, "deb_n_X");
+    Composition structure = composition(&p->deb_n_V, "deb_n_V");
+    Composition reserve = composition(&p->deb_n_E, "deb_n_E");
+    Composition faeces = composition(&p->deb_n_P, "deb_n_P");
+    const Composition waste = composition(&p->deb_n_N, "deb_n_N");
     if (p->deb_hydrogen_from_potential)
     {
         hydrogen_from_potential(&food, p->deb_mu_X);
@@ -120,14 +120,16 @@ static MassBalance make_mass_balance(const Parameters *p)
 
     // n_O: columns X, V, E, P; n_M: columns CO2, H2O, O2, N-waste (rows C, H, O, N)
     f64 organic[4][4] = {}, mineral[4][4] = {}, mineral_inverse[4][4] = {}; // zero after a singular matrix
-    const std::vector<f64> *organics[4] = {&food, &structure, &reserve, &faeces};
+    const Composition *organics[4] = {&food, &structure, &reserve, &faeces};
     for (s32 i = 0; i < 4; ++i)
     {
         for (s32 j = 0; j < 4; ++j)
-            organic[i][j] = (*organics[j])[i];
+            organic[i][j] = organics[j]->n[i];
     }
-    const f64 minerals[4][4] = {
-        {1.0, 0.0, 0.0, waste[0]}, {0.0, 2.0, 0.0, waste[1]}, {2.0, 1.0, 2.0, waste[2]}, {0.0, 0.0, 0.0, waste[3]}};
+    const f64 minerals[4][4] = {{1.0, 0.0, 0.0, waste.n[0]},
+                                {0.0, 2.0, 0.0, waste.n[1]},
+                                {2.0, 1.0, 2.0, waste.n[2]},
+                                {0.0, 0.0, 0.0, waste.n[3]}};
     for (s32 i = 0; i < 4; ++i)
     {
         for (s32 j = 0; j < 4; ++j)
@@ -146,8 +148,7 @@ static MassBalance make_mass_balance(const Parameters *p)
     }
     for (s32 j = 0; j < 4; ++j)
         b.enthalpy_organic[j] = enthalpy(organics[j]);
-    // h_N: given, or that of the waste of DEBtool's get_N_waste (ammonia, urea, uric acid;
-    // combustion enthalpies as NicheMapR's DEB functions give them)
+    // h_N: given, or of the waste of DEBtool get_N_waste (enthalpies as NicheMapR)
     b.enthalpy_nitrogen_waste = p->deb_h_N;
     if (b.enthalpy_nitrogen_waste <= 0.0)
     {
@@ -161,7 +162,7 @@ static MassBalance make_mass_balance(const Parameters *p)
         }
         else if (is_waste(&waste, 1.0, 0.8, 0.6, 0.8))
         {
-            b.enthalpy_nitrogen_waste = 384238.0; // uric acid, C5H4O3N4 per C-mole
+            b.enthalpy_nitrogen_waste = 384238.0; // uric acid, C5H4O3N4, per C-mol
         }
         else
         {
@@ -176,13 +177,12 @@ static MassBalance make_mass_balance(const Parameters *p)
 static MassFluxes mass_fluxes(const MassBalance *b, f64 assimilated_J, f64 reserve_change_J, f64 structure_change_cm3)
 {
     MassFluxes m = {};
-    // the organic fluxes
     m.food_mol = -assimilated_J / (b->kappa_food * b->potential_food);
     m.faeces_mol = -b->faeces_yield * m.food_mol;
     m.reserve_mol = reserve_change_J / b->potential_reserve;
     m.structure_mol = b->structure_mol_cm3 * structure_change_cm3;
     const f64 organic[4] = {m.food_mol, m.structure_mol, m.reserve_mol, m.faeces_mol};
-    // the minerals, Eq. 4.35 as printed, J_M = -n_M^-1 n_O J_O
+    // Eq. 4.35: J_M = -n_M^-1 n_O J_O
     f64 mineral[4];
     for (s32 i = 0; i < 4; ++i)
     {
@@ -194,8 +194,7 @@ static MassFluxes mass_fluxes(const MassBalance *b, f64 assimilated_J, f64 reser
     m.water_mol = mineral[1];
     m.oxygen_mol = mineral[2];
     m.nitrogen_waste_mol = mineral[3];
-    // Eq. 4.77, printed 0 = p_T+ + h_M^T J_M + h_O^T J_O; in the combustion frame (h of CO2,
-    // H2O, O2 zero; mass_balance.h): heat = -sum(h_O J_O) - h_N J_N
+    // Eq. 4.77 in the combustion frame: heat = -sum(h_O J_O) - h_N J_N
     f64 heat = -b->enthalpy_nitrogen_waste * m.nitrogen_waste_mol;
     for (s32 j = 0; j < 4; ++j)
         heat -= b->enthalpy_organic[j] * organic[j];

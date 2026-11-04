@@ -1,10 +1,6 @@
-// Properties of dry and moist air, after Tracy, Welch, Pinshow, Kearney and Porter (2016),
-// Properties of air: a manual for use in biophysical ecology, 5th edition (University of
-// Wisconsin, Madison): the equations printed on its figures (from the Smithsonian
-// Meteorological Tables, List 1971, but for two regressions) and its routines DRYAIR,
-// WETAIR and VAPPRS, which come with the manual and which are evaluated here where they
-// differ from the printed equations (air_properties.cpp). The saturation vapour pressure is
-// the Goff-Gratch equation, which the manual uses but does not print.
+// Properties of dry and moist air: Tracy, Welch, Pinshow, Kearney and Porter (2016), Properties
+// of air, 5th ed. (University of Wisconsin): the equations on its figures, and its routines
+// DRYAIR, WETAIR and VAPPRS where they differ. e_sat is the Goff-Gratch equation.
 
 #ifndef ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
@@ -26,8 +22,7 @@ struct DryAirProperties
 static DryAirProperties dry_air_properties(f64 air_temperature, f64 pressure, f64 oxygen_percent, f64 nitrogen_percent,
                                            f64 carbon_dioxide_percent);
 
-// The air at the conditions of one moment, computed once per model evaluation and
-// shared by convection, evaporation, radiation and respiration.
+// The air at one moment, computed once per model evaluation.
 struct AirState
 {
     DryAirProperties dry;
@@ -47,7 +42,7 @@ static f64 vapour_density(f64 temperature, f64 humidity_percent);
 // Water vapour density (kg / m3) at a given vapour pressure (Pa) and temperature.
 static f64 vapour_density_from_pressure(f64 vapour_pressure, f64 temperature);
 
-// Specific heat of moist air (J / (kg K)) at a vapour pressure (Pa), from WETAIR.
+// Specific heat of moist air (J / (kg K)) at a vapour pressure (Pa) (WETAIR).
 static f64 moist_air_specific_heat(f64 vapour_pressure, f64 pressure);
 
 // Latent heat of vaporisation of water (J / kg) at a given temperature (DRYAIR).

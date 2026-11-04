@@ -1,9 +1,6 @@
-// The model's choices of formulation, resolved once from the text parameters when a
-// model is built. The modules dispatch on these enums instead of comparing strings at
-// every evaluation.
-//
-// To add a formulation to an option family: add a value to its list here (its name is the
-// text of the parameter) and handle it in the dispatch function of its module.
+// The model's choices of formulation, resolved once from the text parameters.
+// To add a formulation: add a value to its list here (its name is the parameter's text) and
+// handle it in the dispatch function of its module.
 
 #ifndef ECTOPHYS_CORE_OPTIONS_H
 #define ECTOPHYS_CORE_OPTIONS_H
@@ -11,18 +8,14 @@
 #include "types.h"
 
 #include <math.h>
-#include <string>
-#include <vector>
 
 #include "../io/parameters.h"
 
-// Each option family is a list of its values, X(type, name), which makes its enum (type_name,
-// and type_count at the end) and the names of its values (the text of its parameter), in the
-// same order: a value and its name cannot get out of step.
+// Each option family is a list X(type, name) that makes both its enum (type_name, ...,
+// type_count) and its names, so they stay in step.
 #define OPTION_VALUE(type, name) type##_##name,
 #define OPTION_NAME(type, name) #name,
-// the value of `text` among the names of a family, or an error naming the parameter and the
-// allowed values (`also`: names the caller accepts before these, as "auto, ")
+// the index of `text` in names, or fails listing them (`also`: names the caller accepts first, as "auto, ")
 static u32 choose(const char *parameter, const char *text, const char *const *names, u64 count, const char *also);
 
 #define SHAPE_VALUES(X) X(Shape, allometric) X(Shape, cylinder) X(Shape, ellipsoid)
@@ -200,7 +193,7 @@ enum Drinking : u32
     DRINKING_VALUES(OPTION_VALUE) Drinking_count
 };
 const char *const drinking_names[] = {DRINKING_VALUES(OPTION_NAME)};
-// the integrator of transient runs (numerics/ode_solver.h; the setting solver)
+// the setting solver (numerics/ode_solver.h)
 #define INTEGRATION_METHOD_VALUES(X)                                                                                   \
     X(IntegrationMethod, dormand_prince) X(IntegrationMethod, rosenbrock) X(IntegrationMethod, automatic)
 enum IntegrationMethod : u32
@@ -208,7 +201,7 @@ enum IntegrationMethod : u32
     INTEGRATION_METHOD_VALUES(OPTION_VALUE) IntegrationMethod_count
 };
 const char *const integration_method_names[] = {INTEGRATION_METHOD_VALUES(OPTION_NAME)};
-// the settings of the run that are read before the animal is made (core/simulation.cpp)
+// read before the animal is made (core/simulation.cpp)
 #define RUN_MODE_VALUES(X) X(RunMode, transient) X(RunMode, steady_state) X(RunMode, given) // mode
 enum RunMode : u32
 {
@@ -236,23 +229,17 @@ enum DrinkingWater : u32
 }; // drinking_water
 const char *const drinking_water_names[] = {DRINKING_WATER_VALUES(OPTION_NAME)};
 
-// A body state (the parameter body_states): a named change of the body, a posture or a
-// physiological state, that the animal can take. It is written as a name and fields,
-//   "water_conserving exposed=0.764 when=dry"
-// The geometry fields are factors on the usual body (body/geometry.cpp):
-//   exposed     A_s' = exposed A_s; not given: the skin not in contact, A_s' = A - A_v'
+// A body state (parameter body_states), e.g. "water_conserving exposed=0.764 when=dry".
+// Geometry factors on the usual body (body/geometry.cpp):
+//   exposed     A_s' = exposed A_s; not given: A_s' = A - A_v'
 //   contact     A_v' = contact A_v
-//   silhouette  the silhouettes x silhouette; not given: x the visible area (A_s' + A_v')
-//               over that of the usual body
-// The physiological fields replace a parameter while the state is taken (not given: the
-// parameter): solar_absorptivity (colour change), skin_resistance_s_m and
-// skin_wet_fraction (a cocoon, mucus, a drying skin).
-// when: the unmet needs for which behaviour tries it (target-range rules), any of hot,
-// cold and dry, joined by +; not given: never tried, only taken as the usual state.
-// The orientation to the sun is separate, and combines with any body state.
+//   silhouette  silhouettes x silhouette; not given: x (A_s' + A_v') over the usual body's
+// solar_absorptivity, skin_resistance_s_m, skin_wet_fraction replace the parameter (NaN: not given).
+// when: hot, cold and/or dry joined by +, the needs for which behaviour tries it; not given: never.
+const u64 name_size = 64; // names of body states and periods: 63 characters
 struct BodyState
 {
-    std::string name;
+    char name[name_size];
     f64 exposed;
     f64 contact;
     f64 silhouette;
@@ -261,11 +248,9 @@ struct BodyState
     f64 skin_wet_fraction;
     bool when_hot, when_cold, when_dry;
 };
-// whether a body state changes nothing (the usual body and physiology)
 static bool body_state_unchanged(const BodyState *state);
 
-// a body state that changes nothing: factors of 1 (NaN: not given) and the values of the
-// parameters (NaN)
+// a body state that changes nothing
 static BodyState default_body_state()
 {
     BodyState state = {};
@@ -277,6 +262,14 @@ static BodyState default_body_state()
     state.skin_wet_fraction = NAN;
     return state;
 }
+
+// Values of an enum, each once, in the order given.
+const u64 option_list_most = 16;
+struct OptionList
+{
+    u32 values[option_list_most];
+    u64 count;
+};
 
 struct ModelOptions
 {
@@ -297,51 +290,44 @@ struct ModelOptions
     SoilHydraulicsModel soil_hydraulics;
     UptakeRadius uptake_radius;
     RegulationPriority regulation_priority;
-    std::vector<u32> retreat_ground; // RetreatGround, in the order tried at each depth
+    OptionList retreat_ground; // RetreatGround, in the order tried at each depth
     Metabolism metabolism;
     BehaviourActive behaviour_active;
     BehaviourShelter behaviour_shelter;
-    std::vector<u32> refuges;         // Refuge, in the order the animal tries them
-    std::vector<u32> active_periods;  // ActivePeriod
-    std::vector<u32> foraging_places; // PlaceKind
-    std::vector<u32> spawning_places; // PlaceKind
-    std::vector<u32> active_places;   // ActivePlace, in the order tried
+    OptionList refuges;         // Refuge, in the order the animal tries them
+    OptionList active_periods;  // ActivePeriod
+    OptionList foraging_places; // PlaceKind
+    OptionList spawning_places; // PlaceKind
+    OptionList active_places;   // ActivePlace, in the order tried
     WaterLight water_light;
     WaterProperties water_properties;
     OnDryPond on_dry_pond;
     Drinking drinking;
     WetGround wet_ground;
-    IntegrationMethod solver;        // of transient runs
-    std::vector<u32> drinking_water; // DrinkingWater; water is available when any holds
-    // the body states: [0] "usual" (no change), those of body_states in their order, and
-    // "pressed" (contact x 1.2, of NicheMapR's thermoregulation, for the threshold rules) unless body_states
-    // defines it; the usual state of the animal (body_state) and the index of "pressed"
-    std::vector<BodyState> body_states;
+    IntegrationMethod solver;  // of transient runs
+    OptionList drinking_water; // DrinkingWater; water is available when any holds
+    // [0] "usual", those of body_states, and "pressed" (contact x 1.2, NicheMapR) unless defined
+    BodyState body_states[16];
+    u64 body_state_count;
     u64 body_state;
     u64 pressed_state;
 };
 
-// Whether a list of options (the values of an enum) holds a value.
-static bool has(const std::vector<u32> *list, u32 value)
+static bool has(const OptionList *list, u32 value)
 {
-    for (u32 item : *list)
-    {
-        if (item == value)
+    for (u64 i = 0; i < list->count; ++i)
+        if (list->values[i] == value)
             return true;
-    }
     return false;
 }
 
-// Fails (core/errors.h) naming the parameter and its allowed values when a text parameter
-// has an unknown value, or when two choices do not go together (metabolism and deb).
+// Fails on an unknown value or choices that do not go together.
 static ModelOptions resolve_options(const Parameters *parameters);
 
-// A body state from its text, e.g. "water_conserving exposed=0.764 when=dry"; fails
-// (core/errors.h) naming the field that is wrong.
+// Fails naming the field that is wrong.
 static BodyState parse_body_state(const char *text_text);
 
-// Whether the orientation to the sun changes the silhouette (all shapes but allometric
-// with silhouette = zenith).
+// Whether the orientation to the sun changes the silhouette.
 static bool orientation_matters(const ModelOptions *o)
 {
     return o->shape != Shape_allometric || o->silhouette != Silhouette_zenith;

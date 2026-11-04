@@ -8,21 +8,14 @@
 
 #include <assert.h>
 #include <math.h>
-#include <string>
 
-// Root finders for a scalar function, given as a pointer and the data it needs (a struct of
-// what the function needs besides x). Each finder is static and called with a constant
-// function, so the compiler makes a copy of the finder for that function and inlines the
-// function into its loop: the call through the pointer costs nothing in the skin balance, the
-// inner loop of the model.
+// A scalar function and its data. Finders are static and called with a constant function, so
+// the compiler inlines the function into a copy of the finder.
 
-// the function whose root is sought, with the data it needs
 typedef f64 RootFunction(void *data, f64 x);
 
-// Brent's method from a bracket [a, b] with function values fa, fb of opposite sign
-// (Brent 1973; as zbrent in Press et al. 1992): inverse quadratic interpolation through
-// the last three points, or the secant step when only two differ, falling back on
-// bisection, b + (c - b) / 2, when the interpolated step is not good enough.
+// Brent's method from a bracket [a, b], fa and fb of opposite sign (Brent 1973; Press et al.
+// 1992 zbrent): inverse quadratic interpolation, or secant, falling back on bisection.
 static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, f64 fb, f64 tolerance)
 {
     if (fa == 0.0)
@@ -94,7 +87,7 @@ static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, 
     return b;
 }
 
-// the error of a bracket that does not change sign (cold: it is built only when it happens)
+// error of a bracket that does not change sign (cold)
 __attribute__((cold, noinline)) static void fail_to_bracket(f64 a, f64 fa, f64 b, f64 fb)
 {
     fail("could not bracket a root: f(%f) = %f, f(%f) = %f", a, fa, b, fb);
@@ -103,7 +96,7 @@ __attribute__((cold, noinline)) static void fail_to_bracket(f64 a, f64 fa, f64 b
 // Root between lower and upper; the bracket is widened if needed.
 static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f64 tolerance)
 {
-    assert(!(lower > upper)); // in order (a NaN, from an unphysical input, is handled below)
+    assert(!(lower > upper)); // a NaN is handled below
     f64 a = lower, b = upper;
     f64 fa = function(data, a), fb = function(data, b);
     for (s32 i = 0; i < 20 && fa * fb > 0.0; ++i)
@@ -122,7 +115,7 @@ static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f
     return brent_root(function, data, a, fa, b, fb, tolerance);
 }
 
-// the secant method gives up: the root between the limits, without a slope
+// the secant method gives up: root between the limits, no slope
 static f64 secant_fallback(RootFunction *function, void *data, f64 lower, f64 upper, f64 tolerance, f64 *slope)
 {
     if (slope)
@@ -130,21 +123,16 @@ static f64 secant_fallback(RootFunction *function, void *data, f64 lower, f64 up
     return find_root(function, data, lower, upper, tolerance);
 }
 
-// Root near a guess x0 by the secant method,
-//   x_{n+1} = x_n - f_n (x_n - x_{n-1}) / (f_n - f_{n-1}),
-// from x0 and a second point x1: a Newton step x1 = x0 - f(x0) / slope when the slope near
-// the root is known (for example from the previous solve), else x0 + step. Once two points
-// bracket the root, a step that leaves the bracket is replaced by bisection. The root is the
-// last point evaluated, x_n, when the next step would be shorter than the tolerance (the
-// secant method converges faster than linearly, so the error is below that step). Where the
-// function is not smooth (the last two secant slopes differ by more than a factor 2, as
-// across a jump, where the secant slope is large and the step short, far from a root),
-// Brent's method finishes in the bracket. On return *slope is the last secant slope. A step beyond a limit stops at it.
-// Falls back on find_root between the limits after 30 steps, or when a value is not finite.
+// Root near x0 by the secant method, x_{n+1} = x_n - f_n (x_n - x_{n-1}) / (f_n - f_{n-1}),
+// second point x1 = x0 - f(x0) / slope if slope is known, else x0 + step. Once bracketed, a
+// step leaving the bracket becomes bisection. Returns x_n when the next step is below the
+// tolerance. Non-smooth (last two secant slopes differ by > 2x): Brent finishes in the bracket.
+// Steps stop at the limits. *slope is the last secant slope. Falls back on find_root after 30
+// steps or a non-finite value.
 static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slope_guess, f64 step, f64 lower, f64 upper,
                             f64 tolerance, f64 *slope)
 {
-    assert(!(lower > upper)); // in order (a NaN, from an unphysical input, is handled below)
+    assert(!(lower > upper)); // a NaN is handled below
     f64 x_previous = x0, f_previous = function(data, x0);
     if (f_previous == 0.0)
         return x0;
@@ -152,7 +140,7 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
         return secant_fallback(function, data, lower, upper, tolerance, slope);
     const bool newton = isfinite(slope_guess) && slope_guess != 0.0;
     f64 x = newton ? x0 - f_previous / slope_guess : x0 + step;
-    // the bracket of the root, once known (low_x, high_x with values of opposite sign)
+    // the bracket, once known (low_x, high_x of opposite sign)
     f64 low_x = NAN, high_x = low_x, low_f = 0.0;
     f64 previous_slope = NAN;
     for (s32 iteration = 0; iteration < 30; ++iteration)
@@ -175,7 +163,7 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
         }
         else if (!isnan(low_x) && f * low_f > 0.0)
         {
-            low_x = x; // the bracket shrinks from the side of x
+            low_x = x; // shrinks from the side of x
             low_f = f;
         }
         else if (!isnan(low_x))

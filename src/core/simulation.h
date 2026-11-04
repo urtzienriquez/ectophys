@@ -1,64 +1,69 @@
-// Runs the model and returns the results in memory. Used by the command-line program
-// (which writes them to CSV) and by the R interface (which returns them to R as a data
-// frame). Three independent choices make a run:
-//   mode, how the body temperature is found:
-//     transient     integrated through time with the body water (and the energy budget)
-//     steady_state  the steady state of every row (a time series with the energy budget)
-//     given         read from the environment (temperature_core_C), e.g. measured
-//   deb, the energy budget (src/deb/): on or off in every mode
-//   behaviour (regulation = temperature and/or water): in transient and steady-state runs
-//     from a microclimate
-// and two calculations are not runs: body_geometry() and core_from_skin().
+// Runs the model and returns the results in memory (for the command-line program and R).
+// A run is three independent choices:
+//   mode: how the body temperature is found
+//     transient     integrated through time with the body water
+//     steady_state  the steady state of every row
+//     given         read from the environment (temperature_core_C)
+//   deb: the energy budget (src/deb/), in any mode
+//   behaviour: in transient and steady_state runs from a microclimate
 
 #ifndef ECTOPHYS_CORE_SIMULATION_H
 #define ECTOPHYS_CORE_SIMULATION_H
 
 #include "types.h"
 
-#include <string>
-#include <vector>
+#include <assert.h>
 
+#include "arena.h"
 #include "life_cycle.h"
 #include "../io/environment.h"
 #include "../io/parameters.h"
 #include "../microhabitats/microhabitats.h"
+#include "text.h"
 
-// An item of what a run reports besides its rows, as text.
+// What a run reports besides its rows, as name and text.
 struct InfoItem
 {
-    std::string name;
-    std::string value;
+    const char *name;
+    const char *value;
 };
 
+// A run's rows and reports, in the arena given to the call.
 struct SimulationResult
 {
-    std::vector<std::string> columns; // column names
-    std::vector<f64> values; // the rows one after another, row i column j at [i * columns.size() + j] (NaN = missing)
-    std::vector<InfoItem> info; // how the run ended, solver steps
+    Arena *arena;
+    const char *columns[256]; // texts of the code
+    u64 column_count;
+    F64List values;    // row i column j at [i * column_count + j] (NaN = missing)
+    InfoItem info[64]; // how the run ended, solver steps
+    u64 info_count;
     bool stopped_early;
     f64 stop_time_s;
-    std::string stop_reason;
+    const char *stop_reason; // a text of the code
 };
 
-// the number of rows of a result
-static u64 result_rows(const SimulationResult *result)
+// copies value into the arena of the result
+static void add_info(SimulationResult *result, const char *name, const char *value)
 {
-    return result->columns.empty() ? 0 : result->values.size() / result->columns.size();
+    assert(result->info_count < array_count(result->info));
+    InfoItem item = {name, copy_text(result->arena, value)};
+    result->info[result->info_count++] = item;
 }
 
-// A run in one place, whose environment is the table.
-inline SimulationResult run_simulation(const Parameters *parameters, const EnvironmentTable *environment);
-// The same for a life cycle: the animal changes with its stage (set by the energy budget)
-// and in its periods (core/life_cycle.h). From a microclimate (mode transient or
-// steady_state), behaviour chooses every hour among its places (the surface at any shade,
-// retreats, water; behaviour/behaviour.h).
-static SimulationResult run_simulation(const LifeCycle *cycle, const EnvironmentTable *environment);
-inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimate *microclimate);
+static u64 result_rows(const SimulationResult *result)
+{
+    return result->column_count == 0 ? 0 : result->values.count / result->column_count;
+}
+
+// A run in one place, from a table.
+inline SimulationResult run_simulation(const Parameters *parameters, const EnvironmentTable *environment, Arena *arena);
+// A life cycle (core/life_cycle.h); from a microclimate, behaviour chooses the place every hour.
+static SimulationResult run_simulation(const LifeCycle *cycle, const EnvironmentTable *environment, Arena *arena);
+inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimate *microclimate, Arena *arena);
 
 // The body geometry (areas, lengths, volume, internal conductances) for each standard mass.
-static SimulationResult body_geometry(const Parameters *parameters, const std::vector<f64> *standard_masses_g);
-// T_c from Eq. 7 at steady state with the measured skin temperature (temperature_skin_C)
-// of every row, as Tracy's Table 3.
-static SimulationResult core_from_skin(const Parameters *parameters, const EnvironmentTable *environment);
+static SimulationResult body_geometry(const Parameters *parameters, const Numbers *standard_masses_g, Arena *arena);
+// T_c from Eq. 7 at steady state with the measured temperature_skin_C, as Tracy's Table 3.
+static SimulationResult core_from_skin(const Parameters *parameters, const EnvironmentTable *environment, Arena *arena);
 
 #endif

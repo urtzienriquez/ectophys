@@ -1,6 +1,4 @@
-// Numbers and text: a number read from text, as strtod reads it (leading spaces skipped, "inf"
-// and "nan" accepted), with what is wrong reported as a result instead of an exception; and
-// numbers written as text, for the parameters, the run information and the messages.
+// Numbers read from text as strtod reads them, with errors as results, and numbers written as text.
 
 #ifndef ECTOPHYS_CORE_NUMBERS_H
 #define ECTOPHYS_CORE_NUMBERS_H
@@ -10,14 +8,13 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string>
 
 // the number at the start of text, and in *used the characters it took; false if there is
 // none, or if it is out of the range of f64 (overflow, or underflow to a denormal or zero)
 static bool read_number(const char *text, f64 *value, u64 *used)
 {
     errno = 0;
-    char *end = nullptr;
+    char *end = 0;
     const f64 number = strtod(text, &end);
     if (end == text || errno == ERANGE)
         return false;
@@ -26,20 +23,26 @@ static bool read_number(const char *text, f64 *value, u64 *used)
     return true;
 }
 
-// a number with 10 significant digits (printf's %.10g), as the parameters and the run
-// information write them
-static std::string number_text(f64 value)
+// A short text held by value (a number written for a message or the run information): valid
+// while the value is, so that number_text(x).chars can be passed on at once.
+struct ShortText
 {
-    char text[32];
-    snprintf(text, sizeof(text), "%.10g", value);
+    char chars[32];
+};
+
+// 10 significant digits (%.10g)
+static ShortText number_text(f64 value)
+{
+    ShortText text;
+    snprintf(text.chars, sizeof(text.chars), "%.10g", value);
     return text;
 }
 
-// an integer, as std::to_string writes it
-static std::string integer_text(s64 value)
+// an integer, as printf's %lld writes it
+static ShortText integer_text(s64 value)
 {
-    char text[24];
-    snprintf(text, sizeof(text), "%lld", (long long)value);
+    ShortText text;
+    snprintf(text.chars, sizeof(text.chars), "%lld", (long long)value);
     return text;
 }
 

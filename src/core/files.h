@@ -1,5 +1,4 @@
-// Reading a file: the whole of it, into memory, in large blocks. The readers of the
-// model then go through it with pointers, line by line.
+// Reading a whole file into memory, in large blocks.
 
 #ifndef ECTOPHYS_CORE_FILES_H
 #define ECTOPHYS_CORE_FILES_H
@@ -7,28 +6,27 @@
 #include "types.h"
 
 #include <stdio.h>
-#include <string>
 #include <string.h>
 
-// the contents of a file; false if it cannot be opened or read (a directory). Read in large
-// blocks until its end, into memory reserved for its size when the size is known (not for a
-// pipe)
-static bool read_entire_file(const char *path, std::string *contents)
+#include "arena.h"
+#include "text.h"
+
+// the contents of a file, in the arena and ended by a 0, and in *size their length; false if it
+// cannot be opened or read (a directory). Read in blocks to its end (a pipe has no size).
+static bool read_entire_file(const char *path, Arena *arena, const char **contents, u64 *size)
 {
     FILE *file = fopen(path, "rb");
     if (!file)
         return false;
-    const s64 size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
-    rewind(file);
-    contents->clear();
-    if (size > 0 && size < ((s64)1 << 40))
-        contents->reserve((u64)size);
+    TextBuilder text = make_text_builder(arena);
     char block[1 << 16];
     u64 read = 0;
     while ((read = fread(block, 1, sizeof(block), file)) > 0)
-        contents->append(block, read);
+        append_part(&text, block, read);
     const bool ok = !ferror(file);
     fclose(file);
+    *contents = text.chars;
+    *size = text.length;
     return ok;
 }
 

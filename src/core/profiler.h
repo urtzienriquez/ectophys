@@ -1,12 +1,9 @@
-// A profiler of blocks of code, timed with the processor's counter where it has one: put
-// TimeBlock("name") at the start of a block, or TimeFunction at the start of a function,
-// and print_profile() at the end of the program reports, for each name, the time spent in
-// it with and without the blocks inside it, and how often it ran.
+// A profiler of blocks: TimeBlock("name") at the start of a block, or TimeFunction at the start
+// of a function; print_profile() reports for each name the time with and without the blocks
+// inside it, and the hit count.
 //
-// It is compiled only with ECTOPHYS_PROFILER=1 (./build.sh profiler, bin/ectophys_profile);
-// otherwise every macro is empty and costs nothing. It needs the program to be one
-// translation unit (src/ectophys.cpp): __COUNTER__ numbers the blocks of one translation
-// unit. The R interface never enables it.
+// Only with ECTOPHYS_PROFILER=1 (./build.sh profiler); otherwise every macro is empty. Needs one
+// translation unit (src/ectophys.cpp): __COUNTER__ numbers the blocks of one unit.
 
 #ifndef ECTOPHYS_CORE_PROFILER_H
 #define ECTOPHYS_CORE_PROFILER_H
@@ -114,8 +111,9 @@ inline void print_profile()
     const u64 total = read_profile_timer() - profile_start;
     const f64 frequency = profile_timer_frequency();
     fprintf(stderr, "\nprofile: %.1f ms in total\n", 1000.0 * (f64)total / frequency);
-    for (const ProfileAnchor &anchor : profile_anchors)
+    for (u64 anchor_index = 0; anchor_index < array_count(profile_anchors); ++anchor_index)
     {
+        const ProfileAnchor &anchor = profile_anchors[anchor_index];
         if (!anchor.elapsed_inclusive)
             continue;
         fprintf(stderr, "  %-28s %10llu hits %9.2f ms %6.2f%%", anchor.label, (unsigned long long)anchor.hit_count,

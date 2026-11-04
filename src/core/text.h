@@ -6,21 +6,60 @@
 
 #include "types.h"
 
-#include <string>
-#include <vector>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
 
-// the items of text between the separators; a last item that is empty is dropped, so that
-// "a,b," is a and b, and "" is no item
-static std::vector<std::string> split_text(const char *text, char separator)
+#include "arena.h"
+
+// a copy of text in the arena
+static const char *copy_text(Arena *arena, const char *text)
 {
-    std::vector<std::string> items;
+    const u64 length = strlen(text);
+    char *copy = push_array(arena, char, length + 1);
+    memcpy(copy, text, length + 1);
+    return copy;
+}
+
+static bool same_text(const char *a, const char *b)
+{
+    return strcmp(a, b) == 0;
+}
+
+// text copied into a name of size bytes (its 0 included); false if it does not fit
+static bool copy_name(char *name, u64 size, const char *text)
+{
+    const u64 length = strlen(text);
+    if (length >= size)
+        return false;
+    memcpy(name, text, length + 1);
+    return true;
+}
+
+// the copy of count characters of text, with its 0, in the arena
+static const char *copy_part(Arena *arena, const char *text, u64 count)
+{
+    char *copy = push_array(arena, char, count + 1);
+    memcpy(copy, text, count);
+    copy[count] = 0;
+    return copy;
+}
+
+// the items of text between the separators, in the arena; a last item that is empty is
+// dropped, so that "a,b," is a and b, and "" is no item
+static TextList split_text(Arena *arena, const char *text, char separator)
+{
+    u64 most = 1;
+    for (const char *c = text; *c; ++c)
+        most += *c == separator;
+    TextList items = {push_array(arena, const char *, most), 0};
     const char *start = text;
     for (const char *c = text;; ++c)
     {
         if (*c == separator || *c == 0)
         {
             if (*c == separator || c > start)
-                items.push_back(std::string(start, c - start));
+                items.texts[items.count++] = copy_part(arena, start, (u64)(c - start));
             if (*c == 0)
                 break;
             start = c + 1;
@@ -29,23 +68,109 @@ static std::vector<std::string> split_text(const char *text, char separator)
     return items;
 }
 
-// the words of text, separated by spaces, tabs or line ends
-static std::vector<std::string> split_words(const char *text)
+// Text written piece by piece into an arena, always ended by its 0; it grows by doubling (as
+// F64List: no temporary memory may be taken in that arena while it grows).
+struct TextBuilder
 {
-    std::vector<std::string> words;
+    Arena *arena;
+    char *chars;
+    u64 length, capacity;
+};
+static void append_part(TextBuilder *t, const char *text, u64 count)
+{
+    if (t->length + count + 1 > t->capacity)
+    {
+        u64 capacity = maximum(t->capacity * 2, (u64)256);
+        while (capacity < t->length + count + 1)
+            capacity *= 2;
+        char *chars = push_array(t->arena, char, capacity);
+        if (t->length)
+            memcpy(chars, t->chars, t->length);
+        t->chars = chars;
+        t->capacity = capacity;
+    }
+    memcpy(t->chars + t->length, text, count);
+    t->length += count;
+    t->chars[t->length] = 0;
+}
+static void append_text(TextBuilder *t, const char *text)
+{
+    append_part(t, text, strlen(text));
+}
+__attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *t, const char *format, ...)
+{
+    char text[1024];
+    va_list values;
+    va_start(values, format);
+    const s32 length = vsnprintf(text, sizeof(text), format, values);
+    va_end(values);
+    append_part(t, text, minimum((u64)maximum(length, 0), (u64)sizeof(text) - 1));
+}
+// an empty text in the arena
+static TextBuilder make_text_builder(Arena *arena)
+{
+    TextBuilder t = {arena, 0, 0, 0};
+    append_part(&t, "", 0);
+    return t;
+}
+
+// text without its leading and trailing spaces, tabs and line ends, copied into the arena
+static const char *trimmed(Arena *arena, const char *text)
+{
+    const char *first = text;
+    while (*first == ' ' || *first == '\t' || *first == '\r' || *first == '\n')
+        ++first;
+    const char *end = first + strlen(first);
+    while (end > first && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n'))
+        --end;
+    return copy_part(arena, first, (u64)(end - first));
+}
+
+static bool is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+// the words of text, separated by spaces, tabs or line ends, in the arena
+static TextList split_words(Arena *arena, const char *text)
+{
+    TextList words = {push_array(arena, const char *, strlen(text) / 2 + 1), 0};
     const char *c = text;
     for (;;)
     {
-        while (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r' || *c == '\v' || *c == '\f')
+        while (is_space(*c))
             ++c;
         if (*c == 0)
             break;
         const char *start = c;
-        while (*c && !(*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r' || *c == '\v' || *c == '\f'))
+        while (*c && !is_space(*c))
             ++c;
-        words.push_back(std::string(start, c - start));
+        words.texts[words.count++] = copy_part(arena, start, (u64)(c - start));
     }
     return words;
+}
+
+// A longer text held by value (a list of names in a message, a place described).
+struct LongText
+{
+    char chars[1024];
+};
+
+// the names of an option family as its error message lists them: "a, b or c" (last: "or"),
+// "a, b and/or c" (last: "and/or")
+static LongText names_text(const char *const *names, u64 count, const char *last)
+{
+    LongText text = {};
+    u64 used = 0;
+    for (u64 i = 0; i < count && used < sizeof(text.chars); ++i)
+    {
+        const s32 written = i == 0 ? snprintf(text.chars + used, sizeof(text.chars) - used, "%s", names[i])
+                            : i + 1 == count
+                                ? snprintf(text.chars + used, sizeof(text.chars) - used, " %s %s", last, names[i])
+                                : snprintf(text.chars + used, sizeof(text.chars) - used, ", %s", names[i]);
+        used += (u64)maximum(written, 0);
+    }
+    return text;
 }
 
 #endif

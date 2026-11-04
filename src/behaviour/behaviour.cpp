@@ -5,21 +5,17 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
-#include <string>
-#include <vector>
 
 #include "../core/profiler.h"
 #include "../numerics/root_finding.h"
 
-// a predicted temperature this close to the target range counts as in it (the shade is
-// solved to this precision)
+// within this of the target range counts as in it (the shade is solved to this precision)
 const f64 thermal_tolerance_C = 0.05;
 const f64 shade_tolerance_percent = 0.5;
-const f64 depth_tolerance_fraction = 0.005; // the depth in water, as a fraction of the pond depth
-// options whose shortfalls differ by less than these are equally good
+const f64 depth_tolerance_fraction = 0.005; // of the pond depth
+// shortfalls closer than these are ties
 const f64 thermal_tie_C = 0.05;
 const f64 hydric_tie = 1e-4;
-// soil water potentials that differ by less than this are equally wet (J/kg)
 const f64 wettest_tie_J_kg = 0.01;
 
 static bool same_posture(const Posture *a, const Posture *b)
@@ -27,55 +23,57 @@ static bool same_posture(const Posture *a, const Posture *b)
     return a->orientation == b->orientation && a->body_state == b->body_state;
 }
 
-// numbers in the words of an explanation
-static std::string number(f64 x, s32 decimals)
+static ShortText number(f64 x, s32 decimals)
 {
-    char text[48];
-    snprintf(text, sizeof text, "%.*f", decimals, x);
+    ShortText text;
+    snprintf(text.chars, sizeof(text.chars), "%.*f", decimals, x);
     return text;
 }
-static std::string degrees(f64 x)
+static ShortText degrees(f64 x)
 {
-    return number(x, 2) + " C";
+    ShortText text;
+    snprintf(text.chars, sizeof(text.chars), "%.2f C", x);
+    return text;
 }
-static std::string join(const std::vector<std::string> *words)
+static LongText join(const TextList *words)
 {
-    if (words->empty())
-        return "none";
-    std::string text = (*words)[0];
-    for (u64 i = 1; i < words->size(); ++i)
-        text += ", " + (*words)[i];
+    LongText text = {};
+    if (words->count == 0)
+    {
+        snprintf(text.chars, sizeof(text.chars), "none");
+        return text;
+    }
+    u64 used = 0;
+    for (u64 i = 0; i < words->count && used < sizeof(text.chars); ++i)
+        used += (u64)maximum(
+            snprintf(text.chars + used, sizeof(text.chars) - used, "%s%s", i ? ", " : "", words->texts[i]), 0);
     return text;
 }
 
-static std::string describe_place(const Place *place, const Microclimate *climate, const ModelOptions *options)
+static LongText describe_place(const Place *place, const Microclimate *climate, const ModelOptions *options)
 {
-    std::string text;
-    const Microhabitat &m = place->microhabitat;
-    if (m.kind == MicrohabitatKind_surface)
-    {
-        text = "the surface at " + number(place->shade_percent, 1) + "% shade";
-    }
-    else if (m.kind == MicrohabitatKind_water)
-    {
-        text = "the water at depth fraction " + number(place->water_depth_fraction, 3);
-    }
+    LongText text = {};
+    u64 used = 0;
+    const Microhabitat *m = &place->microhabitat;
+    if (m->kind == MicrohabitatKind_surface)
+        used = (u64)snprintf(text.chars, sizeof(text.chars), "the surface at %.1f%% shade", place->shade_percent);
+    else if (m->kind == MicrohabitatKind_water)
+        used = (u64)snprintf(text.chars, sizeof(text.chars), "the water at depth fraction %.3f",
+                             place->water_depth_fraction);
     else
-    {
-        char depth[32];
-        snprintf(depth, sizeof depth, "%g", climate->depths_cm[m.node]);
-        text =
-            std::string("a retreat ") + depth + " cm deep under " + (m.shaded_ground ? "shaded" : "open") + " ground";
-    }
-    if (place->posture.orientation == Orientation_normal_to_sun)
-        text += ", normal to the sun";
-    if (place->posture.orientation == Orientation_parallel_to_sun)
-        text += ", parallel to the sun";
+        used = (u64)snprintf(text.chars, sizeof(text.chars), "a retreat %g cm deep under %s ground",
+                             climate->depths_cm.values[m->node], m->shaded_ground ? "shaded" : "open");
+    const char *orientation = place->posture.orientation == Orientation_normal_to_sun     ? ", normal to the sun"
+                              : place->posture.orientation == Orientation_parallel_to_sun ? ", parallel to the sun"
+                                                                                          : "";
+    const char *state = "";
     if (place->posture.body_state != 0)
     {
-        assert(place->posture.body_state < options->body_states.size());
-        text += ", " + options->body_states[place->posture.body_state].name;
+        assert(place->posture.body_state < options->body_state_count);
+        state = options->body_states[place->posture.body_state].name;
     }
+    if (used < sizeof(text.chars))
+        snprintf(text.chars + used, sizeof(text.chars) - used, "%s%s%s", orientation, state[0] ? ", " : "", state);
     return text;
 }
 
@@ -91,7 +89,6 @@ static bool same_place(const Place *a, const Place *b)
            (a->microhabitat.kind == MicrohabitatKind_retreat || position(a) == position(b));
 }
 
-// the time, state and current place of a decision
 struct Hour
 {
     u64 index;
@@ -100,16 +97,11 @@ struct Hour
     f64 hydration_target;
     Place current;
     f64 time_since_contact_s;
-    // when the conditions of an option are taken: the middle of the hour (the target_range
-    // rules predict the coming hour) or its start (the threshold rules use the steady state
-    // of the hour)
+    // mid-hour (target_range) or start of the hour (thresholds)
     f64 conditions_time_s;
-    BodyNodes nodes; // the shell and limbs (NaN: none, or at the core temperature)
+    BodyNodes nodes; // NaN: none, or at the core temperature
 };
 
-// Everything a decision works with: the rules and the memory of the behaviour, the animal
-// and what it brings to an evaluation, the places, and the step of the rules whose options
-// are being predicted (for the explanation).
 struct Decision
 {
     const BehaviourRules *rules;
@@ -117,70 +109,68 @@ struct Decision
     const Animal *animal;
     const BodyInputs *inputs;
     const PlaceConditions *places;
-    PlaceRows *rows; // the rows of places kept by the run
-    const char *step;
+    PlaceRows *rows;
+    const char *step; // the step whose options are being predicted (for the explanation)
 };
 
-// the options predicted in a decision: the best so far and that of the current place
 struct Search
 {
     BehaviourOption best, current;
     bool have_best, have_current;
 };
 
-// the record of a decision, only when explaining
 static bool explaining(Decision *d)
 {
-    return d->memory->explanation != nullptr;
+    return d->memory->explanation != 0;
 }
-static void note(Decision *d, const char *text_text)
+__attribute__((format(printf, 2, 3))) static void note(Decision *d, const char *format, ...)
 {
-    const std::string text = text_text;
-    d->memory->explanation->steps.push_back(text);
+    BehaviourExplanation *e = d->memory->explanation;
+    if (e->step_count == array_count(e->steps))
+        return;
+    LongText text;
+    va_list values;
+    va_start(values, format);
+    vsnprintf(text.chars, sizeof(text.chars), format, values);
+    va_end(values);
+    e->steps[e->step_count++] = copy_text(e->arena, text.chars);
 }
-static std::string describe(Decision *d, const Place *place)
+static LongText describe(Decision *d, const Place *place)
 {
     return describe_place(place, d->places->climate, &d->animal->options);
 }
 
-// the steps of a decision, each a function of the decision (defined below, in the order of
-// the rules)
 static Place surface_place(f64 shade_percent, const Posture *posture);
 static Place refuge_place(Decision *d, const Microhabitat *refuge, bool dry);
-static Place water_place(Decision *d, f64 depth_fraction); // in water at a depth, the posture of the parameters
-// false for the water of a dry pond, and for that of a pond under ice to an animal elsewhere
-// that cannot enter it (enters_water_under_ice)
+static Place water_place(Decision *d, f64 depth_fraction);
+// false for a dry pond, or one under ice the animal cannot enter
 static bool available(Decision *d, const Hour *h, const Place *place);
 static BehaviourOption predict(Decision *d, const Hour *hour, const Place *place);
-static BehaviourOption predict_steady(Decision *d, const Hour *hour, const Place *place); // the full steady state
+static BehaviourOption predict_steady(Decision *d, const Hour *hour, const Place *place);
 static bool acceptable(const BehaviourOption *option);
-static std::string verdict(Decision *d,
-                           const BehaviourOption *option); // the prediction of an option and how it meets the targets
-static std::string period_of(Decision *d, u64 hour);       // the period of an hour and why
-static bool better(Decision *d, const BehaviourOption *a, const BehaviourOption *b); // a strictly better than b
-// predicts a place, keeps it in the search, and says whether it meets the targets
+static LongText verdict(Decision *d, const BehaviourOption *option);
+static LongText period_of(Decision *d, u64 hour);
+static bool better(Decision *d, const BehaviourOption *a, const BehaviourOption *b); // strictly
+// true when the place meets the targets
 static bool consider_place(Decision *d, Search *search, const Hour *hour, const Place *place, BehaviourOption *result);
-// the best option of the search, or the current place if that is as good
+// the current place if as good as the best
 static Place best_or_current(Decision *d, const Search *search, const Hour *hour);
-static bool can_shelter(Decision *d); // whether the animal has a refuge for behaviour_shelter
-// The refuge for the hour by behaviour_shelter (`dry`: the water-conserving posture in
-// the retreats; `usual_first`: the usual place first if that is a refuge). False when
-// there is no refuge, or none meets the targets (first_in_range).
+static bool can_shelter(Decision *d);
+// dry: the water-conserving posture in retreats. False when no refuge, or none meets the
+// targets (first_in_range).
 static bool choose_shelter(Decision *d, Search *search, const Hour *hour, bool dry, bool usual_first, Place *chosen);
-static Place shelter(Decision *d, const Hour *hour); // the refuge for the hour, or the best one
+static Place shelter(Decision *d, const Hour *hour);
 static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg,
                     const Place *current, f64 time_since_contact_s, const BodyNodes *nodes);
-// the options at the surface (staying, a posture, the shade) and in the water (staying,
-// the depth) of the target-range rules: true, with the place, when one meets the targets;
-// `usual` is the option of the usual place (if it was predicted), `dry` is set when the
-// animal is short of water there
+// target_range options; true when one meets the targets. usual: the usual place's option, if
+// predicted; dry: set when short of water there
 static bool surface_options(Decision *d, Search *search, const Hour *hour, const BehaviourOption *usual, Place *chosen,
                             bool *dry);
 static bool water_options(Decision *d, Search *search, const Hour *hour, const BehaviourOption *usual, Place *chosen,
                           bool *dry);
 static bool in_active_period(Decision *d, u64 hour);
 static f64 soil_temperature_C(Decision *d, const Microhabitat *retreat, u64 hour);
-static bool in_threshold_active_period(Decision *d, u64 hour); // with the crepuscular rule
+static bool in_threshold_active_period(Decision *d, u64 hour); // with NicheMapR's crepuscular rule
 static Place burrow_by_soil_temperature(Decision *d, u64 hour);
 static Place choose_by_thresholds(Decision *d, const Hour *hour);
 
@@ -189,34 +179,34 @@ static BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *an
     BehaviourRules rules = {};
     rules.water_depth_max = 1.0;
     rules.active_at_surface = true;
-    const Microclimate &climate = *places->climate;
-    rules.default_place.microhabitat = parse_microhabitat(p->microhabitat.c_str(), &climate, 0);
+    const Microclimate *climate = places->climate;
+    rules.default_place.microhabitat = parse_microhabitat(p->microhabitat, climate, 0);
     rules.default_place.shade_percent = p->shade_percent;
     rules.default_place.water_depth_fraction = p->water_depth_fraction;
     rules.default_place.posture = animal->default_posture;
     if (rules.default_place.microhabitat.kind == MicrohabitatKind_surface)
-        check_shade(&climate, p->shade_percent);
+        check_shade(climate, p->shade_percent);
     if (failed())
         return {};
 
-    // in water, the depths the animal reaches, d_min to d_max (fractions of the pond depth)
-    const std::vector<f64> &range = p->water_depth_range;
-    if (range.size() != 2 || !(0.0 <= range[0] && range[0] <= range[1] && range[1] <= 1.0))
+    const Numbers *range = &p->water_depth_range;
+    if (range->count != 2 ||
+        !(0.0 <= range->values[0] && range->values[0] <= range->values[1] && range->values[1] <= 1.0))
     {
         fail("water_depth_range must be two depth fractions, 0 <= shallowest <= deepest <= 1");
         return {};
     }
-    rules.water_depth_min = range[0];
-    rules.water_depth_max = range[1];
+    rules.water_depth_min = range->values[0];
+    rules.water_depth_max = range->values[1];
     if (p->water_depth_fraction < rules.water_depth_min || p->water_depth_fraction > rules.water_depth_max)
     {
         fail("water_depth_fraction must be within water_depth_range");
         return {};
     }
-    const ModelOptions &o = animal->options;
-    rules.active_at_surface = has(&o.active_places, ActivePlace_surface);
-    rules.active_in_water = has(&o.active_places, ActivePlace_water);
-    if (rules.active_in_water && !climate_has_water(&climate))
+    const ModelOptions *o = &animal->options;
+    rules.active_at_surface = has(&o->active_places, ActivePlace_surface);
+    rules.active_in_water = has(&o->active_places, ActivePlace_water);
+    if (rules.active_in_water && !climate_has_water(climate))
     {
         fail("active_places: water needs the water temperature in the microclimate");
         return {};
@@ -227,59 +217,90 @@ static BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *an
         fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
         return {};
     }
-    if (rules.active_in_water && o.behaviour_active == BehaviourActive_thresholds)
+    if (rules.active_in_water && o->behaviour_active == BehaviourActive_thresholds)
     {
         fail("the threshold rules (behaviour_active = thresholds) are for the surface: active_places must be "
              "surface");
         return {};
     }
 
-    const std::vector<u32> &refuges = animal->options.refuges;
-    // the retreats: at the depths of retreat_depths_cm, or, when it is empty, at every soil
-    // node of the microclimate below the surface (whatever NicheMapR's DEP)
-    std::vector<f64> depths;
-    if (has(&refuges, Refuge_soil))
+    const OptionList *refuges = &animal->options.refuges;
+    // retreat_depths_cm empty: every soil node below the surface
+    f64 depths[64];
+    u64 depth_count = 0;
+    if (has(refuges, Refuge_soil))
     {
-        depths = p->retreat_depths_cm.empty() ? soil_depths_below_surface(&climate) : p->retreat_depths_cm;
+        if (p->retreat_depths_cm.count > array_count(depths))
+        {
+            fail("retreat_depths_cm: at most %d depths", (s32)array_count(depths));
+            return {};
+        }
+        if (p->retreat_depths_cm.count == 0)
+        {
+            depth_count = soil_depths_below_surface(climate, depths, array_count(depths));
+        }
+        else
+        {
+            depth_count = p->retreat_depths_cm.count;
+            memcpy(depths, p->retreat_depths_cm.values, depth_count * sizeof(f64));
+        }
     }
-    sort_increasing(depths.data(), depths.size());
-    for (f64 depth : depths)
+    sort_increasing(depths, depth_count);
+    for (u64 depth_index = 0; depth_index < depth_count; ++depth_index)
     {
+        f64 depth = depths[depth_index];
         if (depth <= 0.0)
         {
             fail("retreat_depths_cm: retreats must be below the surface");
             return {};
         }
-        const u64 node = soil_node_at(&climate, depth, "retreat_depths_cm");
-        for (u32 ground : animal->options.retreat_ground)
+        const u64 node = soil_node_at(climate, depth, "retreat_depths_cm");
+        for (u64 ground_index = 0; ground_index < animal->options.retreat_ground.count; ++ground_index)
         {
-            if (ground == RetreatGround_shaded && !shaded_ground_available(&climate))
+            u32 ground = animal->options.retreat_ground.values[ground_index];
+            if (ground == RetreatGround_shaded && !shaded_ground_available(climate))
                 return {};
             Microhabitat retreat = {};
             retreat.kind = MicrohabitatKind_retreat;
             retreat.shaded_ground = ground == RetreatGround_shaded;
             retreat.node = node;
-            rules.retreats.push_back(retreat);
+            if (rules.retreat_count == array_count(rules.retreats))
+            {
+                fail("retreat_depths_cm: at most %d retreats (depths times grounds)", (s32)array_count(rules.retreats));
+                return {};
+            }
+            rules.retreats[rules.retreat_count++] = retreat;
         }
     }
 
-    // all refuges, in the order of the parameter refuges
-    for (u32 refuge : refuges)
+    for (u64 refuge_index = 0; refuge_index < refuges->count; ++refuge_index)
     {
+        u32 refuge = refuges->values[refuge_index];
         if (refuge == Refuge_soil)
         {
-            rules.refuges.insert(rules.refuges.end(), rules.retreats.begin(), rules.retreats.end());
+            if (rules.refuge_count + rules.retreat_count > array_count(rules.refuges))
+            {
+                fail("refuges: at most %d refuges", (s32)array_count(rules.refuges));
+                return {};
+            }
+            for (u64 i = 0; i < rules.retreat_count; ++i)
+                rules.refuges[rules.refuge_count++] = rules.retreats[i];
         }
         else
         {
-            if (!climate_has_water(&climate))
+            if (!climate_has_water(climate))
             {
                 fail("refuges: water needs the water temperature in the microclimate");
                 return {};
             }
             Microhabitat water = {};
             water.kind = MicrohabitatKind_water;
-            rules.refuges.push_back(water);
+            if (rules.refuge_count == array_count(rules.refuges))
+            {
+                fail("refuges: at most %d refuges", (s32)array_count(rules.refuges));
+                return {};
+            }
+            rules.refuges[rules.refuge_count++] = water;
         }
     }
 
@@ -300,9 +321,6 @@ static BehaviourRules make_behaviour_rules(const Parameters *p, const Animal *an
         fail("hydration_resume must be at least hydration_voluntary_min");
         return {};
     }
-    // the target range of the body temperature, with p = temperature_precision:
-    //   T_low  = T_pref - (1 - p) (T_pref - VT_min)
-    //   T_high = T_pref + (1 - p) (VT_max - T_pref)
     rules.target_low_C = t_pref - (1.0 - precision) * (t_pref - p->temperature_voluntary_min_C);
     rules.target_high_C = t_pref + (1.0 - precision) * (p->temperature_voluntary_max_C - t_pref);
     return rules;
@@ -323,13 +341,13 @@ static Place refuge_place(Decision *d, const Microhabitat *refuge, bool dry)
     Place place = {};
     place.microhabitat = *refuge;
     place.posture = d->animal->default_posture;
-    // in a retreat, short of water: its first body state for dry (when=dry), if it has one
+    // in a retreat, short of water: the first body state with when=dry
     if (refuge->kind == MicrohabitatKind_retreat && dry)
     {
-        const std::vector<BodyState> &states = d->animal->options.body_states;
-        for (u64 i = 0; i < states.size(); ++i)
+        const ModelOptions *options = &d->animal->options;
+        for (u64 i = 0; i < options->body_state_count; ++i)
         {
-            if (states[i].when_dry)
+            if (options->body_states[i].when_dry)
             {
                 place.posture.body_state = i;
                 break;
@@ -366,22 +384,15 @@ static BehaviourOption predict(Decision *d, const Hour *h, const Place *place)
     const Conditions c = conditions_at(d->places, d->rows, &place->microhabitat, position(place), h->conditions_time_s);
     const f64 elapsed = h->conditions_time_s - h->time_s;
     const f64 contact = same_soil(place, &h->current) ? h->time_since_contact_s + elapsed : elapsed;
-    // body temperature at the end of the hour: the core balance (Eq. 7) linearised at the
-    // current temperature T, dT/dt = (T_ss - T) / tau, with the time constant tau of the
-    // model (core/animal.cpp; with a shell or limbs, at their present temperatures and with
-    // the time constant of the whole body), has the steady state
-    //   T_ss = T + tau dT/dt
-    // and over the hour dt the solution and its mean
-    //   T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau)
-    //   T_mean    = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau))
+    // Eq. 7 linearised at T, dT/dt = (T_ss - T) / tau:
+    //   T_ss = T + tau dT/dt,  T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau)
+    //   T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau))
     const Fluxes now = fluxes(d->animal, d->inputs, &c, contact, h->temperature_core_C, h->body_mass_kg,
-                              &place->posture, true, nullptr, &h->nodes);
+                              &place->posture, true, 0, &h->nodes);
     const f64 tau = now.time_constant_s;
     f64 end_temperature = h->temperature_core_C, mean_temperature = h->temperature_core_C;
     f64 steady_temperature = h->temperature_core_C;
-    // (with a shell or limbs the rate is that of the mean temperature of the body, the heat it
-    // gains from the environment over its whole heat capacity: the core alone would show
-    // only the heat that has reached it through the shell)
+    // the whole-body rate: the core alone lags behind the shell
     if (tau > 0.0 && isfinite(tau))
     {
         const f64 target = h->temperature_core_C + tau * now.temperature_body_rate_K_s;
@@ -390,8 +401,7 @@ static BehaviourOption predict(Decision *d, const Hour *h, const Place *place)
         end_temperature = target + (h->temperature_core_C - target) * decay;
         mean_temperature = target + (h->temperature_core_C - target) * (tau / dt) * (1.0 - decay);
     }
-    // hydration at the end of the hour, from the net water gain m_st at the mean
-    // temperature: theta(t + dt) = (m + m_st dt) / W
+    // theta(t + dt) = (m + m_st dt) / W, m_st at T_mean
     const SkinGuess guess = guess_from(&now.skin);
     const Fluxes mean = fluxes(d->animal, d->inputs, &c, contact, mean_temperature, h->body_mass_kg, &place->posture,
                                false, &guess, &h->nodes);
@@ -400,9 +410,7 @@ static BehaviourOption predict(Decision *d, const Hour *h, const Place *place)
     option.temperature_predicted_C = end_temperature;
     option.temperature_steady_C = steady_temperature;
     option.hydration_predicted = (h->body_mass_kg + mean.storage_kg_s * dt) / d->animal->standard_mass_kg;
-    // shortfalls, zero when the regulation is off:
-    //   d_T     = max(T_low - T(t + dt), 0, T(t + dt) - T_high)
-    //   d_theta = max(theta_target - theta(t + dt), 0)
+    // zero when the regulation is off
     option.temperature_shortfall_C =
         d->animal->parameters.thermoregulation
             ? maximum(maximum(d->rules->target_low_C - end_temperature, 0.0), end_temperature - d->rules->target_high_C)
@@ -410,7 +418,11 @@ static BehaviourOption predict(Decision *d, const Hour *h, const Place *place)
     option.hydration_shortfall =
         d->animal->parameters.hydroregulation ? maximum(h->hydration_target - option.hydration_predicted, 0.0) : 0.0;
     if (explaining(d))
-        d->memory->explanation->options.push_back({option, d->step});
+    {
+        BehaviourExplanation *e = d->memory->explanation;
+        if (e->option_count < array_count(e->options))
+            e->options[e->option_count++] = {option, d->step};
+    }
     return option;
 }
 
@@ -430,7 +442,11 @@ static BehaviourOption predict_steady(Decision *d, const Hour *h, const Place *p
     option.temperature_shortfall_C = 0.0;
     option.hydration_shortfall = 0.0;
     if (explaining(d))
-        d->memory->explanation->options.push_back({option, d->step});
+    {
+        BehaviourExplanation *e = d->memory->explanation;
+        if (e->option_count < array_count(e->options))
+            e->options[e->option_count++] = {option, d->step};
+    }
     return option;
 }
 
@@ -439,38 +455,49 @@ static bool acceptable(const BehaviourOption *o)
     return o->temperature_shortfall_C <= thermal_tolerance_C && o->hydration_shortfall <= 0.0;
 }
 
-static std::string verdict(Decision *d, const BehaviourOption *o)
+static LongText verdict(Decision *d, const BehaviourOption *o)
 {
-    std::string text = "predicted " + degrees(o->temperature_predicted_C) + " at the end of the hour (steady state " +
-                       degrees(o->temperature_steady_C) + "), hydration " + number(o->hydration_predicted, 3);
+    LongText text = {};
+    const s32 used =
+        snprintf(text.chars, sizeof(text.chars), "predicted %s at the end of the hour (steady state %s), hydration %s",
+                 degrees(o->temperature_predicted_C).chars, degrees(o->temperature_steady_C).chars,
+                 number(o->hydration_predicted, 3).chars);
+    char *rest = text.chars + used;
+    const u64 room = sizeof(text.chars) - (u64)used;
     if (acceptable(o))
     {
-        text += o->temperature_shortfall_C > 0.0 ? ": meets the targets (within the 0.05 C tolerance)"
-                                                 : ": meets the targets";
+        snprintf(rest, room, "%s",
+                 o->temperature_shortfall_C > 0.0 ? ": meets the targets (within the 0.05 C tolerance)"
+                                                  : ": meets the targets");
         return text;
     }
-    std::vector<std::string> misses;
-    if (o->temperature_shortfall_C > 0.0)
-    {
-        misses.push_back((o->temperature_predicted_C > d->rules->target_high_C ? "too hot by " : "too cold by ") +
-                         number(o->temperature_shortfall_C, 2) + " C");
-    }
-    if (o->hydration_shortfall > 0.0)
-        misses.push_back("short of water by " + number(o->hydration_shortfall, 4));
-    if (misses.empty()) // a prediction that is not a number
-        return text + ": not a number";
-    text += ": " + misses[0];
-    if (misses.size() > 1)
-        text += " and " + misses[1];
+    char thermal[64] = {}, hydric[64] = {};
+    const bool misses_temperature = o->temperature_shortfall_C > 0.0, misses_water = o->hydration_shortfall > 0.0;
+    if (misses_temperature)
+        snprintf(thermal, sizeof(thermal), "%s %s C",
+                 o->temperature_predicted_C > d->rules->target_high_C ? "too hot by" : "too cold by",
+                 number(o->temperature_shortfall_C, 2).chars);
+    if (misses_water)
+        snprintf(hydric, sizeof(hydric), "short of water by %s", number(o->hydration_shortfall, 4).chars);
+    if (!misses_temperature && !misses_water) // NaN
+        snprintf(rest, room, ": not a number");
+    else if (misses_temperature && misses_water)
+        snprintf(rest, room, ": %s and %s", thermal, hydric);
+    else
+        snprintf(rest, room, ": %s", misses_temperature ? thermal : hydric);
     return text;
 }
 
-static std::string period_of(Decision *d, u64 hour)
+static LongText period_of(Decision *d, u64 hour)
 {
-    const Microclimate &m = *d->places->climate;
-    const char *period = m.solar_global_W_m2[hour] <= 0.0 ? "night" : m.zenith_deg[hour] >= 90.0 ? "twilight" : "day";
-    return std::string(period) + " (global radiation " + number(m.solar_global_W_m2[hour], 0) + " W/m2, zenith angle " +
-           number(m.zenith_deg[hour], 1) + " deg)";
+    const Microclimate *m = d->places->climate;
+    const char *period = m->solar_global_W_m2.values[hour] <= 0.0 ? "night"
+                         : m->zenith_deg.values[hour] >= 90.0     ? "twilight"
+                                                                  : "day";
+    LongText text = {};
+    snprintf(text.chars, sizeof(text.chars), "%s (global radiation %.0f W/m2, zenith angle %.1f deg)", period,
+             m->solar_global_W_m2.values[hour], m->zenith_deg.values[hour]);
+    return text;
 }
 
 static bool better(Decision *d, const BehaviourOption *a, const BehaviourOption *b)
@@ -507,7 +534,6 @@ static bool consider_place(Decision *d, Search *search, const Hour *h, const Pla
 
 static Place best_or_current(Decision *d, const Search *search, const Hour *h)
 {
-    // no option meets the targets: the best one, or staying where it is if that is as good
     if (!search->have_best)
     {
         if (explaining(d))
@@ -520,47 +546,44 @@ static Place best_or_current(Decision *d, const Search *search, const Hour *h)
     {
         if (explaining(d))
         {
-            note(d, (std::string("no option meets the targets; staying where it is is as good as the best (") + first +
-                     " first, regulation_priority; ties within 0.05 C and 1e-4 of hydration): it stays, " +
-                     verdict(d, &search->current))
-                        .c_str());
+            note(d,
+                 "no option meets the targets; staying where it is is as good as the best (%s first, "
+                 "regulation_priority; ties within 0.05 C and 1e-4 of hydration): it stays, %s",
+                 first, verdict(d, &search->current).chars);
         }
         return h->current;
     }
     if (explaining(d))
     {
-        note(d, (std::string("no option meets the targets: the best, with the smallest shortfall in ") + first +
-                 " (regulation_priority), then in the other need: " + describe(d, &search->best.place) + ", " +
-                 verdict(d, &search->best))
-                    .c_str());
+        note(d,
+             "no option meets the targets: the best, with the smallest shortfall in %s (regulation_priority), then in "
+             "the other need: %s, %s",
+             first, describe(d, &search->best.place).chars, verdict(d, &search->best).chars);
     }
     return search->best.place;
 }
 
 static bool can_shelter(Decision *d)
 {
-    return d->animal->options.behaviour_shelter == BehaviourShelter_thresholds ? !d->rules->retreats.empty()
-                                                                               : !d->rules->refuges.empty();
+    return d->animal->options.behaviour_shelter == BehaviourShelter_thresholds ? d->rules->retreat_count > 0
+                                                                               : d->rules->refuge_count > 0;
 }
 
-// first_in_range: whether a refuge is available and meets the targets
 static bool try_refuge(Decision *d, Search *search, const Hour *h, const Place *place)
 {
     if (!available(d, h, place))
     {
         if (explaining(d))
-            note(d, ("  " + describe(d, place) + ": not available (the pond is dry, or under ice)").c_str());
+            note(d, "  %s: not available (the pond is dry, or under ice)", describe(d, place).chars);
         return false;
     }
     BehaviourOption option = {};
     const bool meets = consider_place(d, search, h, place, &option);
     if (explaining(d))
-        note(d, ("  " + describe(d, place) + ": " + verdict(d, &option) + (meets ? ": it takes it" : "")).c_str());
+        note(d, "  %s: %s%s", describe(d, place).chars, verdict(d, &option).chars, meets ? ": it takes it" : "");
     return meets;
 }
 
-// wettest: a refuge, how far its predicted temperature is outside the critical limits and its
-// soil water potential
 struct RankedRefuge
 {
     Place place;
@@ -579,17 +602,16 @@ static RankedRefuge rank_refuge(Decision *d, Search *search, const Hour *h, cons
     const f64 outside = maximum(maximum(lowest - t, 0.0), t - highest);
     if (explaining(d))
     {
-        note(d, ("  " + describe(d, place) + ": predicted " + degrees(t) +
-                 (outside > 0.0 ? ", outside the critical limits by " + number(outside, 2) + " C"
-                                : ", within the critical limits") +
-                 ", soil water potential " +
-                 (isfinite(potential) ? number(potential, 1) + " J/kg" : std::string("not given")))
-                    .c_str());
+        const ShortText by = number(outside, 2), water = number(potential, 1);
+        note(d, "  %s: predicted %s, %s%s%s, soil water potential %s%s", describe(d, place).chars, degrees(t).chars,
+             outside > 0.0 ? "outside the critical limits by " : "within the critical limits",
+             outside > 0.0 ? by.chars : "", outside > 0.0 ? " C" : "", isfinite(potential) ? water.chars : "not given",
+             isfinite(potential) ? " J/kg" : "");
     }
     return RankedRefuge{*place, outside, potential};
 }
 
-// wettest: whether refuge a is strictly better than b
+// strictly better
 static bool wetter(const RankedRefuge *a, const RankedRefuge *b)
 {
     if (fabs(a->outside_C - b->outside_C) > thermal_tie_C)
@@ -599,25 +621,22 @@ static bool wetter(const RankedRefuge *a, const RankedRefuge *b)
 
 static bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry, bool usual_first, Place *chosen)
 {
-    if (explaining(d) && d->rules->refuges.empty())
+    if (explaining(d) && d->rules->refuge_count == 0)
         note(d, "it has no refuges (refuges is empty)");
     switch (d->animal->options.behaviour_shelter)
     {
         case BehaviourShelter_first_in_range:
         {
-            // the first refuge whose predicted temperature and hydration are in their targets
             d->step = "refuge (first_in_range)";
-            if (explaining(d) && !d->rules->refuges.empty())
+            if (explaining(d) && d->rules->refuge_count > 0)
             {
                 note(d,
-                     ("shelter (behaviour_shelter = first_in_range): the first refuge, in the order of refuges, that "
-                      "meets "
-                      "the targets" +
-                      std::string(usual_first && d->rules->default_place.microhabitat.kind != MicrohabitatKind_surface
-                                      ? ", its usual place first"
-                                      : "") +
-                      std::string(dry ? "; in its first body state for dry in the retreats, being short of water" : ""))
-                         .c_str());
+                     "shelter (behaviour_shelter = first_in_range): the first refuge, in the order of refuges, that "
+                     "meets the targets%s%s",
+                     usual_first && d->rules->default_place.microhabitat.kind != MicrohabitatKind_surface
+                         ? ", its usual place first"
+                         : "",
+                     dry ? "; in its first body state for dry in the retreats, being short of water" : "");
             }
             if (usual_first && d->rules->default_place.microhabitat.kind != MicrohabitatKind_surface &&
                 try_refuge(d, search, h, &d->rules->default_place))
@@ -625,39 +644,36 @@ static bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry,
                 *chosen = d->rules->default_place;
                 return true;
             }
-            for (const Microhabitat &refuge : d->rules->refuges)
+            for (u64 refuge_index = 0; refuge_index < d->rules->refuge_count; ++refuge_index)
             {
-                const Place place = refuge_place(d, &refuge, dry);
+                const Microhabitat *refuge = &d->rules->refuges[refuge_index];
+                const Place place = refuge_place(d, refuge, dry);
                 if (try_refuge(d, search, h, &place))
                 {
                     *chosen = place;
                     return true;
                 }
             }
-            if (explaining(d) && !d->rules->refuges.empty())
+            if (explaining(d) && d->rules->refuge_count > 0)
                 note(d, "no refuge meets the targets");
             return false;
         }
         case BehaviourShelter_wettest:
         {
-            // the refuge with the wettest soil, the highest soil water potential Psi_soil (the
-            // water: 0; no soil water given: the driest), among those whose predicted temperature
-            // is between CT_min and CT_max; outside them, the one closest to them first: refuges
-            // are ranked by
-            //   d_CT = max(CT_min - T(t + dt), 0, T(t + dt) - CT_max), then by -Psi_soil
-            // (ties: staying where it is, then the order of the refuges). Psi_soil, not the
-            // water gained in the hour: a hydrated animal loses water to any soil, fastest to the
-            // wettest, which conducts best, but over days it comes to equilibrium with its soil.
-            Place *places = push_array(&d->memory->scratch, Place, d->rules->refuges.size() + 1);
+            // ranked by d_CT = max(CT_min - T(t + dt), 0, T(t + dt) - CT_max), then by -Psi_soil
+            // (no soil water given: the driest). Psi_soil, not the hour's water gain: over days
+            // the animal comes to equilibrium with its soil.
+            Place *places = push_array(d->memory->arena, Place, d->rules->refuge_count + 1);
             u64 place_count = 0;
             if (usual_first && d->rules->default_place.microhabitat.kind != MicrohabitatKind_surface &&
                 available(d, h, &d->rules->default_place))
             {
                 places[place_count++] = d->rules->default_place;
             }
-            for (const Microhabitat &refuge : d->rules->refuges)
+            for (u64 refuge_index = 0; refuge_index < d->rules->refuge_count; ++refuge_index)
             {
-                const Place place = refuge_place(d, &refuge, dry);
+                const Microhabitat *refuge = &d->rules->refuges[refuge_index];
+                const Place place = refuge_place(d, refuge, dry);
                 if (available(d, h, &place))
                     places[place_count++] = place;
             }
@@ -668,12 +684,11 @@ static bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry,
             d->step = "refuge (wettest)";
             if (explaining(d))
             {
-                note(d, ("shelter (behaviour_shelter = wettest): the refuge with the wettest soil among those whose "
-                         "predicted "
-                         "temperature is between CT_min " +
-                         degrees(lowest) + " and CT_max " + degrees(highest) +
-                         " (outside them, the closest to them); ties within 0.05 C and 0.01 J/kg keep it where it is")
-                            .c_str());
+                note(d,
+                     "shelter (behaviour_shelter = wettest): the refuge with the wettest soil among those whose "
+                     "predicted temperature is between CT_min %s and CT_max %s (outside them, the closest to them); "
+                     "ties within 0.05 C and 0.01 J/kg keep it where it is",
+                     degrees(lowest).chars, degrees(highest).chars);
             }
             RankedRefuge best = rank_refuge(d, search, h, &places[0], lowest, highest), current = best;
             bool have_current = same_place(&places[0], &h->current);
@@ -691,15 +706,16 @@ static bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry,
             *chosen = have_current && !wetter(&best, &current) ? h->current : best.place;
             if (explaining(d))
             {
-                note(d, (same_place(chosen, &h->current) && !same_place(&best.place, &h->current)
-                             ? "staying where it is is as good as the wettest: it stays, " + describe(d, chosen)
-                             : "the wettest: " + describe(d, chosen))
-                            .c_str());
+                note(d, "%s%s",
+                     same_place(chosen, &h->current) && !same_place(&best.place, &h->current)
+                         ? "staying where it is is as good as the wettest: it stays, "
+                         : "the wettest: ",
+                     describe(d, chosen).chars);
             }
             return true;
         }
         case BehaviourShelter_thresholds:
-            if (d->rules->retreats.empty())
+            if (d->rules->retreat_count == 0)
             {
                 if (explaining(d))
                     note(d, "shelter (behaviour_shelter = thresholds): it has no retreats");
@@ -707,7 +723,7 @@ static bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry,
             }
             *chosen = burrow_by_soil_temperature(d, h->index);
             return true;
-        case BehaviourShelter_count: // the count, not a value
+        case BehaviourShelter_count:
             break;
     }
     return false;
@@ -733,9 +749,7 @@ static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temp
     h.temperature_core_C = temperature_core_C;
     h.body_mass_kg = body_mass_kg;
     h.hydration = body_mass_kg / d->animal->standard_mass_kg;
-    // the hydration target, with hysteresis: theta_min (hydration_voluntary_min), or
-    // theta_resume (hydration_resume) from when theta falls below theta_min until it is back
-    // at theta_resume
+    // hysteresis: theta_resume from when theta falls below theta_min until it is back there
     if (h.hydration < d->animal->parameters.hydration_voluntary_min)
         d->memory->recovering = true;
     if (h.hydration >= d->animal->parameters.hydration_resume)
@@ -747,30 +761,29 @@ static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temp
     h.conditions_time_s = time_s + 0.5 * h.duration_s;
     if (explaining(d))
     {
-        note(d, ("the state: body temperature " + degrees(temperature_core_C) + ", hydration " +
-                 number(h.hydration, 3) + " (body mass " + number(body_mass_kg * 1000.0, 3) + " g of a standard " +
-                 number(d->animal->parameters.standard_mass_g, 3) + " g), in " + describe(d, current) +
-                 ", on its soil for " + number(time_since_contact_s / 60.0, 0) + " min")
-                    .c_str());
-        note(d, ("regulated: " + std::string(d->animal->parameters.thermoregulation ? "temperature" : "") +
-                 (d->animal->parameters.thermoregulation && d->animal->parameters.hydroregulation ? " and " : "") +
-                 (d->animal->parameters.hydroregulation ? "water" : "") +
-                 (!d->animal->parameters.thermoregulation && !d->animal->parameters.hydroregulation
-                      ? "nothing (the setting regulation is empty)"
-                      : ""))
-                    .c_str());
+        note(d,
+             "the state: body temperature %s, hydration %s (body mass %s g of a standard %s g), in %s, on its soil for "
+             "%s min",
+             degrees(temperature_core_C).chars, number(h.hydration, 3).chars, number(body_mass_kg * 1000.0, 3).chars,
+             number(d->animal->parameters.standard_mass_g, 3).chars, describe(d, current).chars,
+             number(time_since_contact_s / 60.0, 0).chars);
+        note(d, "regulated: %s%s%s%s", d->animal->parameters.thermoregulation ? "temperature" : "",
+             d->animal->parameters.thermoregulation && d->animal->parameters.hydroregulation ? " and " : "",
+             d->animal->parameters.hydroregulation ? "water" : "",
+             !d->animal->parameters.thermoregulation && !d->animal->parameters.hydroregulation
+                 ? "nothing (the setting regulation is empty)"
+                 : "");
     }
     if (!d->animal->parameters.thermoregulation && !d->animal->parameters.hydroregulation)
     {
         if (explaining(d))
-            note(d, ("without regulation the animal is at its usual place, " + describe(d, &d->rules->default_place))
-                        .c_str());
+            note(d, "without regulation the animal is at its usual place, %s",
+                 describe(d, &d->rules->default_place).chars);
         return d->rules->default_place;
     }
     if (explaining(d))
-        note(d, ("the period of the hour: " + period_of(d, hour) +
-                 "; active_periods: " + join(&d->animal->parameters.active_periods))
-                    .c_str());
+        note(d, "the period of the hour: %s; active_periods: %s", period_of(d, hour).chars,
+             join(&d->animal->parameters.active_periods).chars);
     if (d->animal->options.behaviour_active == BehaviourActive_thresholds)
     {
         h.conditions_time_s = time_s;
@@ -781,31 +794,32 @@ static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temp
     {
         if (d->animal->parameters.thermoregulation)
         {
-            note(d, ("the target range of the body temperature: " + degrees(d->rules->target_low_C) + " to " +
-                     degrees(d->rules->target_high_C) + " (T_pref " +
-                     degrees(d->animal->parameters.temperature_preferred_C) + ", VT_min " +
-                     degrees(d->animal->parameters.temperature_voluntary_min_C) + ", VT_max " +
-                     degrees(d->animal->parameters.temperature_voluntary_max_C) + ", temperature_precision " +
-                     number(d->animal->parameters.temperature_precision, 2) + "; met within 0.05 C)")
-                        .c_str());
+            note(d,
+                 "the target range of the body temperature: %s to %s (T_pref %s, VT_min %s, VT_max %s, "
+                 "temperature_precision %s; met within 0.05 C)",
+                 degrees(d->rules->target_low_C).chars, degrees(d->rules->target_high_C).chars,
+                 degrees(d->animal->parameters.temperature_preferred_C).chars,
+                 degrees(d->animal->parameters.temperature_voluntary_min_C).chars,
+                 degrees(d->animal->parameters.temperature_voluntary_max_C).chars,
+                 number(d->animal->parameters.temperature_precision, 2).chars);
         }
         if (d->animal->parameters.hydroregulation)
         {
-            note(d, ("the hydration target: " + number(h.hydration_target, 3) +
-                     (d->memory->recovering
-                          ? " (hydration_resume: it fell below hydration_voluntary_min " +
-                                number(d->animal->parameters.hydration_voluntary_min, 3) + " and has not yet recovered)"
-                          : " (hydration_voluntary_min)"))
-                        .c_str());
+            if (d->memory->recovering)
+                note(d,
+                     "the hydration target: %s (hydration_resume: it fell below hydration_voluntary_min %s and has "
+                     "not yet recovered)",
+                     number(h.hydration_target, 3).chars,
+                     number(d->animal->parameters.hydration_voluntary_min, 3).chars);
+            else
+                note(d, "the hydration target: %s (hydration_voluntary_min)", number(h.hydration_target, 3).chars);
         }
-        note(d, "each option is predicted for the end of the hour, in the conditions of the middle of the hour; "
-                "the first that meets the targets is taken (behaviour_active = target_range)");
+        note(d, "each option is predicted for the end of the hour, in the conditions of the middle of the hour; the "
+                "first that meets the targets is taken (behaviour_active = target_range)");
     }
 
     Search search = {};
 
-    // outside its active periods the animal shelters: it chooses among its refuges only
-    // (behaviour_shelter), its usual place first if that is a refuge
     Place chosen = {};
     if (!in_active_period(d, hour))
     {
@@ -813,13 +827,12 @@ static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temp
             note(d, "the hour is not in an active period: it shelters");
         if (choose_shelter(d, &search, &h, false, true, &chosen))
             return chosen;
-        return best_or_current(d, &search, &h); // without refuges: it stays where it is
+        return best_or_current(d, &search, &h); // without refuges: stays
     }
     if (explaining(d))
         note(d, "the hour is in an active period");
 
-    // 1. the place of the parameters, where the animal returns when it can (or stays, if
-    // it is there)
+    // 1. the place of the parameters
     BehaviourOption default_option = {};
     const bool usual_available = available(d, &h, &d->rules->default_place);
     d->step = "1 usual place";
@@ -828,33 +841,31 @@ static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temp
         const bool meets = consider_place(d, &search, &h, &d->rules->default_place, &default_option);
         if (explaining(d))
         {
-            note(d, ("1. its usual place, " + describe(d, &d->rules->default_place) + ": " +
-                     verdict(d, &default_option) + (meets ? ": it goes (or stays) there" : ""))
-                        .c_str());
+            note(d, "1. its usual place, %s: %s%s", describe(d, &d->rules->default_place).chars,
+                 verdict(d, &default_option).chars, meets ? ": it goes (or stays) there" : "");
         }
         if (meets)
             return d->rules->default_place;
     }
     else if (explaining(d))
     {
-        note(d, ("1. its usual place, " + describe(d, &d->rules->default_place) +
-                 ": not available (the pond is dry, or under ice)")
-                    .c_str());
+        note(d, "1. its usual place, %s: not available (the pond is dry, or under ice)",
+             describe(d, &d->rules->default_place).chars);
     }
 
-    // 2-4. the places where it can be active, in their order: at the surface, staying, a
-    // posture and the shade; in the water, staying and the depth
+    // 2-4. the active places, in order
     bool dry = false; // short of water at the places tried
-    const BehaviourOption *usual = usual_available ? &default_option : nullptr;
-    for (u32 kind : d->animal->options.active_places)
+    const BehaviourOption *usual = usual_available ? &default_option : 0;
+    for (u64 kind_index = 0; kind_index < d->animal->options.active_places.count; ++kind_index)
     {
+        u32 kind = d->animal->options.active_places.values[kind_index];
         const bool found = kind == ActivePlace_surface ? surface_options(d, &search, &h, usual, &chosen, &dry)
                                                        : water_options(d, &search, &h, usual, &chosen, &dry);
         if (found)
             return chosen;
     }
 
-    // 5. it shelters (behaviour_shelter)
+    // 5. shelter
     if (explaining(d))
         note(d, "5. no place where it can be active meets the targets: it shelters");
     if (choose_shelter(d, &search, &h, dry, false, &chosen))
@@ -862,16 +873,13 @@ static Place choose(Decision *d, u64 hour, f64 time_s, f64 next_time_s, f64 temp
     return best_or_current(d, &search, &h);
 }
 
-// the place taken by the options of a step
 static bool take_place(Place *chosen, const Place *place)
 {
     *chosen = *place;
     return true;
 }
 
-// the predicted temperature at a trial shade (at the surface, in the posture given) or depth (in
-// the water), less the edge of the target range it should reach; the option of the last trial
-// is kept
+// predicted T at a trial shade or depth minus the edge of the target range; keeps the last option
 struct EdgeSearch
 {
     Decision *d;
@@ -901,28 +909,26 @@ static f64 depth_excess(void *data, f64 depth)
 static bool surface_options(Decision *d, Search *search, const Hour *h, const BehaviourOption *usual, Place *chosen,
                             bool *dry)
 {
-    const Place &current = h->current;
-    // 2. staying at the surface (from elsewhere: the surface at the shade of the parameters)
-    const bool at_surface = current.microhabitat.kind == MicrohabitatKind_surface;
+    const Place *current = &h->current;
+    // 2. staying (from elsewhere: the shade of the parameters)
+    const bool at_surface = current->microhabitat.kind == MicrohabitatKind_surface;
     const Place base =
-        at_surface ? current : surface_place(d->animal->parameters.shade_percent, &d->animal->default_posture);
+        at_surface ? *current : surface_place(d->animal->parameters.shade_percent, &d->animal->default_posture);
     BehaviourOption base_option = {};
     d->step = "2 surface: stay";
     if (usual && same_place(&base, &d->rules->default_place))
     {
         base_option = *usual;
         if (explaining(d))
-            note(d, ("2. at the surface, staying: " + describe(d, &base) + " is its usual place, predicted in step 1")
-                        .c_str());
+            note(d, "2. at the surface, staying: %s is its usual place, predicted in step 1", describe(d, &base).chars);
     }
     else
     {
         const bool meets = consider_place(d, search, h, &base, &base_option);
         if (explaining(d))
         {
-            note(d, (std::string("2. at the surface, ") + (at_surface ? "staying where it is, " : "from elsewhere, ") +
-                     describe(d, &base) + ": " + verdict(d, &base_option) + (meets ? ": it takes it" : ""))
-                        .c_str());
+            note(d, "2. at the surface, %s%s: %s%s", at_surface ? "staying where it is, " : "from elsewhere, ",
+                 describe(d, &base).chars, verdict(d, &base_option).chars, meets ? ": it takes it" : "");
         }
         if (meets)
             return take_place(chosen, &base);
@@ -934,11 +940,8 @@ static bool surface_options(Decision *d, Search *search, const Hour *h, const Be
     const bool short_of_water = d->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0;
     *dry = *dry || short_of_water;
 
-    // 3. a posture: the orientation of the need (parallel to the sun when too hot, normal to
-    // it when too cold; it matters unless the silhouette is Eq. 11 at the zenith angle),
-    // with each body state that answers an unmet need (when: hot, cold, dry), in the order
-    // of body_states; without such a state, the orientation alone. The shade (step 4) is
-    // then sought in the first of these postures.
+    // 3. the orientation of the need, with each body state whose `when` answers an unmet need
+    // (else the orientation alone); step 4 uses the first of these postures
     Orientation orientation = base.posture.orientation;
     const bool orientable = orientation_matters(&d->animal->options);
     if (orientable)
@@ -948,13 +951,13 @@ static bool surface_options(Decision *d, Search *search, const Hour *h, const Be
         if (cold)
             orientation = Orientation_normal_to_sun;
     }
-    const std::vector<BodyState> &states = d->animal->options.body_states;
-    Posture *postures = push_array(&d->memory->scratch, Posture, states.size() + 1);
+    const ModelOptions *options = &d->animal->options;
+    Posture *postures = push_array(d->memory->arena, Posture, options->body_state_count + 1);
     u64 posture_count = 0;
-    for (u64 i = 0; i < states.size(); ++i)
+    for (u64 i = 0; i < options->body_state_count; ++i)
     {
-        const BodyState &state = states[i];
-        if ((hot && state.when_hot) || (cold && state.when_cold) || (short_of_water && state.when_dry))
+        const BodyState *state = &options->body_states[i];
+        if ((hot && state->when_hot) || (cold && state->when_cold) || (short_of_water && state->when_dry))
         {
             Posture candidate = {};
             candidate.orientation = orientation;
@@ -973,33 +976,30 @@ static bool surface_options(Decision *d, Search *search, const Hour *h, const Be
     bool tried = false;
     for (u64 k = 0; k < posture_count; ++k)
     {
-        const Posture &candidate = postures[k];
-        if (same_posture(&candidate, &base.posture))
+        const Posture *candidate = &postures[k];
+        if (same_posture(candidate, &base.posture))
             continue;
         tried = true;
         Place place = base;
-        place.posture = candidate;
+        place.posture = *candidate;
         BehaviourOption option = {};
         const bool meets = consider_place(d, search, h, &place, &option);
         if (explaining(d))
-            note(d,
-                 ("3. a posture, " + describe(d, &place) + ": " + verdict(d, &option) + (meets ? ": it takes it" : ""))
-                     .c_str());
+            note(d, "3. a posture, %s: %s%s", describe(d, &place).chars, verdict(d, &option).chars,
+                 meets ? ": it takes it" : "");
         if (meets)
             return take_place(chosen, &place);
     }
     if (!tried && explaining(d))
     {
-        note(d, (std::string("3. no other posture to try") +
-                 ((hot || cold) && !orientable ? " (the orientation does not matter with silhouette = zenith)" : ""))
-                    .c_str());
+        note(d, "3. no other posture to try%s",
+             (hot || cold) && !orientable ? " (the orientation does not matter with silhouette = zenith)" : "");
     }
 
-    // 4. the shade that brings the temperature to the edge of the target range: the shade s
-    // at which T(t + dt; s) = T_high (too hot) or T_low (too cold), found by Brent's method
-    // between the minimum and the maximum shade of the hour
-    const Microclimate &climate = *d->places->climate;
-    const f64 shade_min = climate.shade_min_percent[h->index], shade_max = climate.shade_max_percent[h->index];
+    // 4. the shade s with T(t + dt; s) = T_high (hot) or T_low (cold), by Brent's method
+    const Microclimate *climate = d->places->climate;
+    const f64 shade_min = climate->shade_min_percent.values[h->index],
+              shade_max = climate->shade_max_percent.values[h->index];
     d->step = "4 surface: shade";
     if (shade_max > shade_min && (hot || cold))
     {
@@ -1011,12 +1011,12 @@ static bool surface_options(Decision *d, Search *search, const Hour *h, const Be
         const BehaviourOption maximum_option = e.last;
         if (explaining(d))
         {
-            note(d, ("4. the shade, between the minimum " + number(shade_min, 1) + "% and the maximum " +
-                     number(shade_max, 1) + "% of the hour, at which the predicted temperature is at the " +
-                     (hot ? "upper" : "lower") + " edge, " + degrees(edge) + ": at the minimum " +
-                     degrees(minimum_option.temperature_predicted_C) + ", at the maximum " +
-                     degrees(maximum_option.temperature_predicted_C))
-                        .c_str());
+            note(d,
+                 "4. the shade, between the minimum %s%% and the maximum %s%% of the hour, at which the predicted "
+                 "temperature is at the %s edge, %s: at the minimum %s, at the maximum %s",
+                 number(shade_min, 1).chars, number(shade_max, 1).chars, hot ? "upper" : "lower", degrees(edge).chars,
+                 degrees(minimum_option.temperature_predicted_C).chars,
+                 degrees(maximum_option.temperature_predicted_C).chars);
         }
         if (at_minimum * at_maximum < 0.0)
         {
@@ -1027,9 +1027,8 @@ static bool surface_options(Decision *d, Search *search, const Hour *h, const Be
             const bool meets = acceptable(&e.last);
             if (explaining(d))
             {
-                note(d, ("  found by Brent's method (to 0.5%): " + describe(d, &e.last.place) + ": " +
-                         verdict(d, &e.last) + (meets ? ": it takes it" : ""))
-                            .c_str());
+                note(d, "  found by Brent's method (to 0.5%%): %s: %s%s", describe(d, &e.last.place).chars,
+                     verdict(d, &e.last).chars, meets ? ": it takes it" : "");
             }
             if (meets)
                 return take_place(chosen, &e.last.place);
@@ -1058,19 +1057,19 @@ static bool surface_options(Decision *d, Search *search, const Hour *h, const Be
         const bool meets = consider_place(d, search, h, &place, &option);
         if (explaining(d))
         {
-            note(d, ("4. short of water only: the maximum shade, " + describe(d, &place) + ": " + verdict(d, &option) +
-                     (meets ? ": it takes it" : ""))
-                        .c_str());
+            note(d, "4. short of water only: the maximum shade, %s: %s%s", describe(d, &place).chars,
+                 verdict(d, &option).chars, meets ? ": it takes it" : "");
         }
         if (meets)
             return take_place(chosen, &place);
     }
     else if (explaining(d))
     {
-        note(d, (shade_max > shade_min
-                     ? "4. the shade is not tried (neither too hot, too cold nor short of water)"
-                     : "4. the shade cannot change this hour (minimum and maximum shade " + number(shade_min, 1) + "%)")
-                    .c_str());
+        if (shade_max > shade_min)
+            note(d, "4. the shade is not tried (neither too hot, too cold nor short of water)");
+        else
+            note(d, "4. the shade cannot change this hour (minimum and maximum shade %s%%)",
+                 number(shade_min, 1).chars);
     }
     return false;
 }
@@ -1079,23 +1078,23 @@ static bool water_options(Decision *d, Search *search, const Hour *h, const Beha
                           bool *dry)
 {
     if (!climate_water_present(d->places->climate, h->index))
-    { // the pond is dry
+    {
         if (explaining(d))
             note(d, "2. in the water: the pond is dry");
         return false;
     }
     const Place water = water_place(d, d->rules->water_depth_min);
     if (blocked_by_ice(d->animal, d->places->climate, h->index, &h->current, &water))
-    { // ice covers the pond, and the animal is not in it
+    {
         if (explaining(d))
             note(d, "2. in the water: ice covers the pond");
         return false;
     }
-    // 2. staying in the water, at its depth within the range (from elsewhere: the usual depth)
-    const Place &current = h->current;
-    const bool in_water = current.microhabitat.kind == MicrohabitatKind_water;
+    // 2. staying, at its depth within the range (from elsewhere: the usual depth)
+    const Place *current = &h->current;
+    const bool in_water = current->microhabitat.kind == MicrohabitatKind_water;
     const f64 depth =
-        in_water ? minimum(maximum(current.water_depth_fraction, d->rules->water_depth_min), d->rules->water_depth_max)
+        in_water ? minimum(maximum(current->water_depth_fraction, d->rules->water_depth_min), d->rules->water_depth_max)
                  : d->animal->parameters.water_depth_fraction;
     const Place base = water_place(d, depth);
     BehaviourOption base_option = {};
@@ -1104,18 +1103,16 @@ static bool water_options(Decision *d, Search *search, const Hour *h, const Beha
     {
         base_option = *usual;
         if (explaining(d))
-            note(d, ("2. in the water, staying: " + describe(d, &base) + " is its usual place, predicted in step 1")
-                        .c_str());
+            note(d, "2. in the water, staying: %s is its usual place, predicted in step 1", describe(d, &base).chars);
     }
     else
     {
         const bool meets = consider_place(d, search, h, &base, &base_option);
         if (explaining(d))
         {
-            note(d, (std::string("2. in the water, ") +
-                     (in_water ? "staying where it is, " : "from elsewhere, at its usual depth, ") +
-                     describe(d, &base) + ": " + verdict(d, &base_option) + (meets ? ": it takes it" : ""))
-                        .c_str());
+            note(d, "2. in the water, %s%s: %s%s",
+                 in_water ? "staying where it is, " : "from elsewhere, at its usual depth, ", describe(d, &base).chars,
+                 verdict(d, &base_option).chars, meets ? ": it takes it" : "");
         }
         if (meets)
             return take_place(chosen, &base);
@@ -1126,26 +1123,24 @@ static bool water_options(Decision *d, Search *search, const Hour *h, const Beha
                       base_option.temperature_predicted_C < d->rules->target_low_C - thermal_tolerance_C;
     *dry = *dry || (d->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0);
 
-    // 3. the depth that brings the temperature to the edge of the target range: the depth
-    // fraction d at which T(t + dt; d) = T_high (too hot) or T_low (too cold), found by
-    // Brent's method between the shallowest and the deepest depth the animal reaches
+    // 3. the depth d with T(t + dt; d) = T_high (hot) or T_low (cold), by Brent's method
     d->step = "3 water: depth";
     if (d->rules->water_depth_max > d->rules->water_depth_min && (hot || cold))
     {
         const f64 edge = hot ? d->rules->target_high_C : d->rules->target_low_C;
-        EdgeSearch e = {d, search, h, nullptr, edge, {}};
+        EdgeSearch e = {d, search, h, 0, edge, {}};
         const f64 at_shallowest = depth_excess(&e, d->rules->water_depth_min);
         const BehaviourOption shallowest = e.last;
         const f64 at_deepest = depth_excess(&e, d->rules->water_depth_max);
         const BehaviourOption deepest = e.last;
         if (explaining(d))
         {
-            note(d, ("3. the depth, between " + number(d->rules->water_depth_min, 3) + " and " +
-                     number(d->rules->water_depth_max, 3) +
-                     " (water_depth_range), at which the predicted temperature is at the " + (hot ? "upper" : "lower") +
-                     " edge, " + degrees(edge) + ": shallowest " + degrees(shallowest.temperature_predicted_C) +
-                     ", deepest " + degrees(deepest.temperature_predicted_C))
-                        .c_str());
+            note(d,
+                 "3. the depth, between %s and %s (water_depth_range), at which the predicted temperature is at the %s "
+                 "edge, %s: shallowest %s, deepest %s",
+                 number(d->rules->water_depth_min, 3).chars, number(d->rules->water_depth_max, 3).chars,
+                 hot ? "upper" : "lower", degrees(edge).chars, degrees(shallowest.temperature_predicted_C).chars,
+                 degrees(deepest.temperature_predicted_C).chars);
         }
         if (at_shallowest * at_deepest < 0.0)
         {
@@ -1156,9 +1151,8 @@ static bool water_options(Decision *d, Search *search, const Hour *h, const Beha
             const bool meets = acceptable(&e.last);
             if (explaining(d))
             {
-                note(d, ("  found by Brent's method (to 0.005): " + describe(d, &e.last.place) + ": " +
-                         verdict(d, &e.last) + (meets ? ": it takes it" : ""))
-                            .c_str());
+                note(d, "  found by Brent's method (to 0.005): %s: %s%s", describe(d, &e.last.place).chars,
+                     verdict(d, &e.last).chars, meets ? ": it takes it" : "");
             }
             if (meets)
                 return take_place(chosen, &e.last.place);
@@ -1182,40 +1176,39 @@ static bool water_options(Decision *d, Search *search, const Hour *h, const Beha
     }
     else if (explaining(d))
     {
-        note(d, d->rules->water_depth_max > d->rules->water_depth_min
-                    ? "3. the depth is not tried (neither too hot nor too cold)"
-                    : "3. a single depth (water_depth_range): no thermoregulation in water");
+        note(d, "%s",
+             d->rules->water_depth_max > d->rules->water_depth_min
+                 ? "3. the depth is not tried (neither too hot nor too cold)"
+                 : "3. a single depth (water_depth_range): no thermoregulation in water");
     }
     return false;
 }
 
-// the period of an hour: night without global solar radiation, twilight with light but the
-// sun below the horizon (zenith angle >= 90 degrees), otherwise day
+// night: no global radiation; twilight: light with the sun below the horizon; else day
 static bool in_active_period(Decision *d, u64 hour)
 {
-    const Microclimate &m = *d->places->climate;
-    const std::vector<u32> &periods = d->animal->options.active_periods;
-    if (m.solar_global_W_m2[hour] <= 0.0)
-        return has(&periods, ActivePeriod_night);
-    if (m.zenith_deg[hour] >= 90.0)
-        return has(&periods, ActivePeriod_twilight); // light, sun below the horizon
-    return has(&periods, ActivePeriod_day);
+    const Microclimate *m = d->places->climate;
+    const OptionList *periods = &d->animal->options.active_periods;
+    if (m->solar_global_W_m2.values[hour] <= 0.0)
+        return has(periods, ActivePeriod_night);
+    if (m->zenith_deg.values[hour] >= 90.0)
+        return has(periods, ActivePeriod_twilight);
+    return has(periods, ActivePeriod_day);
 }
 
 static f64 soil_temperature_C(Decision *d, const Microhabitat *retreat, u64 hour)
 {
-    const Microclimate &m = *d->places->climate;
-    const SoilProfile &soil = retreat->shaded_ground ? m.shaded_soil : m.open_soil;
-    return node_value(&soil.temperature_C, retreat->node, hour);
+    const Microclimate *m = d->places->climate;
+    const SoilProfile *soil = &(retreat->shaded_ground ? m->shaded_soil : m->open_soil);
+    return node_value(&soil->temperature_C, retreat->node, hour);
 }
 
 static bool in_threshold_active_period(Decision *d, u64 hour)
 {
-    // an animal that is active only at twilight may be at the surface at every hour (the
-    // activity periods are checked for a diurnal animal, a nocturnal one, and one with none,
-    // and this case is none of them)
-    const std::vector<u32> &periods = d->animal->options.active_periods;
-    if (has(&periods, ActivePeriod_twilight) && !has(&periods, ActivePeriod_day) && !has(&periods, ActivePeriod_night))
+    // NicheMapR: an animal active only at twilight may be at the surface at every hour (its
+    // checks cover diurnal, nocturnal and none)
+    const OptionList *periods = &d->animal->options.active_periods;
+    if (has(periods, ActivePeriod_twilight) && !has(periods, ActivePeriod_day) && !has(periods, ActivePeriod_night))
     {
         return true;
     }
@@ -1224,50 +1217,48 @@ static bool in_threshold_active_period(Decision *d, u64 hour)
 
 static Place burrow_by_soil_temperature(Decision *d, u64 hour)
 {
-    // the shallowest retreat whose soil is between CT_min and CT_max - (CT_max - VT_max) / 2,
-    // or the deepest one (one ground per depth: open before shaded)
+    // NicheMapR's SELDEP.f: the shallowest retreat with soil within CT_min and
+    // CT_max - (CT_max - VT_max) / 2, else the deepest (open ground before shaded)
     const f64 lowest = d->animal->parameters.temperature_critical_min_C;
     const f64 highest =
         d->animal->parameters.temperature_critical_max_C -
         0.5 * (d->animal->parameters.temperature_critical_max_C - d->animal->parameters.temperature_voluntary_max_C);
     Place place = {};
     place.posture = d->animal->default_posture;
-    place.microhabitat = d->rules->retreats.back();
+    place.microhabitat = d->rules->retreats[d->rules->retreat_count - 1];
     if (explaining(d))
     {
-        note(d, ("shelter (behaviour_shelter = thresholds, NicheMapR's SELDEP.f): the shallowest retreat whose soil is "
-                 "between "
-                 "CT_min " +
-                 degrees(lowest) + " and CT_max - (CT_max - VT_max) / 2 = " + degrees(highest) + ", or the deepest")
-                    .c_str());
+        note(d,
+             "shelter (behaviour_shelter = thresholds, NicheMapR's SELDEP.f): the shallowest retreat whose soil is "
+             "between CT_min %s and CT_max - (CT_max - VT_max) / 2 = %s, or the deepest",
+             degrees(lowest).chars, degrees(highest).chars);
     }
     bool found = false;
-    for (const Microhabitat &retreat : d->rules->retreats)
+    for (u64 retreat_index = 0; retreat_index < d->rules->retreat_count; ++retreat_index)
     {
-        const f64 soil = soil_temperature_C(d, &retreat, hour);
+        const Microhabitat *retreat = &d->rules->retreats[retreat_index];
+        const f64 soil = soil_temperature_C(d, retreat, hour);
         const bool within = soil > lowest && soil < highest;
         if (explaining(d))
         {
             Place at = place;
-            at.microhabitat = retreat;
-            note(d, ("  " + describe(d, &at) + ": soil " + degrees(soil) +
-                     (within ? ", within: it takes it" : ", outside"))
-                        .c_str());
+            at.microhabitat = *retreat;
+            note(d, "  %s: soil %s%s", describe(d, &at).chars, degrees(soil).chars,
+                 within ? ", within: it takes it" : ", outside");
         }
         if (within)
         {
-            place.microhabitat = retreat;
+            place.microhabitat = *retreat;
             found = true;
             break;
         }
     }
     if (explaining(d) && !found)
-        note(d, ("  none is within: the deepest, " + describe(d, &place)).c_str());
+        note(d, "  none is within: the deepest, %s", describe(d, &place).chars);
     return place;
 }
 
-// T_ss at a trial shade (at the surface, in the posture given) above the target; below: the
-// target above T_ss
+// T_ss - target at a trial shade (below: target - T_ss)
 struct SteadyExcess
 {
     Decision *d;
@@ -1285,30 +1276,27 @@ static f64 steady_excess(void *data, f64 shade)
     return e->below ? e->target - steady : steady - e->target;
 }
 
-// the steady-state body temperature at a place
 static f64 steady_temperature(Decision *d, const Hour *h, const Place *place)
 {
     return predict_steady(d, h, place).temperature_steady_C;
 }
 
-// an hour of the threshold rules: what its steps share
 struct ThresholdHour
 {
     Decision *d;
     const Hour *h;
     bool can_burrow;
     f64 minimum, maximum; // the shade of the hour (%)
-    Posture usual;        // of the parameters
+    Posture usual;
     bool orientable;
-    Place open;    // in the open in the posture of the parameters
+    Place open;    // in the open, usual posture
     Place start;   // in the open, in the posture the hour starts in
     bool carried;  // the start is in the cold posture of the last hour
     f64 at_start;  // T_ss at the start
-    f64 in_open_C; // T_ss in the open in the posture of the parameters; NaN until predicted
+    f64 in_open_C; // T_ss at `open`; NaN until predicted
 };
 
-// where it goes when the rules send it underground; without retreats, the surface place
-// reached so far
+// without retreats, the surface place reached so far
 static Place underground_or(ThresholdHour *t, const Place *at_surface)
 {
     Decision *d = t->d;
@@ -1319,12 +1307,12 @@ static Place underground_or(ThresholdHour *t, const Place *at_surface)
         return shelter(d, t->h);
     }
     if (explaining(d))
-        note(d, ("it would go underground, but has no retreats: it stays at " + describe(d, at_surface)).c_str());
+        note(d, "it would go underground, but has no retreats: it stays at %s", describe(d, at_surface).chars);
     return *at_surface;
 }
 
-// the least shade, in steps of shade_step_percent from the minimum, at which T_ss is at most
-// the target (below: at least), given that the minimum misses it and the maximum does not
+// NicheMapR's SHADEADJUST.f: the least shade, in steps of shade_step_percent, with T_ss at most
+// the target (below: at least); the minimum must miss it and the maximum not
 static Place least_shade(ThresholdHour *t, const Posture *posture, bool below, f64 target, f64 at_minimum,
                          f64 at_maximum)
 {
@@ -1334,7 +1322,7 @@ static Place least_shade(ThresholdHour *t, const Posture *posture, bool below, f
     SteadyExcess e = {d, t->h, posture, target, below};
     f64 shade = brent_root(steady_excess, &e, shade_min, at_minimum, shade_max, at_maximum, 0.1);
     const f64 step = d->animal->parameters.shade_step_percent;
-    // rounded up to the steps: s = s_min + step ceil((s - s_min) / step)
+    // s = s_min + step ceil((s - s_min) / step)
     if (step > 0.0)
     {
         shade = minimum(shade_max, shade_min + step * ceil((shade - shade_min) / step - 1e-9));
@@ -1344,17 +1332,15 @@ static Place least_shade(ThresholdHour *t, const Posture *posture, bool below, f
     const Place place = surface_place(shade, posture);
     if (explaining(d))
     {
-        note(d, ("  the least shade, in steps of shade_step_percent " + number(step, 1) +
-                 "% from the minimum (NicheMapR's SHADEADJUST.f; the crossing found by Brent's method and rounded up "
-                 "to a step): " +
-                 describe(d, &place) + ": it takes it")
-                    .c_str());
+        note(d,
+             "  the least shade, in steps of shade_step_percent %s%% from the minimum (NicheMapR's SHADEADJUST.f; the "
+             "crossing found by Brent's method and rounded up to a step): %s: it takes it",
+             number(step, 1).chars, describe(d, &place).chars);
     }
     return place;
 }
 
-// T_ss in the open in the posture of the parameters (the start, unless the start is in the
-// cold posture), predicted once
+// predicted once
 static f64 in_open(ThresholdHour *t)
 {
     Decision *d = t->d;
@@ -1365,15 +1351,13 @@ static f64 in_open(ThresholdHour *t)
         d->step = "open, usual posture";
         t->in_open_C = steady_temperature(d, t->h, &t->open);
         if (explaining(d))
-            note(d, ("  in the open in the posture of the parameters, " + describe(d, &t->open) + ": T_ss " +
-                     degrees(t->in_open_C))
-                        .c_str());
+            note(d, "  in the open in the posture of the parameters, %s: T_ss %s", describe(d, &t->open).chars,
+                 degrees(t->in_open_C).chars);
     }
     return t->in_open_C;
 }
 
-// too cold (below T_B_min): normal to the sun, and pressed against the ground if it is
-// warmer than the body; an animal already in that posture keeps it
+// below T_B_min: normal to the sun, pressed against warmer ground; kept once taken
 static Posture cold_posture(ThresholdHour *t)
 {
     Decision *d = t->d;
@@ -1389,20 +1373,21 @@ static Posture cold_posture(ThresholdHour *t)
         posture.body_state = d->animal->options.pressed_state;
     if (explaining(d))
     {
-        note(d,
-             (std::string("  too cold: ") +
-              (t->orientable ? "it turns normal to the sun" : "the orientation does not matter (silhouette = zenith)") +
-              (pressed ? "; the ground, " + degrees(c.temperature_substrate_C) +
-                             ", is warmer than T_ss: pressed against it (body state pressed, contact x " +
-                             number(d->animal->options.body_states[d->animal->options.pressed_state].contact, 2) + ")"
-                       : "; the ground, " + degrees(c.temperature_substrate_C) +
-                             ", is not warmer than T_ss: not pressed against it"))
-                 .c_str());
+        const char *turns =
+            t->orientable ? "it turns normal to the sun" : "the orientation does not matter (silhouette = zenith)";
+        if (pressed)
+            note(d,
+                 "  too cold: %s; the ground, %s, is warmer than T_ss: pressed against it (body state pressed, "
+                 "contact x %s)",
+                 turns, degrees(c.temperature_substrate_C).chars,
+                 number(d->animal->options.body_states[d->animal->options.pressed_state].contact, 2).chars);
+        else
+            note(d, "  too cold: %s; the ground, %s, is not warmer than T_ss: not pressed against it", turns,
+                 degrees(c.temperature_substrate_C).chars);
     }
     return posture;
 }
 
-// the temperature in the open in the cold posture
 static f64 facing_temperature(ThresholdHour *t, const Place *facing)
 {
     Decision *d = t->d;
@@ -1410,34 +1395,32 @@ static f64 facing_temperature(ThresholdHour *t, const Place *facing)
     const f64 temperature =
         same_posture(&facing->posture, &t->start.posture) ? t->at_start : steady_temperature(d, t->h, facing);
     if (explaining(d))
-        note(d, ("  " + describe(d, facing) + ": T_ss " + degrees(temperature)).c_str());
+        note(d, "  %s: T_ss %s", describe(d, facing).chars, degrees(temperature).chars);
     return temperature;
 }
 
 static Place choose_by_thresholds(Decision *d, const Hour *h)
 {
-    const Parameters &p = d->animal->parameters;
+    const Parameters *p = &d->animal->parameters;
     if (explaining(d))
     {
         note(d,
-             ("the threshold rules (behaviour_active = thresholds, NicheMapR's ECTOTHERM.f and THERMO.f): each option "
-              "is "
-              "judged by its steady-state body temperature T_ss in the conditions of the start of the hour; T_pref " +
-              degrees(p.temperature_preferred_C) + ", VT_min " + degrees(p.temperature_voluntary_min_C) + ", VT_max " +
-              degrees(p.temperature_voluntary_max_C) + ", T_B_min " + degrees(p.temperature_basking_min_C) +
-              ", T_RB_min " + degrees(p.temperature_emergence_min_C))
-                 .c_str());
+             "the threshold rules (behaviour_active = thresholds, NicheMapR's ECTOTHERM.f and THERMO.f): each option "
+             "is judged by its steady-state body temperature T_ss in the conditions of the start of the hour; T_pref "
+             "%s, VT_min %s, VT_max %s, T_B_min %s, T_RB_min %s",
+             degrees(p->temperature_preferred_C).chars, degrees(p->temperature_voluntary_min_C).chars,
+             degrees(p->temperature_voluntary_max_C).chars, degrees(p->temperature_basking_min_C).chars,
+             degrees(p->temperature_emergence_min_C).chars);
     }
-    // 1. an animal in a burrow colder than T_RB_min stays underground
+    // 1. NicheMapR's emergence: in a burrow colder than T_RB_min, stay underground
     if (h->current.microhabitat.kind == MicrohabitatKind_retreat)
     {
         const f64 soil = soil_temperature_C(d, &h->current.microhabitat, h->index);
-        const bool stays = soil < p.temperature_emergence_min_C;
+        const bool stays = soil < p->temperature_emergence_min_C;
         if (explaining(d))
         {
-            note(d, ("1. emergence: in " + describe(d, &h->current) + ", whose soil is " + degrees(soil) +
-                     (stays ? ", below T_RB_min: it stays underground" : ", at least T_RB_min: it may come out"))
-                        .c_str());
+            note(d, "1. emergence: in %s, whose soil is %s%s", describe(d, &h->current).chars, degrees(soil).chars,
+                 stays ? ", below T_RB_min: it stays underground" : ", at least T_RB_min: it may come out");
         }
         if (stays)
             return shelter(d, h);
@@ -1446,28 +1429,24 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
     {
         note(d, "1. emergence: not in a retreat");
     }
-    // 2. outside its active periods it goes underground (without retreats it stays at the
-    // surface and thermoregulates there)
+    // 2. outside its active periods, underground (without retreats, at the surface)
     const bool can_burrow = can_shelter(d);
     const bool active_period = in_threshold_active_period(d, h->index);
     if (explaining(d))
     {
         const bool twilight_only = active_period && !in_active_period(d, h->index);
-        note(d, (std::string("2. activity period: ") +
-                 (twilight_only   ? "active only at twilight, so at every hour (NicheMapR's checks)"
-                  : active_period ? "an active period"
-                                  : "not an active period") +
-                 (!active_period ? (can_burrow ? ": it goes underground" : ": without retreats it stays at the surface")
-                                 : ""))
-                    .c_str());
+        note(d, "2. activity period: %s%s",
+             twilight_only   ? "active only at twilight, so at every hour (NicheMapR's checks)"
+             : active_period ? "an active period"
+                             : "not an active period",
+             !active_period ? (can_burrow ? ": it goes underground" : ": without retreats it stays at the surface")
+                            : "");
     }
     if (can_burrow && !active_period)
         return shelter(d, h);
-    // 2b. a satiated animal (DEB stomach) goes to the burrow of rule 1 unless its body
-    // temperature has reached T_pref and T_RB_min; then it thermoregulates as usual, without
-    // foraging (NicheMapR's satiation)
+    // 2b. NicheMapR's satiation: underground unless T_b has reached T_pref and T_RB_min
     if (can_burrow && d->memory->satiated &&
-        (h->temperature_core_C < p.temperature_preferred_C || h->temperature_core_C < p.temperature_emergence_min_C))
+        (h->temperature_core_C < p->temperature_preferred_C || h->temperature_core_C < p->temperature_emergence_min_C))
     {
         if (explaining(d))
             note(d, "2b. satiated, and its body below T_pref or T_RB_min: it goes underground");
@@ -1477,41 +1456,37 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
         note(d, "2b. satiated, but its body has reached T_pref and T_RB_min: it thermoregulates without foraging");
 
     // 3. at the surface, in the open
-    const Microclimate &climate = *d->places->climate;
-    const f64 shade_min = climate.shade_min_percent[h->index], shade_max = climate.shade_max_percent[h->index];
+    const Microclimate *climate = d->places->climate;
+    const f64 shade_min = climate->shade_min_percent.values[h->index],
+              shade_max = climate->shade_max_percent.values[h->index];
     const Posture usual = d->animal->default_posture;
     const bool orientable = orientation_matters(&d->animal->options);
     const Place open = surface_place(shade_min, &usual);
-    const f64 basking = p.temperature_basking_min_C;
-    // the posture is not reset at the start of an hour: an animal that turned normal to the
-    // sun because it was cold keeps that posture (and its contact) until its body reaches
-    // VT_min. The hour starts in the open in that posture, or in the posture of the
-    // parameters.
+    const f64 basking = p->temperature_basking_min_C;
+    // NicheMapR does not reset the posture: the cold posture is kept until T_b reaches VT_min
     const bool carried = h->current.microhabitat.kind == MicrohabitatKind_surface &&
                          h->current.posture.orientation == Orientation_normal_to_sun &&
                          !same_posture(&h->current.posture, &usual) &&
-                         h->temperature_core_C < p.temperature_voluntary_min_C;
+                         h->temperature_core_C < p->temperature_voluntary_min_C;
     const Place start = carried ? surface_place(shade_min, &h->current.posture) : open;
     d->step = "start";
     const f64 at_start = steady_temperature(d, h, &start);
     if (explaining(d))
     {
-        note(d, ("3. the start: " + describe(d, &start) +
-                 (carried ? " (it keeps the cold posture of the last hour, its body being still below VT_min)" : "") +
-                 ": T_ss " + degrees(at_start))
-                    .c_str());
+        note(d, "3. the start: %s%s: T_ss %s", describe(d, &start).chars,
+             carried ? " (it keeps the cold posture of the last hour, its body being still below VT_min)" : "",
+             degrees(at_start).chars);
     }
     ThresholdHour hour = {d,          h,    can_burrow, shade_min, shade_max, usual,
                           orientable, open, start,      carried,   at_start,  NAN};
 
-    if (climate.zenith_deg[h->index] >= 90.0)
+    if (climate->zenith_deg.values[h->index] >= 90.0)
     {
-        // sun below the horizon: it stays between T_B_min and VT_max;
-        // too hot, it goes underground; too cold, it turns normal to the sun, then takes the
-        // least shade (less cold sky) that brings it to T_B_min, else goes underground
+        // sun below the horizon: stay within T_B_min to VT_max; too hot, underground; too cold,
+        // normal to the sun, then the least shade (less cold sky) reaching T_B_min, else underground
         if (explaining(d))
             note(d, "4. the sun is at or below the horizon: it stays between T_B_min and VT_max");
-        if (at_start >= p.temperature_voluntary_max_C)
+        if (at_start >= p->temperature_voluntary_max_C)
         {
             if (explaining(d))
                 note(d, "  T_ss is at least VT_max: too hot");
@@ -1539,9 +1514,10 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
             const f64 at_maximum = basking - steady_temperature(d, h, &most_shaded);
             if (explaining(d))
             {
-                note(d, ("  below T_B_min; shade reduces the radiation to the cold night sky: at the maximum shade " +
-                         number(shade_max, 1) + "%, T_ss " + degrees(basking - at_maximum))
-                            .c_str());
+                note(d,
+                     "  below T_B_min; shade reduces the radiation to the cold night sky: at the maximum shade %s%%, "
+                     "T_ss %s",
+                     number(shade_max, 1).chars, degrees(basking - at_maximum).chars);
             }
             if (at_maximum <= 0.0)
                 return least_shade(&hour, &facing, true, basking, basking - facing_open_temperature, at_maximum);
@@ -1554,42 +1530,38 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
         return underground_or(&hour, &facing_open);
     }
 
-    // sun above the horizon: it stays between T_B_min (basking below
-    // VT_min) and T_pref
+    // sun above the horizon: stay within T_B_min (basking below VT_min) to T_pref
     if (explaining(d))
         note(d, "4. the sun is above the horizon: it stays between T_B_min and T_pref (basking below VT_min)");
-    if (at_start >= basking && at_start <= p.temperature_preferred_C)
+    if (at_start >= basking && at_start <= p->temperature_preferred_C)
     {
         if (explaining(d))
         {
-            note(d, (std::string("  T_ss is between T_B_min and T_pref: it stays at the start, ") +
-                     (at_start < p.temperature_voluntary_min_C ? "basking (below VT_min)" : "foraging"))
-                        .c_str());
+            note(d, "  T_ss is between T_B_min and T_pref: it stays at the start, %s",
+                 at_start < p->temperature_voluntary_min_C ? "basking (below VT_min)" : "foraging");
         }
         return start;
     }
-    if (at_start > p.temperature_preferred_C)
+    if (at_start > p->temperature_preferred_C)
     {
-        // too hot, from the posture of the parameters: parallel to the sun first (only above
-        // VT_max and not from the cold posture), then shade
+        // too hot: parallel to the sun (above VT_max, not from the cold posture), then shade
         if (explaining(d))
             note(d, "  T_ss is above T_pref: too hot");
         const f64 hot = in_open(&hour);
-        if (carried && hot <= p.temperature_preferred_C)
-        { // back to the usual posture, one step of shade
+        if (carried && hot <= p->temperature_preferred_C)
+        { // as NicheMapR: back to the usual posture, one step of shade
             const Place place =
-                surface_place(minimum(shade_max, shade_min + maximum(p.shade_step_percent, 0.0)), &usual);
+                surface_place(minimum(shade_max, shade_min + maximum(p->shade_step_percent, 0.0)), &usual);
             if (explaining(d))
             {
-                note(d, ("  in the posture of the parameters it is at most T_pref: as NicheMapR, back to that posture "
-                         "with one step "
-                         "of shade, " +
-                         describe(d, &place))
-                            .c_str());
+                note(d,
+                     "  in the posture of the parameters it is at most T_pref: as NicheMapR, back to that posture with "
+                     "one step of shade, %s",
+                     describe(d, &place).chars);
             }
             return place;
         }
-        if (!carried && hot > p.temperature_voluntary_max_C && orientable)
+        if (!carried && hot > p->temperature_voluntary_max_C && orientable)
         {
             Place parallel = open;
             parallel.posture.orientation = Orientation_parallel_to_sun;
@@ -1597,12 +1569,11 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
             const f64 t = steady_temperature(d, h, &parallel);
             if (explaining(d))
             {
-                note(d, ("  above VT_max: it turns parallel to the sun, " + describe(d, &parallel) + ": T_ss " +
-                         degrees(t) +
-                         (t <= p.temperature_preferred_C ? ", at most T_pref: it takes it" : ", still above T_pref"))
-                            .c_str());
+                note(d, "  above VT_max: it turns parallel to the sun, %s: T_ss %s%s", describe(d, &parallel).chars,
+                     degrees(t).chars,
+                     t <= p->temperature_preferred_C ? ", at most T_pref: it takes it" : ", still above T_pref");
             }
-            if (t <= p.temperature_preferred_C)
+            if (t <= p->temperature_preferred_C)
                 return parallel;
         }
         if (shade_max > shade_min)
@@ -1611,16 +1582,15 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
             d->step = "maximum shade";
             const f64 at_maximum = steady_temperature(d, h, &most_shade);
             if (explaining(d))
-                note(d,
-                     ("  at the maximum shade, " + describe(d, &most_shade) + ": T_ss " + degrees(at_maximum)).c_str());
-            // the least shade at which T_ss is at most T_pref
-            if (at_maximum <= p.temperature_preferred_C)
+                note(d, "  at the maximum shade, %s: T_ss %s", describe(d, &most_shade).chars,
+                     degrees(at_maximum).chars);
+            if (at_maximum <= p->temperature_preferred_C)
             {
-                return least_shade(&hour, &usual, false, p.temperature_preferred_C, hot - p.temperature_preferred_C,
-                                   at_maximum - p.temperature_preferred_C);
+                return least_shade(&hour, &usual, false, p->temperature_preferred_C, hot - p->temperature_preferred_C,
+                                   at_maximum - p->temperature_preferred_C);
             }
-            // at maximum shade it tolerates up to VT_max
-            if (at_maximum <= p.temperature_voluntary_max_C)
+            // at maximum shade it tolerates up to VT_max (NicheMapR raises TPREF up to TMAXPR)
+            if (at_maximum <= p->temperature_voluntary_max_C)
             {
                 if (explaining(d))
                     note(d, "  above T_pref but at most VT_max: it tolerates it at the maximum shade (NicheMapR raises "
@@ -1630,7 +1600,7 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
             if (explaining(d))
                 note(d, "  above VT_max even at the maximum shade");
         }
-        else if (hot <= p.temperature_voluntary_max_C)
+        else if (hot <= p->temperature_voluntary_max_C)
         {
             if (explaining(d))
                 note(d, "  the shade cannot change this hour, and T_ss is at most VT_max: it stays in the open");
@@ -1656,9 +1626,9 @@ static Place choose_by_thresholds(Decision *d, const Hour *h)
     }
     if (explaining(d))
     {
-        note(d, same_posture(&facing.posture, &start.posture)
-                    ? "  it is already in that posture, and still below T_B_min"
-                    : "  still below T_B_min");
+        note(d, "%s",
+             same_posture(&facing.posture, &start.posture) ? "  it is already in that posture, and still below T_B_min"
+                                                           : "  still below T_B_min");
     }
     return underground_or(&hour, &facing);
 }
@@ -1683,11 +1653,7 @@ static Place choose_place(const BehaviourRules *rules, BehaviourMemory *memory, 
     const BodyNodes no_nodes = no_body_nodes;
     if (!nodes)
         nodes = &no_nodes;
-    // room for the most a decision holds: a posture for each body state and a place for each
-    // refuge and the usual place, each array aligned
-    reserve_arena(&memory->scratch, sizeof(Posture) * (animal->options.body_states.size() + 1) +
-                                        sizeof(Place) * (rules->refuges.size() + 1) + 2 * arena_alignment);
-    TemporaryMemory temporary = begin_temporary_memory(&memory->scratch);
+    TemporaryMemory temporary = begin_temporary_memory(memory->arena);
     Decision d = {rules, memory, animal, inputs, places, rows, ""};
     const Place chosen =
         choose(&d, hour, time_s, next_time_s, temperature_core_C, body_mass_kg, current, time_since_contact_s, nodes);

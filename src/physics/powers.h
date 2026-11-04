@@ -1,6 +1,4 @@
-// Small powers written as multiplications and roots: the same values as pow() to within a
-// few units in the last place, at a fraction of its cost (pow is a general routine for any
-// exponent).
+// Small powers as multiplications and roots: as pow() to within a few ulp, much cheaper.
 
 #ifndef ECTOPHYS_PHYSICS_POWERS_H
 #define ECTOPHYS_PHYSICS_POWERS_H
