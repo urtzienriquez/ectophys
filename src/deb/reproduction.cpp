@@ -2,6 +2,7 @@
 #include "../core/types.h"
 #include "../core/errors.h"
 
+#include <assert.h>
 #include <math.h>
 
 #include "../core/text.h"
@@ -78,9 +79,16 @@ static s32 calendar_day(const Cue *cue, bool south)
             return south ? 173 : 357;
         case CueKind_spring_equinox:
             return south ? 266 : 80;
-        default:
-            return 0;
+        case CueKind_always:
+        case CueKind_never:
+        case CueKind_warm:
+        case CueKind_cool:
+        case CueKind_buffer_empty:
+        case CueKind_count:
+            assert(false && "not a calendar cue"); // the callers check is_calendar()
+            break;
     }
+    return 0;
 }
 
 static bool south_of_equator(const Cue *cue, f64 latitude_deg)
@@ -233,6 +241,7 @@ static bool cue_fires(const Cue *cue, const BreedingContext *c)
         case CueKind_buffer_empty:
             return c->buffer_exhausted;
         case CueKind_count:
+            assert(false && "not a cue");
             break;
     }
     return false;

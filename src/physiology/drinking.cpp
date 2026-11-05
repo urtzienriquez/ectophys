@@ -2,6 +2,7 @@
 #include "../core/types.h"
 #include "../core/errors.h"
 
+#include <assert.h>
 #include <math.h>
 
 #include "../physics/air_properties.h"
@@ -112,6 +113,7 @@ static Numbers drinking_water_by_hour(const Parameters *p, const ModelOptions *o
                 break;
             }
             case DrinkingWater_count:
+                assert(false && "not a drinking_water value");
                 break;
         }
     }

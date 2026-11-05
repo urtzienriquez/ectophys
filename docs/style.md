@@ -108,6 +108,13 @@ Performance gives the rules that keep the model fast.
   the stages of a life cycle are one too (`core/life_cycle.h`).
 - A text is resolved once, before the run, by `choose()`, which also writes the error that lists
   the allowed values; the run switches on enums, never on text. A new value is one entry and a case.
+- A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value
+  that has no case. A case that cannot happen (`MicrohabitatKind_count`, a value the callers
+  exclude) is listed too, with `assert(false && "...")` and the same result as before, so that
+  the debug build stops there and the release builds carry on.
+- A kind and its data are one struct: a tag beside the fields of every kind (`Microhabitat`,
+  `Cue`, `Place`), dispatched with a `switch` on the tag. The fields are few and small, so there
+  is no `union`: a read of its wrong member would go unnoticed.
 
 ## Arguments
 

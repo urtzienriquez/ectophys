@@ -724,6 +724,7 @@ static bool choose_shelter(Decision *d, Search *search, const Hour *h, bool dry,
             *chosen = burrow_by_soil_temperature(d, h->index);
             return true;
         case BehaviourShelter_count:
+            assert(false && "not a behaviour_shelter value");
             break;
     }
     return false;

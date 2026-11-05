@@ -361,6 +361,7 @@ static EnvironmentRow place_row(const Microclimate *m, const Microhabitat *place
             row = water_row(m, i, position, water);
             break;
         case MicrohabitatKind_count:
+            assert(false && "not a microhabitat");
             break;
     }
     if (has(&m->day_of_year))
