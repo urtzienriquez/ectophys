@@ -87,7 +87,7 @@ Names say what a value is and group with the part of the model it belongs to:
   `water_potential`, `silhouette`, `thermal_layers`, `appendages`, `skin_regions`, `turbulence`,
   `sky_radiation`, `behaviour_active`, `behaviour_shelter` (names). A choice
   of formulation or rule set is always a name, so that a new one is added without changing
-  the old ones (a value in its list in `core/options.h` and a case in its module).
+  the old ones (a value in its list in `parameters/options.h` and a case in its module).
 - The unit is the suffix (`_C`, `_s`, `_g`, `_W`, `_g_min`, `_percent`, `_J_kg`, ...);
   fractions and coefficients have none. A rate and its total since the start differ only
   by the unit: `evaporation_g_min` and `evaporation_g`.
@@ -461,6 +461,6 @@ mode. The comparison with NicheMapR's DEB model is in
   `deb=std` (or `deb=romoli`) adds the energy budget in any mode.
 - `geometry` and `core_from_skin`, before the files, are the two calculations that are not
   runs (for `geometry`, ENVIRONMENT_CSV may be `-`, or give a column `standard_mass_g`).
-- ENVIRONMENT_CSV columns are documented in `src/io/environment.h` (SI units).
+- ENVIRONMENT_CSV columns are documented in `src/environment/conditions.h` (SI units).
 - OUTPUT_CSV gets the same columns as `run_model()`; `OUTPUT_CSV.info` records the
   parameters used and whether the animal reached lethal dehydration.

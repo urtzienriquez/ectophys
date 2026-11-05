@@ -6,9 +6,9 @@
 #ifndef ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../core/options.h"
+#include "../parameters/options.h"
 
 struct LiquidWater
 {

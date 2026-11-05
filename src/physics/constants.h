@@ -1,10 +1,10 @@
 // Physical constants and conversion factors.
-// SI units (m, kg, s, J, W, Pa, deg C); Tracy's (1976) values are converted in io/parameters.h.
+// SI units (m, kg, s, J, W, Pa, deg C); Tracy's (1976) values are converted in parameters/parameters.h.
 
 #ifndef ECTOPHYS_PHYSICS_CONSTANTS_H
 #define ECTOPHYS_PHYSICS_CONSTANTS_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
 const f64 pi = 3.14159265358979323846;
 const f64 stefan_boltzmann_constant = 5.670367e-8; // sigma, W / (m2 K4)

@@ -41,10 +41,10 @@
 #ifndef ECTOPHYS_DEB_REPRODUCTION_H
 #define ECTOPHYS_DEB_REPRODUCTION_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../core/options.h"
-#include "../io/parameters.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
 
 struct DebState;
 
@@ -60,6 +60,14 @@ enum CueKind : u32
     CUE_KIND_VALUES(OPTION_VALUE) CueKind_count
 };
 const char *const cue_kind_names[] = {CUE_KIND_VALUES(OPTION_NAME)};
+// the cues allowed at the start and at the end of a season, in the order of the messages
+const CueKind start_cues[] = {
+    CueKind_always,         CueKind_day, CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
+    CueKind_spring_equinox, CueKind_warm};
+const CueKind end_cues[] = {
+    CueKind_never,          CueKind_day,  CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
+    CueKind_spring_equinox, CueKind_cool, CueKind_buffer_empty};
+
 // day of the year (day) or temperature, C (warm, cool)
 struct Cue
 {

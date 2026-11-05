@@ -14,7 +14,7 @@
 // Where long double is a double (ARM Macs, MSVC) the coefficients come out slightly
 // different and less accurate.
 
-#include "../src/core/types.h"
+#include "../src/base/types.h"
 
 #include <float.h>
 #include <math.h>

@@ -1,20 +1,12 @@
 #include "reproduction.h"
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <assert.h>
 #include <math.h>
 
-#include "../core/text.h"
+#include "../base/text.h"
 #include "energy_budget.h"
-
-// start cues, then end cues, in the order of the message
-const CueKind start_cues[] = {
-    CueKind_always,         CueKind_day, CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
-    CueKind_spring_equinox, CueKind_warm};
-const CueKind end_cues[] = {
-    CueKind_never,          CueKind_day,  CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
-    CueKind_spring_equinox, CueKind_cool, CueKind_buffer_empty};
 
 // a cue by name, among those allowed at the start or end
 static Cue parse_cue(const char *name, bool start, f64 day, f64 temperature_C, const char *parameter)

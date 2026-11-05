@@ -20,13 +20,13 @@
 #ifndef ECTOPHYS_NUMERICS_ODE_SOLVER_H
 #define ECTOPHYS_NUMERICS_ODE_SOLVER_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../core/arena.h"
-#include "../core/options.h"
+#include "../base/arena.h"
+#include "../parameters/options.h"
 #include "linear_algebra.h"
 
-// IntegrationMethod is an option family of core/options.h (the setting solver)
+// IntegrationMethod is an option family of parameters/options.h (the setting solver)
 
 // the body has at most 11
 const u64 ode_states_most = 16;

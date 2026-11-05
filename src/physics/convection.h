@@ -8,12 +8,12 @@
 #ifndef ECTOPHYS_PHYSICS_CONVECTION_H
 #define ECTOPHYS_PHYSICS_CONVECTION_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../body/geometry.h"
-#include "../core/options.h"
-#include "../io/environment.h"
-#include "../io/parameters.h"
+#include "../animal/geometry.h"
+#include "../parameters/options.h"
+#include "../environment/conditions.h"
+#include "../parameters/parameters.h"
 #include "air_properties.h"
 
 // tracy_frog: Sh = h_D L / D_a = a Re^b, Nu = h_c L / k_a = c Re^d, Re = v L / nu (Tracy Eqs.

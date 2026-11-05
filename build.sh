@@ -4,10 +4,10 @@
 # each build is one call of the compiler. The R interface (src/apps/r_interface.cpp) does the
 # same, compiled by R itself.
 #   ./build.sh              bin/ectophys
-#   ./build.sh profiler     bin/ectophys_profile, which reports where the time goes (src/core/profiler.h)
+#   ./build.sh profiler     bin/ectophys_profile, which reports where the time goes (src/base/profiler.h)
 #   ./build.sh debug        bin/ectophys_debug: unoptimised, with the asserts and the address and
 #                           undefined-behaviour sanitizers, which also see inside the arenas
-#                           (src/core/arena.h); the other builds compile the asserts out
+#                           (src/base/arena.h); the other builds compile the asserts out
 #   ./build.sh fit          bin/vapour_pressure_fit, which makes and checks the polynomial fit of
 #                           saturation_vapour_pressure() (tools/vapour_pressure_fit.cpp)
 #   ./build.sh clean        removes them

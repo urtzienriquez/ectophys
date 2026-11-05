@@ -6,72 +6,85 @@ is `paper/docs/ectophys_codebase.pdf`.
 
 ## Source layout
 
-The code is organised by topic, one folder per kind of process. Each file holds every
-formulation of its topic (for example all body shapes in `body/geometry.cpp`, both
-convection formulations in `physics/convection.cpp`). `physics/` has one file per
-exchange of heat or water between the animal and its surroundings; `physiology/` holds
-the properties of the animal itself.
+The folders follow the model from the outside in: what the animal experiences
+(`environment/`), what it is (`animal/`), how it exchanges heat and water with its
+surroundings (`physics/`), how those exchanges add up to its state (`balance/`), the
+properties of its body (`physiology/`), its energy budget (`deb/`) and its behaviour
+(`behaviour/`); then how a run goes (`run/`), what a run is given (`parameters/`), and the
+code under everything (`numerics/`, `base/`). Each file holds every formulation of its topic
+(for example all body shapes in `animal/geometry.cpp`, both convection formulations in
+`physics/convection.cpp`); `physics/` has one file per exchange of heat or water between the
+animal and its surroundings.
 
 | file | contents |
 |---|---|
-| `src/core/options.*` | the formulation options (shape, convection, ...) as enums, resolved once from the text parameters |
-| `src/core/animal.*` | the animal as data (`Animal`, `BodyInputs`, `StateLayout`) and the functions over it: core balance Eq. 7, water budget Eq. 1, fluxes, derivatives, steady states |
-| `src/core/simulation.*` | the run modes (transient, steady state, core from skin, geometry), the transient run as data (`TransientRun`) and its steps, results in memory |
-| `src/core/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal, and the parameters of each hour |
-| `src/body/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes; postures |
-| `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water): `BehaviourRules`, `BehaviourMemory`, `choose_place()` |
-| `src/deb/energy_budget.*` | the DEB models (the setting `deb`: the standard model, and `romoli`, with the metamorphosis climax and kappa(T)): reserve, structure, maturity, reproduction, stomach, ageing; temperature correction; egg reserve |
-| `src/deb/mass_balance.*` | the mass and heat balance of the energy budget: food, faeces, CO2, H2O, O2, nitrogenous waste, heat |
-| `src/microhabitats/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil nodes, from a microclimate model output |
+| `src/environment/conditions.*` | the conditions of a moment (`Conditions`), the environment table (from a CSV file or from R), interpolation |
+| `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil nodes, from a microclimate model output; the food of each kind of place |
+| `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes; postures |
+| `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options, body states and the geometry of each, recomputed when the standard mass changes |
+| `src/animal/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal, the parameters of each hour, and the animals of a cycle (`LifeAnimals`) |
 | `src/physics/radiation.*` | absorbed radiation Eq. 5, sky radiation |
 | `src/physics/conduction.*` | core to skin and substrate to core: Tracy's hemispheres (Eqs. 6, 7) and uniform heat generation |
 | `src/physics/convection.*` | convection Eqs. 14-15 (Tracy) and mixed free and forced convection by shape; convection in water |
 | `src/physics/evaporation.*` | skin and eye evaporation Eq. 3, skin humidity, skin vapour below 0 C |
 | `src/physics/soil_water_uptake.*` | soil water uptake Eq. 2 / Appendix I, soil hydraulics, contact radius |
-| `src/physics/skin_balance.*` | energy balance of the exposed skin Eq. 6: puts the terms together and solves for the skin temperature |
 | `src/physics/air_properties.*` | properties of dry and moist air, saturation vapour pressure |
+| `src/physics/water_properties.*` | properties of liquid water (the setting `water_properties`: polynomials, or reference equations) |
 | `src/physics/constants.h` | physical constants |
 | `src/physics/powers.h` | small powers as multiplications and roots (`cube`, `fourth_power`, `three_halves_power`, `power_of_ten`) |
+| `src/balance/skin_balance.*` | energy balance of the exposed skin Eq. 6: puts the terms together and solves for the skin temperature |
+| `src/balance/heat_water_balance.*` | Tracy's model: the core balance Eq. 7, the water budget Eq. 1, the shell and limb nodes (`Fluxes`, `BodyInputs`, `StateLayout`), the derivatives, steady states, the core from the skin |
 | `src/physiology/metabolism_respiration.*` | metabolism and respiratory heat and water loss (Tracy's M and L V (rho_l - rho_a)) |
 | `src/physiology/water_potential.*` | body water potential against hydration: Tracy's Eq. 19 or specific hydration |
-| `src/physiology/drinking.*` | drinking: the water to drink of every hour (always, rain, dew, hours, given), thirst, the drinking rate |
+| `src/physiology/drinking.*` | drinking: the water to drink of every hour (always, rain, dew, hours, given; from a table or a microclimate), thirst, the drinking rate |
+| `src/deb/energy_budget.*` | the DEB models (the setting `deb`: the standard model, and `romoli`, with the metamorphosis climax and kappa(T)): reserve, structure, maturity, reproduction, stomach, ageing; temperature correction; egg reserve |
+| `src/deb/mass_balance.*` | the mass and heat balance of the energy budget: food, faeces, CO2, H2O, O2, nitrogenous waste, heat |
+| `src/deb/reproduction.*` | breeding seasons and their cues, batches, clutches and litters |
+| `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water): `BehaviourRules`, `BehaviourMemory`, `choose_place()`; the target-range rules and the shelters; activity and foraging (`is_active`, `forages`) |
+| `src/behaviour/thresholds.cpp` | the threshold rules of NicheMapR's ectotherm (`behaviour_active = thresholds`, `behaviour_shelter = thresholds`) |
+| `src/behaviour/decision.h` | what both share: the hour, the decision, a search, the explanation |
+| `src/run/simulation.*` | the entry points: `run_simulation` (a table or a microclimate, one animal or a life cycle) picks the mode; the geometry and core-from-skin calculations; results in memory (`SimulationResult`) |
+| `src/run/transient.*` | mode transient: the run as data (`TransientRun`) and its steps, hour by hour |
+| `src/run/steady_state.*` | mode steady_state |
+| `src/run/given.*` | mode given |
+| `src/run/output.*` | the columns of the results, their names and their values |
+| `src/parameters/parameter_list.h` | every parameter once: its kind, name, group, description and default |
+| `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files |
+| `src/parameters/options.*` | the formulation options (shape, convection, ...) as enums, resolved once from the text parameters |
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/numerics/linear_algebra.h` | LU decomposition of the small matrices of the Rosenbrock stages |
-| `src/io/parameter_list.h` | every parameter once: its kind, name, group, description and default |
-| `src/io/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files |
-| `src/io/environment.*` | the environment table (from a CSV file or from R), interpolation |
+| `src/base/types.h` | the sized types, with short names (`f64`, `u64`, `s32`, ...), and `minimum`, `maximum`, `swap`, `first_not_below`, `sort_increasing` |
+| `src/base/errors.h` | errors as values: `fail()`, `failed()`, `take_error()` |
+| `src/base/arena.h` | arenas: blocks from `malloc` given out in pieces and freed together, temporary memory, `F64List`, `copy_numbers` |
+| `src/base/text.h` | text in arenas: copies (`copy_text`, `copy_part`, `trimmed`), lists (`split_text`, `split_words`), `TextBuilder`, `LongText`, `same_text`, `names_text` |
+| `src/base/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`, as a `ShortText`) |
+| `src/base/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
+| `src/base/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
 | `src/apps/main.cpp` | command-line program (CSV in, CSV out) |
 | `src/apps/r_interface.cpp` | R interface (Rcpp), used by `R/ectophys.R` |
 | `src/ectophys.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
-| `src/core/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
-| `src/core/types.h` | the sized types, with short names (`f64`, `u64`, `s32`, ...), and `minimum`, `maximum`, `swap`, `first_not_below`, `sort_increasing` |
-| `src/core/errors.h` | errors as values: `fail()`, `failed()`, `take_error()` |
-| `src/core/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`, as a `ShortText`) |
-| `src/core/text.h` | text in arenas: copies (`copy_text`, `copy_part`, `trimmed`), lists (`split_text`, `split_words`), `TextBuilder`, `LongText`, `same_text`, `names_text` |
-| `src/core/arena.h` | arenas: blocks from `malloc` given out in pieces and freed together, temporary memory, `F64List`, `copy_numbers` |
-| `src/core/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
 | `tools/vapour_pressure_fit.cpp` | not part of the model: makes and checks the table of `saturation_vapour_pressure()` (`./build.sh fit`) |
 
-Files include each other with paths relative to their own folder
-(`#include "../physics/constants.h"`). Every file, headers too, includes in one order: its
-own header (in a `.cpp`), then `core/types.h`, then `core/errors.h` (where it uses them);
-then the system headers; then the headers of the project, sorted by their path from `src/`
-(a header of the same folder by its name alone, as `"profiler.h"` in `core/`, which sorts
-as `core/profiler.h`). Both programs are built as one translation unit:
-`main.cpp` and `r_interface.cpp` include `src/ectophys.cpp`, which includes every module.
-A new module's `.cpp` is added there. `r_interface.cpp` includes it as
+Files include each other with paths relative to their own folder (`#include
+"../physics/constants.h"`). Every file, headers too, includes in one order: its own header (in
+a `.cpp`), then `base/types.h`, then `base/errors.h` (where it uses them); then the system
+headers; then the headers of the project, sorted by their path from `src/` (a header of the
+same folder by its name alone, as `"profiler.h"` in `base/`, which sorts as `base/profiler.h`).
+Every file compiles on its own: it includes everything it uses. Both programs are built as one
+translation unit: `main.cpp` and `r_interface.cpp` include `src/ectophys.cpp`, which includes
+every module. A new module's `.cpp` is added there. `r_interface.cpp` includes it as
 `<../ectophys.cpp>`: `Rcpp::sourceCpp` also compiles every local `.cpp` it finds through
 `"..."` includes, which would define every function twice.
 
 ### Adding a formulation
 
-1. Add a value to the option's list in `src/core/options.h` (`X(Shape, name)`): it makes the
+1. Add a value to the option's list in `src/parameters/options.h` (`X(Shape, name)`): it makes the
    enum's value and the name of the parameter's text, and the error message lists it.
 2. Add its branch where the option is used, in the file of its topic (for example a new
-   shape in `src/body/geometry.cpp`, a new convection correlation in
+   shape in `src/animal/geometry.cpp`, a new convection correlation in
    `src/physics/convection.cpp`, a new skin humidity in `src/physics/evaporation.cpp`).
-3. Add the new name to the option's description in `src/io/parameter_list.h`. If the
+3. Add the new name to the option's description in `src/parameters/parameter_list.h`. If the
    formulation needs new parameters, add each one there, one line with its kind, name,
    group, description and default: the struct, its defaults and the table are made from
    it, and R picks them up automatically.
@@ -134,7 +147,7 @@ the whole step, which is retried shorter. The run information reports
 The code follows a few rules so that it stays fast; keep them when changing it:
 
 - Nothing is computed twice in an evaluation. The text options are resolved once into
-  enums (`core/options`); the air properties of the moment are computed once
+  enums (`parameters/options`); the air properties of the moment are computed once
   (`AirState`, `physics/air_properties.h`) and shared by convection, evaporation,
   radiation and respiration; the parts of Eq. 6 that do not depend on T_s are prepared
   once per solution (`prepare_skin_balance`). Only what depends on T_s goes into
@@ -185,7 +198,7 @@ times; measure before and after a change that could affect speed. The section Sp
 To see where the time goes, `./build.sh profiler` builds `bin/ectophys_profile`, which runs
 like `bin/ectophys` and then prints, for each block marked `TimeBlock("name")`, the time
 spent in it (without and with the blocks inside it) and how often it ran
-(`src/core/profiler.h`).
+(`src/base/profiler.h`).
 The timer is read twice per block, which adds a few percent to the run; in every other
 build the blocks compile to nothing. A frog's year with hourly output
 (`on_lethal_dehydration=rehydrate`, 120 ms):

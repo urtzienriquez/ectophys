@@ -21,7 +21,7 @@ Performance gives the rules that keep the model fast.
 
 ## Types and the C library
 
-- The sized types have short names (`core/types.h`, on `<stdint.h>`): `f64` for every quantity,
+- The sized types have short names (`base/types.h`, on `<stdint.h>`): `f64` for every quantity,
   `u64` for indices and counts, `s32` and `s64` for signed integers, `u8` for bytes; `main`
   keeps `int`. The size of a value is part of what it means and of what it costs.
 - `bool` for truth values. 32-bit truth values were tried: a year ran 0.6% slower, because the
@@ -32,7 +32,7 @@ Performance gives the rules that keep the model fast.
   The machine code is the same as with `<cmath>`. Of the C++ library the model keeps only
   `<charconv>`, for the numbers of the CSV files (section The C++ that stays); the R interface
   keeps Rcpp's types.
-- The small functions that replace `<algorithm>` are in `core/types.h`: `minimum` and `maximum`
+- The small functions that replace `<algorithm>` are in `base/types.h`: `minimum` and `maximum`
   (for f64, s32 and u64; they compare as `std::min` and `std::max` do, so a NaN gives the same
   result), `swap`, `first_not_below` (a bisection, as `std::lower_bound`) and `sort_increasing`
   (a heap sort: the times of a run are two sorted lists one after the other, which an insertion
@@ -40,8 +40,8 @@ Performance gives the rules that keep the model fast.
 - No `std::pair`: two values that go together are a struct with named fields (`NamedValue`,
   `NamedColumn`, `InfoItem`).
 - Text is written with `snprintf` (`number_text`, `%.10g`, and `integer_text` in
-  `core/numbers.h`, returned as a `ShortText`; `append_format` into a `TextBuilder`) and split
-  into arena lists by `split_text` and `split_words` (`core/text.h`, with the rules of
+  `base/numbers.h`, returned as a `ShortText`; `append_format` into a `TextBuilder`) and split
+  into arena lists by `split_text` and `split_words` (`base/text.h`, with the rules of
   `std::getline` and of `>>`); no streams. The profiler reads the system's monotonic clock (`clock_gettime`), not
   `<chrono>`.
 
@@ -51,6 +51,11 @@ Performance gives the rules that keep the model fast.
   include `src/ectophys.cpp`, which includes every module (a unity build). A build compiles each
   module once (13 s instead of 19 s when measured) and the compiler sees every function at once;
   the runs take the same time or less.
+- Code goes in the folder of its topic, in the order of `docs/code.md` (Source layout), from the
+  environment to the behaviour. A process's logic stays in its own file: the run modes in
+  `run/` only put the topics together, hour by hour, and `run/output.cpp` writes the columns.
+  A rule used in two places is one function (`within_voluntary_limits` for `is_active` and
+  `forages`).
 - Every function is `static`. A function that one of the two programs does not use is `inline`
   instead, since an unused `static` function draws the compiler's warning: `read_parameter_file`,
   `describe_parameters`, `read_environment_table`, `print_profile` and `run_simulation` from a
@@ -58,7 +63,7 @@ Performance gives the rules that keep the model fast.
   `run_simulation` from a microclimate and `clear_error` are R's. No namespaces: the linker sees only `main` and R's entry points,
   so no name can clash with another package loaded in R.
 - Includes, in every file (headers too): the file's own header (in a `.cpp`), then
-  `core/types.h`, then `core/errors.h`; then the system headers; then the headers of the
+  `base/types.h`, then `base/errors.h`; then the system headers; then the headers of the
   project, each block sorted, the project's by their path from `src/` (a header of the same
   folder by its name alone). Every file includes what it uses itself.
 - `build.sh` builds the command line (`./build.sh`), the profiler build (`profiler`), the debug
@@ -72,16 +77,17 @@ Performance gives the rules that keep the model fast.
 - A struct set to `{}` is valid; locals of struct type are written `T x = {}` (or `T x = {...}`).
   Where another value is the default, the code that makes the struct gives it
   (`default_parameters()`, `default_solver_options()`, `no_skin_guess`); structs have no default
-  member initialisers. The parameters' defaults are in their one list (`io/parameter_list.h`).
+  member initialisers. The parameters' defaults are in their one list (`parameters/parameter_list.h`).
 - Six locals of the inner loop are not zeroed, each with a comment saying so: `Fluxes f` and
-  `limb_inputs` and `water_inputs` in `fluxes()` (`core/animal.cpp`), and `s`, `recent[3]` and
-  `result` in the skin balance (`physics/skin_balance.cpp`). Zeroing them cost about 6% of a
-  lizard's year (measured, by file). Every field they hold is set before it is read.
+  `limb_inputs` and `water_inputs` in `fluxes()` (`balance/heat_water_balance.cpp`), and `s`,
+  `recent[3]` and `result` in the skin balance (`balance/skin_balance.cpp`). Zeroing them cost
+  about 6% of a lizard's year (measured, by file). Every field they hold is set before it is
+  read.
 
 ## Arrays and tables
 
 - An array is a pointer and a count. Its memory is an arena (section Memory) when its size is
-  known only when the program runs (`Numbers` and `TextList` in `core/types.h`: the columns of
+  known only when the program runs (`Numbers` and `TextList` in `base/types.h`: the columns of
   a microclimate, the rows and times of an environment table, a list parameter), or the
   struct that holds it when it has a natural bound: then it is a fixed array and its count
   (`Parameters stages[Stage_count]`, `BodyState body_states[16]`, the states of the
@@ -103,9 +109,9 @@ Performance gives the rules that keep the model fast.
 - Every choice of formulation or rule is a text parameter whose values are a list,
   `X(Shape, cylinder)`, from which one macro makes the enum (`Shape_cylinder`, ..., `Shape_count`)
   and another the table of names (`shape_names[]`): a value and its name cannot get out of step.
-  The lists are in `core/options.h`, and for the energy budget in `deb/energy_budget.h` and
+  The lists are in `parameters/options.h`, and for the energy budget in `deb/energy_budget.h` and
   `deb/reproduction.h`;
-  the stages of a life cycle are one too (`core/life_cycle.h`).
+  the stages of a life cycle are one too (`animal/life_cycle.h`).
 - A text is resolved once, before the run, by `choose()`, which also writes the error that lists
   the allowed values; the run switches on enums, never on text. A new value is one entry and a case.
 - A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value
@@ -129,7 +135,7 @@ Performance gives the rules that keep the model fast.
 - Loops count: `for (u64 i = 0; i < count; ++i)`, with the element named at the top of the body
   where it helps (`const BodyState *state = &states[i];`), never `for (x : xs)`. A list written
   in place is a local array (`const s64 nodes[] = {...}`) counted with `array_count()`
-  (`core/types.h`).
+  (`base/types.h`).
 - A function that another calls back (the function of a root finder, the derivatives and the
   stop condition of the integrator) is a pointer to a named function and a `void *` to a
   struct of what it needs (`RootFunction`, `DerivativeFunction`). The compiler keeps one copy
@@ -143,7 +149,7 @@ Performance gives the rules that keep the model fast.
 
 ## Errors
 
-- Errors are values, not exceptions (`core/errors.h`). A function that finds one records it with
+- Errors are values, not exceptions (`base/errors.h`). A function that finds one records it with
   `fail()` and returns a zero value, which the code after it can use; only the first error is
   kept. `fail()` and `add_to_error()` write their message as `printf` does
   (`fail("%s: %s is not field=value", name, word)`), into one buffer of 2048 characters (the
@@ -173,7 +179,7 @@ Performance gives the rules that keep the model fast.
 
 ## Memory
 
-- Memory comes from arenas (`core/arena.h`): blocks of at least 1 MiB taken from `malloc` as
+- Memory comes from arenas (`base/arena.h`): blocks of at least 1 MiB taken from `malloc` as
   they are needed, given out in pieces and given back together by `free_arena()`. Nothing is
   freed piece by piece, and no other code calls `malloc` or `free`.
 - Three lifetimes, each an arena: the call (`main`, or one R export: the parameters' texts and
@@ -197,7 +203,7 @@ Performance gives the rules that keep the model fast.
   an arena of its own.
 - The rows of a result are one array (`SimulationResult::values`), written into directly; the
   command line writes its CSV as one text with one `fwrite`. A file is read whole into an arena
-  (`core/files.h`), ended by a 0, and then gone through with pointers.
+  (`base/files.h`), ended by a 0, and then gone through with pointers.
 - Text is `const char *`: a text of the code (column names, option names, the stop reason), or a
   copy in an arena (`copy_text`, `copy_part`, `split_text`). A text built piece by piece is a
   `TextBuilder` in an arena; a short text needed for a moment is a struct returned by value,
@@ -223,7 +229,7 @@ Performance gives the rules that keep the model fast.
 - `interpolate_conditions` goes through a list of pointers to the members of `Conditions`, and
   assumes nothing about the layout; as an array of doubles it was 1-2.5% faster (measured
   2026-11-04), not taken for now.
-- The rows of places (`microhabitats/microhabitats.cpp`) carry the member of `Conditions` each
+- The rows of places (`environment/microhabitats.cpp`) carry the member of `Conditions` each
   value sets, written with its column's name by one macro, `COLUMN(member)`; a row becomes
   conditions without looking names up (a map of strings, before), from the defaults of
   the table made once. The 64 rows kept by a run are found by their hours, kept in an array of
@@ -269,7 +275,7 @@ Performance gives the rules that keep the model fast.
   unless it is one string (Rcpp's export parser misreads `const char *name`, and
   `Rcpp::String` takes the first of several strings without a word).
 - Not used: containers (`std::vector`, `std::map`, `std::array`, `std::pair`), `std::string`,
-  streams, `<algorithm>` (`core/types.h`), `<chrono>` (`clock_gettime`). They were replaced
+  streams, `<algorithm>` (`base/types.h`), `<chrono>` (`clock_gettime`). They were replaced
   step by step with identical results; new code does not bring them back.
 - No default arguments: every call gives every argument, so what a call does is visible at the
   call.

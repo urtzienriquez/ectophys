@@ -5,7 +5,7 @@
 #ifndef ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
 struct DryAirProperties
 {

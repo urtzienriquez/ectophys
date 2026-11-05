@@ -12,15 +12,15 @@
 // ('-': of the parameter); core_from_skin: T_c from temperature_skin_C of every row.
 // OUTPUT_CSV.info records the parameters used and how the run ended.
 
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <charconv>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "../core/profiler.h"
+#include "../base/profiler.h"
 #include "../ectophys.cpp" // the whole model (a unity build)
 
 // The output CSV as one text, written with one fwrite: numbers with 10 significant digits

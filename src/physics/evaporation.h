@@ -10,12 +10,12 @@
 #ifndef ECTOPHYS_PHYSICS_EVAPORATION_H
 #define ECTOPHYS_PHYSICS_EVAPORATION_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../body/geometry.h"
-#include "../core/options.h"
-#include "../io/environment.h"
-#include "../io/parameters.h"
+#include "../animal/geometry.h"
+#include "../parameters/options.h"
+#include "../environment/conditions.h"
+#include "../parameters/parameters.h"
 #include "air_properties.h"
 #include "constants.h"
 

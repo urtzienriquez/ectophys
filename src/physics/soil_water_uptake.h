@@ -8,12 +8,12 @@
 #ifndef ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 #define ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../body/geometry.h"
-#include "../core/options.h"
-#include "../io/environment.h"
-#include "../io/parameters.h"
+#include "../animal/geometry.h"
+#include "../parameters/options.h"
+#include "../environment/conditions.h"
+#include "../parameters/parameters.h"
 
 // Skin hydraulic conductance K_frog (kg / (m2 s (J/kg))): Tracy's 1.3e-5 g/(cm2 min mb) at
 // 12-28 C and 4e-6 at 6 C, linear in between (Fig. 13), constant outside.

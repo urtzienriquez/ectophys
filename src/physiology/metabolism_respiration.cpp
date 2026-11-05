@@ -1,6 +1,6 @@
 #include "metabolism_respiration.h"
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <math.h>
 

@@ -2,8 +2,8 @@
 // in memory, no files written. Not part of the command-line program.
 
 // [[Rcpp::plugins(cpp17)]]
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <Rcpp.h>
 #include <assert.h>

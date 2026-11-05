@@ -5,10 +5,10 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 #define ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../io/environment.h"
-#include "../io/parameters.h"
+#include "../environment/conditions.h"
+#include "../parameters/parameters.h"
 #include "../physics/air_properties.h"
 
 // M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C,

@@ -17,10 +17,13 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_DRINKING_H
 #define ECTOPHYS_PHYSIOLOGY_DRINKING_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../core/options.h"
-#include "../io/parameters.h"
+#include "../base/arena.h"
+#include "../parameters/options.h"
+#include "../environment/conditions.h"
+#include "../parameters/parameters.h"
+#include "../environment/microhabitats.h"
 
 // Hourly weather for the surface water; empty arrays are not given.
 struct DrinkingWeather
@@ -37,6 +40,13 @@ struct DrinkingWeather
 // Water available at the surface each hour (0-1), in the arena.
 static Numbers drinking_water_by_hour(const Parameters *parameters, const ModelOptions *options,
                                       const DrinkingWeather *weather, Arena *arena);
+
+// The water to drink of every row of a table at the usual place: at the surface by
+// drinking_water, in the water 1, in a retreat 0.
+static Numbers table_drinking_water(const Parameters *parameters, const EnvironmentTable *table, Arena *arena);
+// The water to drink at the surface of a microclimate every hour (the ground: the open soil
+// surface).
+static Numbers surface_drinking_water(const Parameters *parameters, const Microclimate *climate, Arena *arena);
 
 // Whether the animal drinks in the coming hour.
 static bool drinking_thirsty(const Parameters *parameters, bool was_thirsty, f64 hydration, f64 temperature_core_C);

@@ -15,7 +15,7 @@
 // Outside its active periods it shelters.
 //
 // behaviour_active = "thresholds": NicheMapR's ectotherm (Kearney and Porter 2020), comparing
-// the full steady state T_ss at the start of the hour with thresholds (behaviour.cpp).
+// the full steady state T_ss at the start of the hour with thresholds (thresholds.cpp).
 //
 // behaviour_shelter = "first_in_range": the first refuge with no shortfall, the usual place
 // first if a refuge; else as for the active rules.
@@ -27,14 +27,14 @@
 #ifndef ECTOPHYS_BEHAVIOUR_BEHAVIOUR_H
 #define ECTOPHYS_BEHAVIOUR_BEHAVIOUR_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../body/geometry.h"
-#include "../core/animal.h"
-#include "../core/arena.h"
-#include "../core/options.h"
-#include "../io/parameters.h"
-#include "../microhabitats/microhabitats.h"
+#include "../animal/geometry.h"
+#include "../balance/heat_water_balance.h"
+#include "../base/arena.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
+#include "../environment/microhabitats.h"
 
 struct Place
 {
@@ -124,5 +124,9 @@ static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u6
 // In an active place, within the voluntary temperatures and above the voluntary minimum hydration.
 static bool is_active(const BehaviourRules *rules, const Animal *animal, const Place *place, f64 temperature_core_C,
                       f64 body_mass_kg);
+// Whether the animal forages in the coming hour: born, in a place of foraging_places, not
+// satiated, and within the same limits as is_active (hydration: m / W).
+static bool forages(const Parameters *p, const ModelOptions *o, bool born, MicrohabitatKind kind,
+                    f64 temperature_core_C, f64 hydration, bool satiated);
 
 #endif

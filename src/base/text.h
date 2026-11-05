@@ -1,0 +1,189 @@
+// Text split into its items: the lists of the parameters, the fields of the environment
+// table and of the parameter table.
+
+#ifndef ECTOPHYS_BASE_TEXT_H
+#define ECTOPHYS_BASE_TEXT_H
+
+#include "types.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "arena.h"
+
+// a copy of text in the arena
+static const char *copy_text(Arena *arena, const char *text)
+{
+    const u64 length = strlen(text);
+    char *copy = push_array(arena, char, length + 1);
+    memcpy(copy, text, length + 1);
+    return copy;
+}
+
+static bool same_text(const char *a, const char *b)
+{
+    return strcmp(a, b) == 0;
+}
+
+// text copied into a name of size bytes (its 0 included); false if it does not fit
+static bool copy_name(char *name, u64 size, const char *text)
+{
+    const u64 length = strlen(text);
+    if (length >= size)
+        return false;
+    memcpy(name, text, length + 1);
+    return true;
+}
+
+// the copy of count characters of text, with its 0, in the arena
+static const char *copy_part(Arena *arena, const char *text, u64 count)
+{
+    char *copy = push_array(arena, char, count + 1);
+    memcpy(copy, text, count);
+    copy[count] = 0;
+    return copy;
+}
+
+// the items of text between the separators, in the arena; a last item that is empty is
+// dropped, so that "a,b," is a and b, and "" is no item
+static TextList split_text(Arena *arena, const char *text, char separator)
+{
+    u64 most = 1;
+    for (const char *c = text; *c; ++c)
+        most += *c == separator;
+    TextList items = {push_array(arena, const char *, most), 0};
+    const char *start = text;
+    for (const char *c = text;; ++c)
+    {
+        if (*c == separator || *c == 0)
+        {
+            if (*c == separator || c > start)
+                items.texts[items.count++] = copy_part(arena, start, (u64)(c - start));
+            if (*c == 0)
+                break;
+            start = c + 1;
+        }
+    }
+    return items;
+}
+
+// Text written piece by piece into an arena, always ended by its 0; it grows by doubling (as
+// F64List: no temporary memory may be taken in that arena while it grows).
+struct TextBuilder
+{
+    Arena *arena;
+    char *chars;
+    u64 length, capacity;
+};
+// room for count more characters and the 0
+static void reserve(TextBuilder *t, u64 count)
+{
+    if (t->length + count + 1 > t->capacity)
+    {
+        u64 capacity = maximum(t->capacity * 2, (u64)256);
+        while (capacity < t->length + count + 1)
+            capacity *= 2;
+        char *chars = push_array(t->arena, char, capacity);
+        if (t->length)
+            memcpy(chars, t->chars, t->length);
+        poison_memory(t->chars, t->capacity); // the old text, unused
+        t->chars = chars;
+        t->capacity = capacity;
+    }
+}
+static void append_part(TextBuilder *t, const char *text, u64 count)
+{
+    reserve(t, count);
+    memcpy(t->chars + t->length, text, count);
+    t->length += count;
+    t->chars[t->length] = 0;
+}
+static void append_text(TextBuilder *t, const char *text)
+{
+    append_part(t, text, strlen(text));
+}
+// formatted as printf does, whatever its length
+__attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *t, const char *format, ...)
+{
+    va_list values, again;
+    va_start(values, format);
+    va_copy(again, values);
+    const s32 length = vsnprintf(0, 0, format, values);
+    va_end(values);
+    if (length > 0)
+    {
+        reserve(t, (u64)length);
+        vsnprintf(t->chars + t->length, (u64)length + 1, format, again);
+        t->length += (u64)length;
+    }
+    va_end(again);
+}
+// an empty text in the arena
+static TextBuilder make_text_builder(Arena *arena)
+{
+    TextBuilder t = {arena, 0, 0, 0};
+    append_part(&t, "", 0);
+    return t;
+}
+
+// text without its leading and trailing spaces, tabs and line ends, copied into the arena
+static const char *trimmed(Arena *arena, const char *text)
+{
+    const char *first = text;
+    while (*first == ' ' || *first == '\t' || *first == '\r' || *first == '\n')
+        ++first;
+    const char *end = first + strlen(first);
+    while (end > first && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n'))
+        --end;
+    return copy_part(arena, first, (u64)(end - first));
+}
+
+static bool is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+// the words of text, separated by spaces, tabs or line ends, in the arena
+static TextList split_words(Arena *arena, const char *text)
+{
+    TextList words = {push_array(arena, const char *, strlen(text) / 2 + 1), 0};
+    const char *c = text;
+    for (;;)
+    {
+        while (is_space(*c))
+            ++c;
+        if (*c == 0)
+            break;
+        const char *start = c;
+        while (*c && !is_space(*c))
+            ++c;
+        words.texts[words.count++] = copy_part(arena, start, (u64)(c - start));
+    }
+    return words;
+}
+
+// A longer text held by value (a list of names in a message, a place described).
+struct LongText
+{
+    char chars[1024];
+};
+
+// the names of an option family as its error message lists them: "a, b or c" (last: "or"),
+// "a, b and/or c" (last: "and/or")
+static LongText names_text(const char *const *names, u64 count, const char *last)
+{
+    LongText text = {};
+    u64 used = 0;
+    for (u64 i = 0; i < count && used < sizeof(text.chars); ++i)
+    {
+        const s32 written = i == 0 ? snprintf(text.chars + used, sizeof(text.chars) - used, "%s", names[i])
+                            : i + 1 == count
+                                ? snprintf(text.chars + used, sizeof(text.chars) - used, " %s %s", last, names[i])
+                                : snprintf(text.chars + used, sizeof(text.chars) - used, ", %s", names[i]);
+        used += (u64)maximum(written, 0);
+    }
+    return text;
+}
+
+#endif

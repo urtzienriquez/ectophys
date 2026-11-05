@@ -5,10 +5,10 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_WATER_POTENTIAL_H
 #define ECTOPHYS_PHYSIOLOGY_WATER_POTENTIAL_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../core/options.h"
-#include "../io/parameters.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
 
 // J/kg, <= 0. polynomial: above 100% the value at 100%.
 static f64 water_potential(const Parameters *parameters, const ModelOptions *options, f64 hydration);

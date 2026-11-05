@@ -13,9 +13,9 @@
 #ifndef ECTOPHYS_DEB_MASS_BALANCE_H
 #define ECTOPHYS_DEB_MASS_BALANCE_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
-#include "../io/parameters.h"
+#include "../parameters/parameters.h"
 
 struct MassFluxes
 {

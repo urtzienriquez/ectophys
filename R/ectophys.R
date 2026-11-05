@@ -145,7 +145,7 @@ model_settings <- function(...) {
 
 # The environment of the run. The first argument is what to start from: a NicheMapR micro
 # output (runs with behaviour need one), an environment data frame (the columns of
-# src/io/environment.h) or another model_environment() object; nothing = only the
+# src/environment/conditions.h) or another model_environment() object; nothing = only the
 # conditions, for run_deb(). The other arguments are the conditions it does not give
 # (model_values("environment")), name = value or lists of them; each one value or, where it
 # changes in time, one per hour (food deb_X..., water to drink drinking_water_available,
@@ -642,7 +642,7 @@ core_from_skin <- function(environment, parameters, settings) {
 
 # The names of the body states of an animal, in the order of the model (the index of the
 # output column body_state, from 0): usual, those of body_states, and pressed unless
-# body_states defines it (core/options.cpp).
+# body_states defines it (parameters/options.cpp).
 .body_state_names <- function(values) {
   defined <- vapply(strsplit(trimws(values$body_states), "[[:space:]]+"), `[`, character(1), 1)
   c("usual", defined, if (!"pressed" %in% defined) "pressed")
@@ -650,7 +650,7 @@ core_from_skin <- function(environment, parameters, settings) {
 
 # One body state of the parameter body_states, as its text:
 #   body_state("water_conserving", exposed = 0.764, when = "dry")
-# gives "water_conserving exposed=0.764 when=dry". The fields (core/options.h, BodyState):
+# gives "water_conserving exposed=0.764 when=dry". The fields (parameters/options.h, BodyState):
 # exposed, contact and silhouette are factors on the usual body (exposed not given: the
 # skin not in contact; silhouette not given: as the visible area); solar_absorptivity,
 # skin_resistance_s_m and skin_wet_fraction replace the parameter while the state is
@@ -817,7 +817,7 @@ environment_at <- function(environment, parameters, settings = model_settings())
   pond[lengths(pond) > 0]
 }
 
-# Runs the C++ code on an environment table (columns of src/io/environment.h; NULL with
+# Runs the C++ code on an environment table (columns of src/environment/conditions.h; NULL with
 # a microclimate) or on a microclimate from .microclimate_from_micro() (runs with
 # behaviour), with the environment conditions as a named list, and returns the result as
 # a data frame.
@@ -1037,7 +1037,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 }
 
 # The microclimate of a NicheMapR micro_* output as the C++ code reads it (the names of
-# src/microhabitats/microhabitats.h; soil profiles as hour x node matrices), with the pond
+# src/environment/microhabitats.h; soil profiles as hour x node matrices), with the pond
 # of the environment (`pond`, hourly conditions from a run of aquaclim, or measured).
 .microclimate_from_micro <- function(micro, diffuse_fraction = 0.15, pond = list()) {
   met <- as.data.frame(micro$metout)

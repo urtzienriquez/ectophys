@@ -1,10 +1,10 @@
 #include "energy_budget.h"
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <math.h>
 
-#include "../core/arena.h"
+#include "../base/arena.h"
 #include "../numerics/ode_solver.h"
 #include "../numerics/root_finding.h"
 #include "../physics/constants.h"

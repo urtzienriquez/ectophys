@@ -1,6 +1,6 @@
 #include "drinking.h"
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <assert.h>
 #include <math.h>
@@ -134,4 +134,51 @@ static f64 drinking_kg_s(const Parameters *p, f64 available, f64 hydration, f64 
         return 0.0;
     // m_d = a r W min(1, (1 - theta) / 0.01), r per hour
     return available * p->drinking_rate / 3600.0 * standard_mass_kg * minimum(1.0, (1.0 - hydration) / taper_hydration);
+}
+
+static Numbers table_drinking_water(const Parameters *p, const EnvironmentTable *table, Arena *arena)
+{
+    const MicrohabitatKind kind = microhabitat_kind(p->microhabitat);
+    if (kind != MicrohabitatKind_surface)
+    {
+        f64 *values = push_array(arena, f64, table->row_count);
+        for (u64 i = 0; i < table->row_count; ++i)
+            values[i] = kind == MicrohabitatKind_water ? 1.0 : 0.0;
+        Numbers available = {values, table->row_count};
+        return available;
+    }
+    DrinkingWeather w = {};
+    w.time_s = table->times;
+    w.rainfall_mm = table_column(table, &Conditions::rainfall_mm, true, arena);
+    w.dew_mm_h = table_column(table, &Conditions::dew_mm_h, true, arena);
+    w.temperature_ground_C = table_column(table, &Conditions::temperature_substrate_C, true, arena);
+    w.temperature_air_C = table_column(table, &Conditions::temperature_air_C, true, arena);
+    w.humidity_air_percent = table_column(table, &Conditions::humidity_air_percent, true, arena);
+    w.available = table_column(table, &Conditions::drinking_water_available, false, arena);
+    const ModelOptions o = resolve_options(p);
+    return drinking_water_by_hour(p, &o, &w, arena);
+}
+
+static Numbers surface_drinking_water(const Parameters *p, const Microclimate *m, Arena *arena)
+{
+    DrinkingWeather w = {};
+    const u64 hours = climate_hours(m);
+    f64 *times = push_array(arena, f64, hours);
+    for (u64 i = 0; i < hours; ++i)
+        times[i] = (f64)i * 3600.0;
+    w.time_s.values = times;
+    w.time_s.count = hours;
+    w.rainfall_mm = m->rainfall_mm;
+    w.dew_mm_h = m->dew_mm_h;
+    const NodeTable *ground = &m->open_soil.temperature_C;
+    if (ground->nodes > 0) // its first node is the surface
+    {
+        w.temperature_ground_C.values = ground->values;
+        w.temperature_ground_C.count = ground->hours;
+    }
+    w.temperature_air_C = m->open.temperature_air_C;
+    w.humidity_air_percent = m->open.humidity_air_percent;
+    w.available = m->drinking_water_available;
+    const ModelOptions o = resolve_options(p);
+    return drinking_water_by_hour(p, &o, &w, arena);
 }

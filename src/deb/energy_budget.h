@@ -48,14 +48,14 @@
 #ifndef ECTOPHYS_DEB_ENERGY_BUDGET_H
 #define ECTOPHYS_DEB_ENERGY_BUDGET_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
 #include <math.h>
 
-#include "../core/options.h"
 #include "mass_balance.h"
 #include "reproduction.h"
-#include "../io/parameters.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
 
 struct DebState
 {

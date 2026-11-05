@@ -3,7 +3,7 @@
 #ifndef ECTOPHYS_PHYSICS_POWERS_H
 #define ECTOPHYS_PHYSICS_POWERS_H
 
-#include "../core/types.h"
+#include "../base/types.h"
 
 #include <math.h>
 

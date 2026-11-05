@@ -3,8 +3,8 @@
 #ifndef ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 #define ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 
-#include "../core/types.h"
-#include "../core/errors.h"
+#include "../base/types.h"
+#include "../base/errors.h"
 
 #include <assert.h>
 #include <math.h>
