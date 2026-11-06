@@ -6,7 +6,7 @@
 # reported against the reference.
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
-source(file.path(test_dir, "..", "R", "ectophys.R"))
+source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
 source(file.path(test_dir, "cases.R"))
 reference <- readRDS(file.path(test_dir, "reference", "outputs.rds"))
 cases <- test_cases()

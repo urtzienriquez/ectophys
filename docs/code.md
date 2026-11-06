@@ -63,8 +63,9 @@ animal and its surroundings.
 | `src/base/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
 | `src/apps/main.cpp` | command-line program (CSV in, CSV out) |
 | `src/apps/ectophys.h`, `src/apps/ectophys.cpp` | the model as a C library, for any language that calls C: a call takes its inputs by name (parameters, environment columns, microclimate values), runs a calculation and gives its result back by column (`./build.sh library`: `bin/libectophys.so`) |
-| `src/apps/r_glue.c` | R interface on R's C API (`.Call`, no package), compiled with `ectophys.cpp` by `R/ectophys.R` |
-| `julia/Ectophys.jl` | Julia interface, the counterpart of `R/ectophys.R`: the same constructors and `run_model()`, on the C library through `ccall` (compiled into `.julia_cache/` when `src/` changes) |
+| `src/apps/r_glue.c` | R interface on R's C API (`.Call`, no package), compiled with `ectophys.cpp` by `r/R/ectophys.R` |
+| `r/` | the R package (loaded in development mode, `devtools::load_all("ectophys/r")`): `R/ectophys.R`, the R interface; `man/`, its help pages, and `NAMESPACE`, written from the comments of `R/ectophys.R` by `roxygen2::roxygenise("r")`; `DESCRIPTION`. `./build.sh rpackage` makes it self-contained, `bin/ectophys_<version>.tar.gz` (the sources of `src/` in its `src/`, compiled when it is installed, and `presets/` in `inst/presets`) |
+| `julia/` | the Julia package (`] dev ectophys/julia`): `src/Ectophys.jl`, the Julia interface, the counterpart of `r/R/ectophys.R`: the same constructors and `run_model()`, on the C library through `ccall` (compiled into `.julia_cache/` when `src/` changes) |
 | `src/model.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
 | `tools/vapour_pressure_fit.cpp` | not part of the model: makes and checks the table of `saturation_vapour_pressure()` (`./build.sh fit`) |
 

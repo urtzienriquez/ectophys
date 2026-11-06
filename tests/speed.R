@@ -11,7 +11,7 @@
 # three runs. The times depend on the machine; the steps and evaluations do not.
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
-source(file.path(test_dir, "..", "R", "ectophys.R"))
+source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
 suppressPackageStartupMessages(library(NicheMapR))
 options(width = 200)
 what <- commandArgs(trailingOnly = TRUE)

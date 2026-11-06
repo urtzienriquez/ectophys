@@ -7,7 +7,7 @@ with its kind, default and description, is listed by `model_values()` in R, by
 ## The R interface
 
     library(NicheMapR)
-    source("ectophys/R/ectophys.R")          # compiles once, then loads from cache
+    devtools::load_all("ectophys/r")         # compiles once, then loads from cache
     micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365,
                           runmoist = 1, runshade = 1, minshade = 0, maxshade = 90)
     site <- model_environment(micro)                                            # the environment
@@ -17,10 +17,13 @@ with its kind, default and description, is listed by `model_values()` in R, by
     plot(out$time_s / 86400, out$temperature_core_C, type = "l")
 
 The model runs inside R (the C library of `src/apps/ectophys.h`, compiled with its R
-interface by `R CMD SHLIB`; needs a C and C++ compiler and no package) and returns a data
-frame directly, with no files written. The first `source()` compiles the C++ code (about
+interface by `R CMD SHLIB`; needs a C and C++ compiler) and returns a data frame directly, with
+no files written. The R interface is a package, the folder `r/`, loaded in development mode
+with devtools: it is read from its folder every time, with nothing to install, and `?run_model`
+(or the help of any function) shows its page. The first load compiles the C++ code (about
 10-30 s); the result is cached in `.r_cache/` and rebuilt only when a file in `src/` changes.
-No `setwd()` is needed.
+`source("ectophys/r/R/ectophys.R")` loads the same functions without the help pages. No
+`setwd()` is needed.
 
 - `run_model(environment, parameters, settings)` runs three objects, each built by its
   constructor (below), and nothing else. Three settings make independent choices, which

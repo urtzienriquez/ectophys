@@ -4,7 +4,7 @@
 # (needs NicheMapR only to create the environments in data/ the first time)
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
-source(file.path(test_dir, "..", "R", "ectophys.R"))
+source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
 if (!file.exists(file.path(test_dir, "data", "madison_year_open.csv"))) {
   suppressPackageStartupMessages(library(NicheMapR))
   micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, nyears = 1, runmoist = 1,

@@ -1,6 +1,6 @@
 /* R interface: R's values given to the C library (ectophys.h) and its results given back as R
  * values, through R's own C interface (.Call). Compiled with ectophys.cpp into one shared object
- * by R/ectophys.R (R CMD SHLIB); results come back in memory, no files written. Not part of the
+ * by r/R/ectophys.R (R CMD SHLIB); results come back in memory, no files written. Not part of the
  * command-line program.
  *
  * Each entry point makes a call, held by an R external pointer whose finalizer ends it: an R
@@ -117,7 +117,7 @@ static void give_environment(SEXP holder, EctophysCall *call, SEXP columns)
     }
 }
 
-/* the microclimate as R/ectophys.R prepares it: a list of numbers, hourly vectors and hour x
+/* the microclimate as r/R/ectophys.R prepares it: a list of numbers, hourly vectors and hour x
  * node matrices (stored column after column, as the library reads them) */
 static void give_microclimate(SEXP holder, EctophysCall *call, SEXP list)
 {
@@ -245,7 +245,7 @@ static SEXP result_list(const EctophysCall *call)
 /* ---- the entry points ---- */
 
 /* A run: environment is a list of numeric columns, or microclimate a list prepared by
- * R/ectophys.R (with behaviour); life_cycle a life cycle, or NULL for one animal. */
+ * r/R/ectophys.R (with behaviour); life_cycle a life cycle, or NULL for one animal. */
 SEXP r_ectophys_model_run(SEXP parameters, SEXP environment, SEXP microclimate, SEXP life_cycle)
 {
     SEXP holder;

@@ -5,7 +5,7 @@
 
 read_environment <- function(name) utils::read.csv(file.path(test_dir, "data", name))
 
-# the hours `rows` of a microclimate (as R/ectophys.R prepares it for the model)
+# the hours `rows` of a microclimate (as r/R/ectophys.R prepares it for the model)
 slice_microclimate <- function(climate, rows) {
   lapply(climate, function(x) {
     if (is.matrix(x)) x[rows, , drop = FALSE] else if (length(x) == length(climate$solar_global_W_m2)) x[rows] else x

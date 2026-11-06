@@ -12,6 +12,10 @@
 #   ./build.sh library_test bin/library_test, the test of the C library (tests/library_test.c),
 #                           built as the debug build; runs it, and compares its run with
 #                           bin/ectophys's, byte for byte
+#   ./build.sh rpackage     bin/ectophys_<version>.tar.gz, the R package (r/) made self-contained:
+#                           the model's sources in its src/ (compiled when it is installed) and
+#                           the presets in inst/presets; install it with
+#                           devtools::install_local("bin/ectophys_<version>.tar.gz")
 #   ./build.sh fit          bin/vapour_pressure_fit, which makes and checks the polynomial fit of
 #                           saturation_vapour_pressure() (tools/vapour_pressure_fit.cpp)
 #   ./build.sh clean        removes them
@@ -60,14 +64,38 @@ library_test)
         exit 1
     fi
     ;;
+rpackage)
+    # a copy of r/ with what the package needs to stand alone, put together in bin/rpackage/
+    # (made again every time, so it is never behind the sources), then built as an R package
+    stage=bin/rpackage/ectophys
+    rm -rf bin/rpackage
+    mkdir -p "$stage/src/ectophys" "$stage/inst"
+    cp -r r/DESCRIPTION r/NAMESPACE r/R r/man "$stage/"
+    (cd src && find . -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.c' \) ! -path ./apps/main.cpp) |
+        while read -r file; do
+            mkdir -p "$stage/src/ectophys/$(dirname "$file")"
+            cp "src/$file" "$stage/src/ectophys/$file"
+        done
+    cp -r presets "$stage/inst/presets"
+    # R compiles the files at the top of src/: the R interface and the C library (the whole
+    # model), each including its file of the copy
+    printf '/* the R interface of the model (src/apps/r_glue.c) */\n#include "ectophys/apps/r_glue.c"\n' \
+        >"$stage/src/r_glue.c"
+    printf '// the model as a C library (src/apps/ectophys.cpp)\n#include "ectophys/apps/ectophys.cpp"\n' \
+        >"$stage/src/library.cpp"
+    printf 'CXX_STD = CXX17\n' >"$stage/src/Makevars"
+    (cd bin && R CMD build --no-build-vignettes --no-manual rpackage/ectophys)
+    rm -rf bin/rpackage
+    ls bin/ectophys_*.tar.gz
+    ;;
 fit) build bin/vapour_pressure_fit -O3 -DNDEBUG -Wno-unused-function tools/vapour_pressure_fit.cpp ;; # it uses one function of the module
 clean)
     rm -f bin/ectophys bin/libectophys.so bin/library_test bin/ectophys_profile bin/ectophys_debug \
-        bin/vapour_pressure_fit
+        bin/vapour_pressure_fit bin/ectophys_*.tar.gz
     rm -rf .r_cache .julia_cache
     ;;
 *)
-    echo "usage: ./build.sh [release | library | profiler | debug | library_test | fit | clean]" >&2
+    echo "usage: ./build.sh [release | library | profiler | debug | library_test | rpackage | fit | clean]" >&2
     exit 1
     ;;
 esac

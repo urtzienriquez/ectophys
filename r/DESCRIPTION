@@ -1,0 +1,14 @@
+Package: ectophys
+Title: The Water and Energy Model of Tracy (1976) for Ectotherms
+Version: 0.1.0
+Authors@R: person("Urtzi", "Enriquez-Urzelai", email = "urtzi.enriquez@gmail.com", role = c("aut", "cre"))
+Description: The water and energy model of Tracy (1976) for a terrestrial amphibian, with
+    formulations of NicheMapR's ectotherm model and the sources it cites; other shapes and
+    formulations, chosen by the parameters, simulate frogs, newts and lizards. The model is
+    the C++ code of the ectophys folder above this one, compiled when the package is loaded.
+    Load it in development mode, devtools::load_all("ectophys/r").
+Imports: parallel, stats, tools, utils
+Suggests: NicheMapR, R.matlab
+Encoding: UTF-8
+Roxygen: list(markdown = FALSE)
+RoxygenNote: 7.3.3

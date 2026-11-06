@@ -1,44 +1,61 @@
-# R interface to the ectophys model.
-#
-#   library(NicheMapR)
-#   source("path/to/ectophys/R/ectophys.R")   # compiles the model once
-#   micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, runmoist = 1, runshade = 1)
-#   site <- model_environment(micro)                                  # the environment
-#   newt <- model_parameters("newt", standard_mass_g = 8)             # the animal
-#   run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
-#   out <- run_model(site, newt, run)
-#   plot(out$temperature_core_C, type = "l")
-#
-#   model_values()       # every value: kind, type, group, default, description
-#
-# The model is compiled into R (the C library src/apps/ectophys.cpp, with its R interface
-# src/apps/r_glue.c) the first time this file is sourced, and loaded from a cache afterwards;
-# results come back to R in memory.
-# A run is run_model(environment, parameters, settings), three objects built by their
-# constructors, model_environment(), model_parameters() (or model_life_cycle()) and
-# model_settings(), each from what it starts from and the changes to it. Any value not
-# given takes its built-in default (for the animal, Tracy's 1976 leopard frog). Names that
-# start with a dot are internal.
+#' ectophys: the water and energy model of Tracy (1976) for ectotherms
+#'
+#' The R interface to the ectophys model. A run is run_model(environment, parameters,
+#' settings), three objects built by their constructors, model_environment(),
+#' model_parameters() (or model_life_cycle()) and model_settings(), each from what it starts
+#' from and the changes to it. Any value not given takes its built-in default (for the
+#' animal, Tracy's 1976 leopard frog); model_values() lists every value. The model (the C
+#' library src/apps/ectophys.cpp, with its R interface src/apps/r_glue.c) is compiled the
+#' first time it is loaded, and again only after its C++ code changes; results come back to
+#' R in memory. Names that start with a dot are internal.
+#'
+#' Load it from its folder, in development mode, devtools::load_all("ectophys/r"), which
+#' reads the files as they are every time; or source("ectophys/r/R/ectophys.R"), without the
+#' help pages.
+#' @examples
+#' \dontrun{
+#' library(NicheMapR)
+#' devtools::load_all("~/Documents/GitHub/ectophys/r")
+#' micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, runmoist = 1, runshade = 1)
+#' site <- model_environment(micro)                                  # the environment
+#' newt <- model_parameters("newt", standard_mass_g = 8)             # the animal
+#' run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
+#' out <- run_model(site, newt, run)
+#' plot(out$temperature_core_C, type = "l")
+#' model_values()       # every value: kind, type, group, default, description
+#' }
+#' @keywords internal
+"_PACKAGE"
+
 .ectophys <- new.env()
 
-# The project directory: found from the location of this file when it is sourced.
+# The ectophys folder, when this file is sourced: found from the location of this file
+# (r/R/ectophys.R in the model folder). Loaded as a package, .onLoad sets it.
 .ectophys$dir <- local({
   found <- NULL
   for (i in rev(seq_len(sys.nframe()))) {
     file <- sys.frame(i)$ofile
     if (!is.null(file) && basename(file) == "ectophys.R") {
-      found <- dirname(dirname(normalizePath(file)))
+      found <- dirname(dirname(dirname(normalizePath(file))))
       break
     }
   }
   if (is.null(found)) {
     candidates <- c(".", "ectophys", "..")
-    hit <- candidates[file.exists(file.path(candidates, "R", "ectophys.R"))]
+    hit <- candidates[file.exists(file.path(candidates, "r", "R", "ectophys.R"))]
     found <- if (length(hit)) normalizePath(hit[1]) else getwd()
   }
   found
 })
 
+#' The ectophys folder
+#'
+#' The folder of the model this session uses (the one with src/ and presets/). With `dir`,
+#' switches to another copy of the model: sets the folder, resets the cached tables, and
+#' compiles (when needed) and loads that copy.
+#' @param dir the folder of another copy of ectophys; NULL: keep the current one.
+#' @return the folder.
+#' @export
 ectophys_dir <- function(dir = NULL) {
   if (!is.null(dir)) {
     .ectophys$dir <- normalizePath(dir)
@@ -49,10 +66,23 @@ ectophys_dir <- function(dir = NULL) {
   .ectophys$dir
 }
 
-# Compiles (only when the sources changed) and loads the model into R: the C library
-# (src/apps/ectophys.cpp, the whole model) and its R interface (src/apps/r_glue.c), compiled
-# by R CMD SHLIB into one shared object in .r_cache/, named by the sources it was made from.
+#' Compile and load the model
+#'
+#' Compiles (only when the sources changed) and loads the model into R: the C library
+#' (src/apps/ectophys.cpp, the whole model) and its R interface (src/apps/r_glue.c), compiled
+#' by R CMD SHLIB into one shared object in .r_cache/, named by the sources it was made from.
+#' Called when the package is loaded from the ectophys folder (or this file sourced). An
+#' installed package (built by ./build.sh rpackage) has its model compiled when it was
+#' installed, and nothing to compile.
+#' @param force TRUE: compile even when no source changed.
+#' @return TRUE, invisibly.
+#' @export
 load_ectophys <- function(force = FALSE) {
+  if (isTRUE(.ectophys$installed)) {
+    message("ectophys: this package was installed with its model compiled; to change the model, ",
+            "build and install the package again (./build.sh rpackage)")
+    return(invisible(TRUE))
+  }
   source_dir <- file.path(.ectophys$dir, "src")
   # every module under src/ except the command-line program
   sources <- list.files(source_dir, pattern = "\\.(c|cpp|h)$", full.names = TRUE, recursive = TRUE)
@@ -77,7 +107,13 @@ load_ectophys <- function(force = FALSE) {
     file.rename(building, library_path)
   }
   if (!is.null(.ectophys$library)) try(dyn.unload(.ectophys$library[["path"]]), silent = TRUE)
-  .ectophys$library <- dyn.load(library_path)
+  .bind_model(dyn.load(library_path))
+}
+
+# The R functions in .ectophys that call the entry points of src/apps/r_glue.c in a loaded
+# shared object (`library`, from dyn.load() or library.dynam()).
+.bind_model <- function(library) {
+  .ectophys$library <- library
   entry <- function(name) getNativeSymbolInfo(paste0("r_ectophys_", name), .ectophys$library)
   model_run <- entry("model_run")
   body_geometry <- entry("body_geometry")
@@ -112,8 +148,17 @@ load_ectophys <- function(force = FALSE) {
 
 object_files <- function(source_dir) list.files(source_dir, pattern = "\\.o$", full.names = TRUE, recursive = TRUE)
 
-# The command-line program (bin/ectophys), for use outside R.
+#' The command-line program
+#'
+#' The path of the command-line program (bin/ectophys), for use outside R.
+#' @return the path.
+#' @export
 ectophys_executable <- function() file.path(ectophys_dir(), "bin", "ectophys")
+#' Build the command-line program
+#'
+#' Builds bin/ectophys with build.sh (when a source is newer than the program).
+#' @return the path of the program, invisibly.
+#' @export
 build_ectophys <- function() {
   status <- system2("sh", shQuote(file.path(ectophys_dir(), "build.sh")), stdout = TRUE, stderr = TRUE)
   if (!file.exists(ectophys_executable())) stop("build failed:\n", paste(status, collapse = "\n"))
@@ -137,16 +182,26 @@ build_ectophys <- function() {
 # right. A value not given keeps its built-in default. run_model() runs the three objects
 # as they are.
 
-# Table of every value of the model: name, kind (parameters, settings or environment),
-# type (number, numbers, flag, text or texts, a list of names), group, default (as text)
-# and description; of one kind only if `kind` is given.
+#' Every value of the model
+#'
+#' Table of every value of the model: name, kind (parameters, settings or environment),
+#' type (number, numbers, flag, text or texts, a list of names), group, default (as text)
+#' and description; of one kind only if `kind` is given.
+#' @param kind "parameters", "settings" or "environment"; NULL: all.
+#' @return a data frame, one row per value.
+#' @export
 model_values <- function(kind = NULL) {
   if (is.null(.ectophys$table)) .ectophys$table <- .ectophys$model_parameter_table_cpp()
   table <- .ectophys$table
   if (is.null(kind)) table else table[table$kind == match.arg(kind, c("parameters", "settings", "environment")), ]
 }
 
-# Named list of the built-in defaults (of one kind if `kind` is given).
+#' The built-in defaults
+#'
+#' Named list of the built-in defaults (of one kind if `kind` is given).
+#' @param kind "parameters", "settings" or "environment"; NULL: all.
+#' @return a named list, each value as R reads it.
+#' @export
 model_defaults <- function(kind = NULL) {
   key <- if (is.null(kind)) "all" else kind
   if (is.null(.ectophys$defaults[[key]])) {
@@ -156,41 +211,72 @@ model_defaults <- function(kind = NULL) {
   .ectophys$defaults[[key]]
 }
 
-# The presets of the animal: files presets/<name>.txt of the model folder.
+#' The presets of the animal
+#'
+#' The presets of the animal: files presets/<name>.txt of the model folder.
+#' @return their names ("frog", "lizard", "newt", ...).
+#' @export
 model_presets <- function() {
   sub("\\.txt$", "", list.files(file.path(.ectophys$dir, "presets"), pattern = "\\.txt$"))
 }
 
-# The parameters of the animal. The first argument is what to start from: a preset name
-# (model_presets(): "frog", "newt", "lizard"), a file of "key = value" lines (the format of
-# the presets and of the command-line program) or another model_parameters() object;
-# nothing = the built-in defaults (Tracy's 1976 leopard frog). The other arguments are the
-# changes, name = value or lists of them, from left to right:
-#   newt <- model_parameters("newt", standard_mass_g = 8)
-#   small_newt <- model_parameters(newt, standard_mass_g = 2)
+#' The parameters of the animal
+#'
+#' The first argument is what to start from: a preset name (model_presets(): "frog",
+#' "newt", "lizard"), a file of "key = value" lines (the format of the presets and of the
+#' command-line program) or another model_parameters() object; nothing = the built-in
+#' defaults (Tracy's 1976 leopard frog). The other arguments are the changes, name = value
+#' or lists of them, from left to right. Each name must be a parameter of the animal
+#' (model_values("parameters")).
+#' @param ... what to start from, then the changes.
+#' @return an object of class ectophys_parameters: a named list of every parameter, with
+#'   the attribute "source", where each value came from.
+#' @examples
+#' \dontrun{
+#' newt <- model_parameters("newt", standard_mass_g = 8)
+#' small_newt <- model_parameters(newt, standard_mass_g = 2)
+#' }
+#' @export
 model_parameters <- function(...) {
   .construct("parameters", list(...), .labels(substitute(list(...))))
 }
 
-# The settings of the run. The first argument is what to start from, another
-# model_settings() object or a file of "key = value" lines; nothing = the built-in
-# defaults. The other arguments are the changes:
-#   model_settings(mode = "steady_state", deb = "std", regulation = c("temperature", "water"))
+#' The settings of the run
+#'
+#' The first argument is what to start from, another model_settings() object or a file of
+#' "key = value" lines; nothing = the built-in defaults. The other arguments are the changes
+#' (model_values("settings")): the mode, the processes and how they are computed, the
+#' starting state, the solver, what to do at events.
+#' @param ... what to start from, then the changes.
+#' @return an object of class ectophys_settings.
+#' @examples
+#' \dontrun{
+#' model_settings(mode = "steady_state", deb = "std", regulation = c("temperature", "water"))
+#' }
+#' @export
 model_settings <- function(...) {
   .construct("settings", list(...), .labels(substitute(list(...))))
 }
 
-# The environment of the run. The first argument is what to start from: a NicheMapR micro
-# output (runs with behaviour need one), an environment data frame (the columns of
-# src/environment/conditions.h) or another model_environment() object; nothing = only the
-# conditions, for run_deb(). The other arguments are the conditions it does not give
-# (model_values("environment")), name = value or lists of them; each one value or, where it
-# changes in time, one per hour (food deb_X..., water to drink drinking_water_available,
-# the pond: a run of aquaclim, run_aqua(), whose water and ice are taken from it, or measured
-# water temperatures as temperature_water_profile_C, water_depth_cm and water_ice_m):
-#   site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()),
-#                             deb_X_water = 20)
-# The soil hydraulic parameters of a micro output are taken from it unless given.
+#' The environment of the run
+#'
+#' The first argument is what to start from: a NicheMapR micro output (runs with behaviour
+#' need one), an environment data frame (the columns of src/environment/conditions.h) or
+#' another model_environment() object; nothing = only the conditions, for run_deb(). The
+#' other arguments are the conditions it does not give (model_values("environment")), name =
+#' value or lists of them; each one value or, where it changes in time, one per hour (food
+#' deb_X..., water to drink drinking_water_available, the pond: a run of aquaclim,
+#' run_aqua(), whose water and ice are taken from it, or measured water temperatures as
+#' temperature_water_profile_C, water_depth_cm and water_ice_m). The soil hydraulic
+#' parameters of a micro output are taken from it unless given.
+#' @param ... what to start from, then the conditions.
+#' @return an object of class ectophys_environment: list(data, conditions).
+#' @examples
+#' \dontrun{
+#' site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()),
+#'                           deb_X_water = 20)
+#' }
+#' @export
 model_environment <- function(...) {
   arguments <- list(...)
   labels <- .labels(substitute(list(...)))
@@ -418,8 +504,14 @@ model_environment <- function(...) {
   }
   invisible(x)
 }
+#' @export
+#' @noRd
 print.ectophys_parameters <- function(x, ...) .print_values(x, "ectophys parameters (the animal)")
+#' @export
+#' @noRd
 print.ectophys_settings <- function(x, ...) .print_values(x, "ectophys settings (the run)")
+#' @export
+#' @noRd
 print.ectophys_environment <- function(x, ...) {
   cat("ectophys environment:", if (is.null(x$data)) "conditions only" else if (.is_micro(x)) "a NicheMapR micro output" else
       sprintf("a data frame of %d rows", nrow(x$data)), "\n")
@@ -435,17 +527,26 @@ print.ectophys_environment <- function(x, ...) {
 
 .life_stages <- c("embryo", "larva", "juvenile", "adult")
 
-# A life cycle: the animal (model_parameters()) and how it differs at each stage of its
-# life, which the energy budget sets from its maturity (deb = "std" or "romoli" in the
-# settings): embryo (E_H < E_Hb), larva (E_Hb <= E_H < E_Hj, with deb_E_Hj > 0), juvenile
-# (up to E_Hp) and adult. Each stage is a list of changes to the animal (NULL: the animal
-# as it is). `periods`: a named list of model_period(), times of the year (or any hours) in
-# which the animal has other values, e.g. adults in the pond in the breeding season; every
-# hour the animal is the first period that holds, otherwise its stage. All share the
-# settings, the environment and the parameters of the energy budget (deb_*).
-#   model_life_cycle(frog, larva = list(microhabitat = "water"),
-#                    periods = list(breeding = model_period(list(microhabitat = "water"),
-#                                                           stages = "adult", doy = 60:120)))
+#' A life cycle
+#'
+#' The animal (model_parameters()) and how it differs at each stage of its life, which the
+#' energy budget sets from its maturity (deb = "std" or "romoli" in the settings): embryo
+#' (E_H < E_Hb), larva (E_Hb <= E_H < E_Hj, with deb_E_Hj > 0), juvenile (up to E_Hp) and
+#' adult. Every hour the animal is the first period that holds, otherwise its stage. All
+#' share the settings, the environment and the parameters of the energy budget (deb_*).
+#' @param animal the animal, model_parameters().
+#' @param embryo,larva,juvenile,adult the changes to the animal at each stage, a list (NULL:
+#'   the animal as it is).
+#' @param periods a named list of model_period(), times of the year (or any hours) in which
+#'   the animal has other values, e.g. adults in the pond in the breeding season.
+#' @return an object of class ectophys_life_cycle, to give run_model() as its parameters.
+#' @examples
+#' \dontrun{
+#' model_life_cycle(frog, larva = list(microhabitat = "water"),
+#'                  periods = list(breeding = model_period(list(microhabitat = "water"),
+#'                                                         stages = "adult", doy = 60:120)))
+#' }
+#' @export
 model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NULL, adult = NULL, periods = list()) {
   if (!inherits(animal, "ectophys_parameters")) stop("model_life_cycle: the first argument is the animal, from model_parameters()", call. = FALSE)
   changes <- list(embryo = embryo, larva = larva, juvenile = juvenile, adult = adult)
@@ -467,9 +568,15 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
                  periods = periods), class = "ectophys_life_cycle")
 }
 
-# A period of a life cycle: the changes to the animal (a list) in some hours, the days of
-# the year `doy` and/or the hours (`hours`, TRUE or FALSE for every hour of the
-# environment: any schedule), at the stages `stages` (NULL = all; needs deb).
+#' A period of a life cycle
+#'
+#' The changes to the animal in some hours, for model_life_cycle().
+#' @param changes the changes to the animal, a list.
+#' @param stages the stages it applies to (NULL = all; needs deb).
+#' @param doy the days of the year of the period.
+#' @param hours TRUE or FALSE for every hour of the environment (any schedule).
+#' @return an object of class ectophys_period.
+#' @export
 model_period <- function(changes, stages = NULL, doy = NULL, hours = NULL) {
   if (!is.list(changes) || inherits(changes, c(.classes, "ectophys_life_cycle"))) {
     stop("model_period: the first argument is a list of the changes to the animal, e.g. list(microhabitat = \"water\")", call. = FALSE)
@@ -480,6 +587,8 @@ model_period <- function(changes, stages = NULL, doy = NULL, hours = NULL) {
   structure(list(changes = changes, stages = stages, doy = doy, hours = hours), class = "ectophys_period")
 }
 
+#' @export
+#' @noRd
 print.ectophys_life_cycle <- function(x, ...) {
   cat("ectophys life cycle\n")
   cat("  stages with changes to the animal:", if (length(x$given)) paste(x$given, collapse = ", ") else "none", "\n")
@@ -517,18 +626,21 @@ print.ectophys_life_cycle <- function(x, ...) {
 # running the model
 # ---------------------------------------------------------------------------
 
-# Runs the model and returns a data frame, one row per hour of the environment (or per
-# output_interval_s). It takes the three objects as they are:
-#   environment: model_environment() of a NicheMapR micro output or an environment table
-#   parameters:  the animal, model_parameters(), or a life cycle, model_life_cycle()
-#   settings:    the run, model_settings(): the mode ("transient", "steady_state" or
-#                "given"), the energy budget (deb) and behaviour (regulation; needs a micro
-#                output) combine freely; without behaviour the animal stays in its usual
-#                place, the parameters microhabitat (and shade_percent at the surface,
-#                water_depth_fraction in water)
-# The result has columns doy, hour (and date when micro has calendar dates), the
-# temperatures, every heat flux (W) and water flux (g/min), the water exchanged since the
-# start (g), and with the energy budget its state and fluxes.
+#' Run the model
+#'
+#' Runs the model and returns a data frame, one row per hour of the environment (or per
+#' output_interval_s). It takes the three objects as they are. The mode ("transient",
+#' "steady_state" or "given"), the energy budget (deb) and behaviour (regulation; needs a
+#' micro output) combine freely; without behaviour the animal stays in its usual place, the
+#' parameters microhabitat (and shade_percent at the surface, water_depth_fraction in water).
+#' @param environment model_environment() of a NicheMapR micro output or an environment table.
+#' @param parameters the animal, model_parameters(), or a life cycle, model_life_cycle().
+#' @param settings the run, model_settings().
+#' @return a data frame with columns doy, hour (and date when micro has calendar dates), the
+#'   temperatures, every heat flux (W) and water flux (g/min), the water exchanged since the
+#'   start (g), and with the energy budget its state and fluxes; attribute "info": how the run
+#'   ended and the solver's steps.
+#' @export
 run_model <- function(environment, parameters, settings) {
   .check_run(environment, parameters, settings, "run_model")
   if (is.null(environment$data)) stop("run_model: the environment has no weather: model_environment(micro) or model_environment(a table)", call. = FALSE)
@@ -600,14 +712,18 @@ run_model <- function(environment, parameters, settings) {
   output
 }
 
-# Many runs at once, each independent of the others, spread over `cores` processes. Each of
-# the three arguments is one object or a list of them, recycled to the longest (as in
-# mapply): for example one environment, a list of animals of several sizes and one
-# settings. Returns a list of the outputs of run_model(), named as the longest list (or
-# numbered); a run that fails gives its error (a condition) in its place, with a warning
-# that names it. The processes are forked copies of this R session (parallel::mclapply);
-# where that is not possible (Windows) or with cores = 1, the runs are made one after the
-# other.
+#' Many runs at once
+#'
+#' Many runs, each independent of the others, spread over `cores` processes. Each of the
+#' three arguments is one object or a list of them, recycled to the longest (as in mapply):
+#' for example one environment, a list of animals of several sizes and one settings. A run
+#' that fails gives its error (a condition) in its place, with a warning that names it. The
+#' processes are forked copies of this R session (parallel::mclapply); where that is not
+#' possible (Windows) or with cores = 1, the runs are made one after the other.
+#' @param environment,parameters,settings as for run_model(), or lists of them.
+#' @param cores the number of processes.
+#' @return a list of the outputs of run_model(), named as the longest list (or numbered).
+#' @export
 run_models <- function(environment, parameters, settings, cores = parallel::detectCores()) {
   as_list <- function(x, class_names) if (inherits(x, class_names)) list(x) else x
   environments <- as_list(environment, "ectophys_environment")
@@ -637,12 +753,21 @@ run_models <- function(environment, parameters, settings, cores = parallel::dete
   outputs
 }
 
-# Runs the energy budget (the DEB model, src/deb/) alone from a series of body
-# temperatures (C), in mode "given", with the DEB model of the settings (the standard one
-# when they have deb = "none"). temperature_C[i] and foraging[i] (TRUE or FALSE: whether
-# the animal forages) hold from time_s[i] to time_s[i + 1] (by default steps of step_s).
-# Row i of the result is the state at time_s[i] and what happened over the interval that
-# ended there. `environment`: the conditions, e.g. the food, model_environment(deb_f = 0.8).
+#' Run the energy budget alone
+#'
+#' Runs the energy budget (the DEB model, src/deb/) alone from a series of body temperatures
+#' (C), in mode "given", with the DEB model of the settings (the standard one when they have
+#' deb = "none"). temperature_C[i] and foraging[i] hold from time_s[i] to time_s[i + 1].
+#' @param temperature_C the body temperatures (C).
+#' @param parameters the animal, model_parameters().
+#' @param settings the run, model_settings().
+#' @param environment the conditions, e.g. the food, model_environment(deb_f = 0.8).
+#' @param foraging TRUE or FALSE for each temperature: whether the animal forages.
+#' @param step_s the time between temperatures (s), when time_s is not given.
+#' @param time_s the times of the temperatures (s).
+#' @return a data frame: row i is the state at time_s[i] and what happened over the interval
+#'   that ended there.
+#' @export
 run_deb <- function(temperature_C, parameters, settings, environment = model_environment(), foraging = TRUE,
                     step_s = 3600, time_s = NULL) {
   .check_run(environment, parameters, settings, "run_deb")
@@ -656,9 +781,17 @@ run_deb <- function(temperature_C, parameters, settings, environment = model_env
   .run_ectophys(table, parameters, model_settings(settings, mode = "given", deb = model), environment$conditions)
 }
 
-# The body geometry (areas, lengths, volume, internal conductances) for each standard mass
-# (g; by default that of the parameters), e.g. body_geometry(model_parameters("lizard"),
-# c(1, 10, 40)).
+#' Body geometry
+#'
+#' The body geometry (areas, lengths, volume, internal conductances) for each standard mass.
+#' @param parameters the animal, model_parameters().
+#' @param standard_mass_g the standard masses (g); NULL: that of the parameters.
+#' @return a data frame, one row per mass.
+#' @examples
+#' \dontrun{
+#' body_geometry(model_parameters("lizard"), c(1, 10, 40))
+#' }
+#' @export
 body_geometry <- function(parameters, standard_mass_g = NULL) {
   if (!inherits(parameters, "ectophys_parameters")) stop("body_geometry: parameters must come from model_parameters()", call. = FALSE)
   if (is.null(standard_mass_g)) standard_mass_g <- parameters$standard_mass_g
@@ -667,8 +800,15 @@ body_geometry <- function(parameters, standard_mass_g = NULL) {
                 model_settings())
 }
 
-# The core temperature from Eq. 7 at steady state with the measured skin temperature
-# (column temperature_skin_C) of every row of an environment table (Tracy's Table 3).
+#' Core temperature from a measured skin temperature
+#'
+#' The core temperature from Eq. 7 at steady state with the measured skin temperature
+#' (column temperature_skin_C) of every row of an environment table (Tracy's Table 3).
+#' @param environment model_environment() of a data frame with temperature_skin_C.
+#' @param parameters the animal, model_parameters().
+#' @param settings the run, model_settings().
+#' @return a data frame, one row per row of the environment.
+#' @export
 core_from_skin <- function(environment, parameters, settings) {
   .check_run(environment, parameters, settings, "core_from_skin")
   if (!is.data.frame(environment$data)) stop("core_from_skin: the environment must be a data frame with temperature_skin_C", call. = FALSE)
@@ -685,14 +825,24 @@ core_from_skin <- function(environment, parameters, settings) {
   c("usual", defined, if (!"pressed" %in% defined) "pressed")
 }
 
-# One body state of the parameter body_states, as its text:
-#   body_state("water_conserving", exposed = 0.764, when = "dry")
-# gives "water_conserving exposed=0.764 when=dry". The fields (parameters/options.h, BodyState):
-# exposed, contact and silhouette are factors on the usual body (exposed not given: the
-# skin not in contact; silhouette not given: as the visible area); solar_absorptivity,
-# skin_resistance_s_m and skin_wet_fraction replace the parameter while the state is
-# taken; when, any of "hot", "cold" and "dry", the unmet needs for which behaviour tries
-# it (none: only as the usual state, body_state).
+#' One body state
+#'
+#' One body state of the parameter body_states, as its text. The fields
+#' (parameters/options.h, BodyState): exposed, contact and silhouette are factors on the
+#' usual body; solar_absorptivity, skin_resistance_s_m and skin_wet_fraction replace the
+#' parameter while the state is taken.
+#' @param name its name, a single word of letters, digits and _.
+#' @param exposed factor on the exposed area (not given: the skin not in contact).
+#' @param contact factor on the area in contact.
+#' @param silhouette factor on the silhouette (not given: as the visible area).
+#' @param solar_absorptivity,skin_resistance_s_m,skin_wet_fraction replace the parameter
+#'   while the state is taken.
+#' @param when any of "hot", "cold" and "dry": the unmet needs for which behaviour tries it
+#'   (none: only as the usual state, body_state).
+#' @return the text of the state, e.g. "water_conserving exposed=0.764 when=dry".
+#' @examples
+#' body_state("water_conserving", exposed = 0.764, when = "dry")
+#' @export
 body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, solar_absorptivity = NULL,
                        skin_resistance_s_m = NULL, skin_wet_fraction = NULL, when = NULL) {
   if (!is.character(name) || length(name) != 1 || !grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
@@ -715,20 +865,25 @@ body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, 
   text
 }
 
-# One decision of behaviour, explained: at one hour (day of year `doy`, `hour` 0-23) of a
-# micro environment, for an animal in the state `now`: list(temperature_core_C (needed),
-# hydration = 1, microhabitat = "surface", shade_percent = 0 (at the surface),
-# water_depth_fraction = 0 (in water), time_since_contact_s = 3600). Its usual place (the
-# parameters microhabitat and shade_percent) is, as in run_model(), where it returns to.
-# Returns a list of class ectophys_explanation, printed as a report:
-#   steps    every step of the rules in words, in the order taken, with the numbers it
-#            compared (the targets, the period of the hour, each check and its outcome,
-#            including those that predict no option, and why the place was chosen);
-#   options  a data frame of every option predicted, in order, with the step that
-#            predicted it, its predicted temperature at the end of the hour (for the
-#            threshold rules, its steady state), its steady state, hydration and
-#            shortfalls; `chosen` marks the choice (none when it was not predicted);
-#   place    the place chosen, in words.
+#' One decision of behaviour, explained
+#'
+#' One decision of behaviour at one hour of a micro environment, for an animal in a given
+#' state. Its usual place (the parameters microhabitat and shade_percent) is, as in
+#' run_model(), where it returns to.
+#' @param environment model_environment() of a NicheMapR micro output.
+#' @param parameters the animal, model_parameters().
+#' @param settings the run, model_settings().
+#' @param doy,hour the day of the year and the hour (0-23).
+#' @param now the state of the animal: list(temperature_core_C (needed), hydration = 1,
+#'   microhabitat = "surface", shade_percent = 0 (at the surface), water_depth_fraction = 0
+#'   (in water), time_since_contact_s = 3600).
+#' @return a list of class ectophys_explanation, printed as a report: steps, every step of
+#'   the rules in words, in the order taken, with the numbers it compared; options, a data
+#'   frame of every option predicted, in order, with the step that predicted it, its
+#'   predicted temperature at the end of the hour (for the threshold rules, its steady
+#'   state), its steady state, hydration and shortfalls, and chosen, which marks the choice;
+#'   place, the place chosen, in words.
+#' @export
 explain_behaviour <- function(environment, parameters, settings, doy, hour, now) {
   .check_run(environment, parameters, settings, "explain_behaviour")
   if (!.is_micro(environment)) stop("explain_behaviour: the environment must come from a NicheMapR micro output", call. = FALSE)
@@ -760,6 +915,8 @@ explain_behaviour <- function(environment, parameters, settings, doy, hour, now)
             class = "ectophys_explanation")
 }
 
+#' @export
+#' @noRd
 print.ectophys_explanation <- function(x, ...) {
   cat("Behaviour at day ", x$doy, ", hour ", x$hour, "\n\n", sep = "")
   # each step wrapped to the width of the console, continuation lines indented
@@ -781,12 +938,18 @@ print.ectophys_explanation <- function(x, ...) {
   invisible(x)
 }
 
-# The environment table where an animal is when it does not move (its usual place: the
-# parameters microhabitat, shade_percent and water_depth_fraction), from a micro
-# environment, with the soil hydraulic parameters of its soil as attribute
-# "soil_parameters": what run_model() runs without behaviour with these settings (in water
-# the substrate conductivity is that of the water by the setting water_properties). See
-# .environment_from_micro().
+#' The environment of the usual place
+#'
+#' The environment table where an animal is when it does not move (its usual place: the
+#' parameters microhabitat, shade_percent and water_depth_fraction), from a micro
+#' environment: what run_model() runs without behaviour with these settings (in water the
+#' substrate conductivity is that of the water by the setting water_properties).
+#' @param environment model_environment() of a NicheMapR micro output.
+#' @param parameters the animal, model_parameters().
+#' @param settings the run, model_settings().
+#' @return a data frame, one row per hour, with the soil hydraulic parameters of its soil
+#'   as attribute "soil_parameters".
+#' @export
 environment_at <- function(environment, parameters, settings = model_settings()) {
   if (!inherits(environment, "ectophys_environment") || !.is_micro(environment)) {
     stop("environment_at: the environment must be model_environment() of a NicheMapR micro output", call. = FALSE)
@@ -916,12 +1079,18 @@ environment_at <- function(environment, parameters, settings = model_settings())
 # Add-my-Pet and NicheMapR micro outputs
 # ---------------------------------------------------------------------------
 
-# An entry of the Add-my-Pet collection (allStat.Rda, from the Add-my-Pet website) as a
-# named list with the collection's names (p.Am, E.Hb, L.i, ...). `species` as in the
-# collection, with a space, a dot or an underscore ("Ichthyosaura alpestris"). The
-# collection is read once per session from `file`. `species` can also be the results
-# file of an entry or of an estimation of one's own (results_<species>.mat, from the
-# entry's page or from DEBtool): its parameters (p.Am filled in by amp_parameters()).
+#' An entry of Add-my-Pet
+#'
+#' An entry of the Add-my-Pet collection (allStat.Rda, from the Add-my-Pet website) as a
+#' named list with the collection's names (p.Am, E.Hb, L.i, ...). The collection is read
+#' once per session.
+#' @param species as in the collection, with a space, a dot or an underscore ("Ichthyosaura
+#'   alpestris"); or the results file of an entry or of an estimation of one's own
+#'   (results_<species>.mat, from the entry's page or from DEBtool), whose parameters are
+#'   read (p.Am filled in by amp_parameters()).
+#' @param file the collection.
+#' @return a named list.
+#' @export
 amp_entry <- function(species, file = Sys.getenv("AMP_ALLSTAT", path.expand("~/Documents/DEB/allStat.Rda"))) {
   if (grepl("[.]mat$", species)) return(.amp_from_mat(species))
   if (is.null(.ectophys$allstat) || !identical(.ectophys$allstat_file, file)) {
@@ -961,26 +1130,33 @@ amp_entry <- function(species, file = Sys.getenv("AMP_ALLSTAT", path.expand("~/D
   entry
 }
 
-# The DEB parameters of an Add-my-Pet entry on an animal. `species` is a species name (read
-# with amp_entry() from the collection in `file`), a DEBtool results_<species>.mat file
-# (an estimation of one's own, read with R.matlab), or an entry as a named list (names
-# such as "p.Am" or "p_Am"). `base` is as for model_parameters() (a preset name, a file
-# or a model_parameters() object; nothing = the built-in defaults). Returns a
-# model_parameters() object. The parameters of the model are named deb_ + their Add-my-Pet
-# symbol, in its units, so they map one to one; p_Am is z p_M / kappa when the entry has
-# no p_Am; the composition vectors are built from n_CX ... n_NP, and the decline outside
-# T_L - T_H is switched off when the entry has no T_L or T_H. E_0 is left to be computed
-# (it follows from the parameters), and the food level f of the entry's data is not
-# taken (the food is a condition of the environment, deb_f).
-# `sex = "male"` gives the male of an entry with a male zoom factor z_m (deb_z_m), as
-# Add-my-Pet estimates males: the surface-
-# specific rates times z_m / z ({p_Am}, so [E_m] = {p_Am} / v too, and the gut's {p_Xm}),
-# the puberty threshold of the males E_Hpm when the entry has it, and the reproduction
-# buffer released continuously (deb_reproduction = continuous), not as clutches. When
-# and where he releases it (the breeding season) is set by spawning_places, in a period
-# of model_life_cycle():
-#   newt <- amp_parameters("Ichthyosaura alpestris", base = "newt")
-#   male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
+#' The parameters of an Add-my-Pet entry
+#'
+#' The DEB parameters of an Add-my-Pet entry on an animal. The parameters of the model are
+#' named deb_ + their Add-my-Pet symbol, in its units, so they map one to one; p_Am is z p_M
+#' / kappa when the entry has no p_Am; the composition vectors are built from n_CX ... n_NP,
+#' and the decline outside T_L - T_H is switched off when the entry has no T_L or T_H. E_0
+#' is left to be computed (it follows from the parameters), and the food level f of the
+#' entry's data is not taken (the food is a condition of the environment, deb_f).
+#' @param species a species name (read with amp_entry() from the collection in `file`), a
+#'   DEBtool results_<species>.mat file (an estimation of one's own, read with R.matlab), or
+#'   an entry as a named list (names such as "p.Am" or "p_Am").
+#' @param base as for model_parameters() (a preset name, a file or a model_parameters()
+#'   object; nothing = the built-in defaults).
+#' @param sex "male" gives the male of an entry with a male zoom factor z_m (deb_z_m), as
+#'   Add-my-Pet estimates males: the surface-specific rates times z_m / z (\{p_Am\}, so [E_m]
+#'   = \{p_Am\} / v too, and the gut's \{p_Xm\}), the puberty threshold of the males E_Hpm when
+#'   the entry has it, and the reproduction buffer released continuously (deb_reproduction =
+#'   continuous), not as clutches. When and where he releases it (the breeding season) is set
+#'   by spawning_places, in a period of model_life_cycle().
+#' @param file the Add-my-Pet collection.
+#' @return a model_parameters() object.
+#' @examples
+#' \dontrun{
+#' newt <- amp_parameters("Ichthyosaura alpestris", base = "newt")
+#' male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
+#' }
+#' @export
 amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
                            file = Sys.getenv("AMP_ALLSTAT", path.expand("~/Documents/DEB/allStat.Rda"))) {
   sex <- match.arg(sex)
@@ -1136,16 +1312,44 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
     side("shaded_", micro$shadmet, "shadsoil", "shadhumid", "shadpot", "shadtcond"))
 }
 
-# Tracy's units -> SI
+#' Tracy's units in SI
+#'
+#' Conversions of the units of Tracy (1976) to SI: radiation (cal cm-2 min-1 to W m-2),
+#' speed (cm/s to m/s), water potential (mbar to J/kg), soil hydraulic conductivity
+#' (g cm-1 min-1 mbar-1 to kg s-1 m-3) and diffusivity (cm2/min to m2/s); and the radiation of
+#' a black body at a temperature (W m-2).
+#' @param x a value in Tracy's units.
+#' @param temperature_C a temperature (C).
+#' @return the value in SI units.
+#' @name tracy_units
+NULL
+#' @rdname tracy_units
+#' @export
 cal_cm2_min_to_W_m2 <- function(x) x * 4.184 / (1e-4 * 60)
+#' @rdname tracy_units
+#' @export
 cm_s_to_m_s <- function(x) x / 100
+#' @rdname tracy_units
+#' @export
 millibar_to_J_kg <- function(x) x * 0.1
+#' @rdname tracy_units
+#' @export
 g_cm_min_mb_to_kg_s_m3 <- function(x) x * 1e-3 / (1e-2 * 60 * 0.1)
+#' @rdname tracy_units
+#' @export
 cm2_min_to_m2_s <- function(x) x * 1e-4 / 60
+#' @rdname tracy_units
+#' @export
 blackbody_W_m2 <- function(temperature_C) 5.670367e-8 * (temperature_C + 273.15)^4
 
-# Relative humidity (%) from dry- and wet-bulb temperatures (the psychrometer equation of
-# the routine WETAIR of Tracy et al. 2016, Properties of air).
+#' Relative humidity from a psychrometer
+#'
+#' Relative humidity (\%) from dry- and wet-bulb temperatures (the psychrometer equation of
+#' the routine WETAIR of Tracy et al. 2016, Properties of air).
+#' @param dry_bulb_C,wet_bulb_C the temperatures (C).
+#' @param pressure_Pa the air pressure (Pa).
+#' @return the relative humidity (\%).
+#' @export
 relative_humidity_from_wet_bulb <- function(dry_bulb_C, wet_bulb_C, pressure_Pa = 101325) {
   saturation <- function(t) {   # Goff-Gratch, t > 0 C
     tk <- t + 273.16
@@ -1159,5 +1363,29 @@ relative_humidity_from_wet_bulb <- function(dry_bulb_C, wet_bulb_C, pressure_Pa 
   100 * vapour / saturation(dry_bulb_C)
 }
 
-# compile (first time only) and load the model
-load_ectophys()
+# Loaded as a package. Installed from the package built by ./build.sh rpackage, it is
+# self-contained: its model was compiled when it was installed (libs/), and its presets are in
+# its folder. Loaded from the ectophys folder (devtools::load_all("ectophys/r")), the model is
+# compiled from the folder above the package's (or the environment variable ECTOPHYS_DIR).
+.onLoad <- function(libname, pkgname) {
+  own <- system.file(package = pkgname)
+  if (dir.exists(file.path(own, "presets")) && dir.exists(file.path(own, "libs"))) {
+    .ectophys$installed <- TRUE
+    .ectophys$dir <- own
+    .bind_model(library.dynam(pkgname, pkgname, libname))
+    return(invisible())
+  }
+  candidates <- c(Sys.getenv("ECTOPHYS_DIR"), dirname(own))
+  found <- candidates[nzchar(candidates) & file.exists(file.path(candidates, "src", "apps", "ectophys.h"))]
+  if (!length(found)) stop("ectophys: the model folder was not found; set ECTOPHYS_DIR to it", call. = FALSE)
+  .ectophys$dir <- normalizePath(found[1])
+  load_ectophys()
+}
+
+.onUnload <- function(libpath) {
+  if (isTRUE(.ectophys$installed)) library.dynam.unload("ectophys", libpath)
+}
+
+# compile (first time only) and load the model: here when this file is sourced, in .onLoad
+# when it is loaded as a package
+if (!isNamespace(topenv())) load_ectophys()

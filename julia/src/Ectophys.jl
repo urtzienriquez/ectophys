@@ -1,7 +1,9 @@
-# Julia interface to the ectophys model, the counterpart of R/ectophys.R:
-#
-#   include(expanduser("~/Documents/GitHub/ectophys/julia/Ectophys.jl"))
-#   using .Ectophys, CSV, DataFrames
+# Julia interface to the ectophys model, the counterpart of the R package (r/R/ectophys.R). A
+# Julia package in development mode: added once, it is then read from this folder, so a new
+# Julia session always uses the files as they are,
+#   ] dev ~/Documents/GitHub/ectophys/julia
+# and then:
+#   using Ectophys, CSV, DataFrames
 #   site = model_environment(CSV.read("madison_year_open.csv", DataFrame))   # the environment
 #   newt = model_parameters("newt"; standard_mass_g = 8)                      # the animal
 #   settings = model_settings(; on_lethal_dehydration = "rehydrate")          # the run
@@ -24,7 +26,7 @@ using DataFrames, Libdl, SHA
 export model_values, model_presets, model_parameters, model_settings, model_environment, run_model, run_info,
        body_geometry, core_from_skin
 
-const root = normpath(joinpath(@__DIR__, ".."))
+const root = normpath(joinpath(@__DIR__, "..", ".."))  # the ectophys folder (this file: julia/src/)
 
 # ---- the library: compiled when the sources change, then loaded ----
 
@@ -234,6 +236,9 @@ src/environment/microhabitats.h: solar_global_W_m2, open_temperature_air_C,
 open_soil_temperature_C, ...; with behaviour, the animal chooses its place every hour), and the
 conditions it does not give (soil, food, ...).
 """
+function model_environment end
+
+# the site of a run: its data (a table or a microclimate) and its conditions
 struct Environment
     data::Union{DataFrame,AbstractDict}
     conditions::Values

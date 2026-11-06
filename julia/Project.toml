@@ -1,0 +1,13 @@
+name = "Ectophys"
+uuid = "f6ae7bf2-4caa-4cd8-8aad-3512f2cf0ff0"
+authors = ["Urtzi Enriquez-Urzelai <urtzi.enriquez@gmail.com>"]
+version = "0.1.0"
+
+[deps]
+DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+
+[compat]
+DataFrames = "1"
+julia = "1.10"

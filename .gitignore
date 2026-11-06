@@ -3,3 +3,4 @@ bin/
 .julia_cache/
 *.o
 src/.clangd
+julia/Manifest.toml

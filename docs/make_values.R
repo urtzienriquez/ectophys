@@ -2,7 +2,7 @@
 #   Rscript docs/make_values.R
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 docs_dir <- normalizePath(dirname(sub("^--file=", "", script)))
-source(file.path(docs_dir, "..", "R", "ectophys.R"))
+source(file.path(docs_dir, "..", "r", "R", "ectophys.R"))
 v <- model_values()
 row <- function(x) sprintf("| `%s` | %s | %s | %s | %s |", x$name, x$group, x$type,
                            ifelse(x$default == "", "", paste0("`", x$default, "`")),

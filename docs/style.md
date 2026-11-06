@@ -272,6 +272,11 @@ Performance gives the rules that keep the model fast.
 - Comments say why, and where a number comes from. Each published equation is written in the
   code as printed and as evaluated, with the differences; sources are cited where they are used.
   British spelling.
+- The help of a public function is the comment above it: roxygen (`#'`, with `@param`,
+  `@return` and `@export`) in `r/R/ectophys.R`, a docstring in `julia/src/Ectophys.jl`. The R
+  package's `man/` and `NAMESPACE` are written from those comments by
+  `roxygen2::roxygenise("r")`, run again after a comment changes; they are never edited by
+  hand. Internal functions (names starting with a dot in R) keep plain `#` comments.
 
 ## Changing the code
 
