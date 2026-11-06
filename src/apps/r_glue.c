@@ -1,5 +1,5 @@
 /* R interface: R's values given to the C library (ectophys.h) and its results given back as R
- * values, through R's own C interface (.Call). Compiled with library.cpp into one shared object
+ * values, through R's own C interface (.Call). Compiled with ectophys.cpp into one shared object
  * by R/ectophys.R (R CMD SHLIB); results come back in memory, no files written. Not part of the
  * command-line program.
  *

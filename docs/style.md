@@ -47,7 +47,7 @@ Performance gives the rules that keep the model fast.
 ## Functions, files and the build
 
 - The command-line program and the C library are one translation unit each: `src/apps/main.cpp`
-  and `src/apps/library.cpp` include `src/ectophys.cpp`, which includes every module (a unity
+  and `src/apps/ectophys.cpp` include `src/model.cpp`, which includes every module (a unity
   build). A build compiles each module once (13 s instead of 19 s when measured) and the
   compiler sees every function at once; the runs take the same time or less.
 - Code goes in the folder of its topic, in the order of `docs/code.md` (Source layout), from the

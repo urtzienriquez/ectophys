@@ -3,7 +3,7 @@
 // inside it, and the hit count.
 //
 // Only with ECTOPHYS_PROFILER=1 (./build.sh profiler); otherwise every macro is empty. Needs one
-// translation unit (src/ectophys.cpp): __COUNTER__ numbers the blocks of one unit.
+// translation unit (src/model.cpp): __COUNTER__ numbers the blocks of one unit.
 
 #ifndef ECTOPHYS_BASE_PROFILER_H
 #define ECTOPHYS_BASE_PROFILER_H

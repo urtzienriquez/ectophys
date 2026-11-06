@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the command-line program (plain C++17, no dependencies). It is one translation unit:
-# src/apps/main.cpp includes src/ectophys.cpp, which includes every module (a unity build), so
-# each build is one call of the compiler. The C library (src/apps/library.cpp, for R, Julia,
+# src/apps/main.cpp includes src/model.cpp, which includes every module (a unity build), so
+# each build is one call of the compiler. The C library (src/apps/ectophys.cpp, for R, Julia,
 # Python, ...) is one too; R compiles its own, with its interface src/apps/r_glue.c.
 #   ./build.sh              bin/ectophys
 #   ./build.sh library      bin/libectophys.so, the model as a C library (src/apps/ectophys.h)
@@ -37,18 +37,18 @@ build() # target, then the flags of its build
 
 case "${1:-release}" in
 release) build bin/ectophys -O3 -DNDEBUG src/apps/main.cpp ;;
-library) build bin/libectophys.so -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden src/apps/library.cpp ;;
+library) build bin/libectophys.so -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden src/apps/ectophys.cpp ;;
 profiler) build bin/ectophys_profile -O3 -DNDEBUG -DECTOPHYS_PROFILER=1 src/apps/main.cpp ;;
 debug) build bin/ectophys_debug -O0 -g -fsanitize=address,undefined src/apps/main.cpp ;;
 library_test)
     build bin/ectophys -O3 -DNDEBUG src/apps/main.cpp
     mkdir -p bin
     sanitize="-O0 -g -fsanitize=address,undefined"
-    echo "$CXX $FLAGS $sanitize src/apps/library.cpp + $CC tests/library_test.c -o bin/library_test"
-    $CXX $FLAGS $sanitize -c src/apps/library.cpp -o bin/library_test_library.o
+    echo "$CXX $FLAGS $sanitize src/apps/ectophys.cpp + $CC tests/library_test.c -o bin/library_test"
+    $CXX $FLAGS $sanitize -c src/apps/ectophys.cpp -o bin/library_test_ectophys.o
     $CC -std=c11 -Wall -Wextra $sanitize -c tests/library_test.c -o bin/library_test.o
-    $CXX $sanitize bin/library_test.o bin/library_test_library.o -o bin/library_test
-    rm -f bin/library_test.o bin/library_test_library.o
+    $CXX $sanitize bin/library_test.o bin/library_test_ectophys.o -o bin/library_test
+    rm -f bin/library_test.o bin/library_test_ectophys.o
     output=$(mktemp -d)
     bin/library_test tests/data/madison_year_open.csv "$output/library.csv"
     bin/ectophys - tests/data/madison_year_open.csv "$output/program.csv" 2>/dev/null

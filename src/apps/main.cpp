@@ -21,7 +21,7 @@
 #include <string.h>
 
 #include "../base/profiler.h"
-#include "../ectophys.cpp" // the whole model (a unity build)
+#include "../model.cpp" // the whole model (a unity build)
 
 // The output CSV as one text, written with one fwrite: numbers with 10 significant digits
 // (%.10g), NA for a missing value.

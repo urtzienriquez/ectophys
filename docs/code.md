@@ -62,10 +62,10 @@ animal and its surroundings.
 | `src/base/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
 | `src/base/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
 | `src/apps/main.cpp` | command-line program (CSV in, CSV out) |
-| `src/apps/ectophys.h`, `src/apps/library.cpp` | the model as a C library, for any language that calls C: a call takes its inputs by name (parameters, environment columns, microclimate values), runs a calculation and gives its result back by column (`./build.sh library`: `bin/libectophys.so`) |
-| `src/apps/r_glue.c` | R interface on R's C API (`.Call`, no package), compiled with `library.cpp` by `R/ectophys.R` |
+| `src/apps/ectophys.h`, `src/apps/ectophys.cpp` | the model as a C library, for any language that calls C: a call takes its inputs by name (parameters, environment columns, microclimate values), runs a calculation and gives its result back by column (`./build.sh library`: `bin/libectophys.so`) |
+| `src/apps/r_glue.c` | R interface on R's C API (`.Call`, no package), compiled with `ectophys.cpp` by `R/ectophys.R` |
 | `julia/Ectophys.jl` | Julia interface, the counterpart of `R/ectophys.R`: the same constructors and `run_model()`, on the C library through `ccall` (compiled into `.julia_cache/` when `src/` changes) |
-| `src/ectophys.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
+| `src/model.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
 | `tools/vapour_pressure_fit.cpp` | not part of the model: makes and checks the table of `saturation_vapour_pressure()` (`./build.sh fit`) |
 
 Files include each other with paths relative to their own folder (`#include
@@ -74,9 +74,9 @@ a `.cpp`), then `base/types.h`, then `base/errors.h` (where it uses them); then 
 headers; then the headers of the project, sorted by their path from `src/` (a header of the
 same folder by its name alone, as `"profiler.h"` in `base/`, which sorts as `base/profiler.h`).
 Every file compiles on its own: it includes everything it uses. The command-line program and
-the C library are each built as one translation unit: `main.cpp` and `library.cpp` include
-`src/ectophys.cpp`, which includes every module. A new module's `.cpp` is added there. R
-compiles `library.cpp` with `r_glue.c` (plain C, which sees only `ectophys.h`) into one shared
+the C library are each built as one translation unit: `main.cpp` and `apps/ectophys.cpp` include
+`src/model.cpp`, which includes every module. A new module's `.cpp` is added there. R
+compiles `apps/ectophys.cpp` with `r_glue.c` (plain C, which sees only `ectophys.h`) into one shared
 object; Julia and the other languages call `bin/libectophys.so` through `ectophys.h`.
 
 ### Adding a formulation
@@ -188,7 +188,7 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   dehydration, where the run rehydrates the animal (`set_state`) and continues, without
   restarting.
 
-- The model is compiled as one translation unit (`src/ectophys.cpp`): a build compiles
+- The model is compiled as one translation unit (`src/model.cpp`): a build compiles
   each module once (when measured, about 13 s instead of 19 s), and the compiler sees every
   function at once. The runs take the same time as with separate files (measured: 2-3%
   faster for `bin/ectophys`, no difference from R); results are identical.

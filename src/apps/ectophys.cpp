@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../ectophys.cpp" // the whole model (a unity build)
+#include "../model.cpp" // the whole model (a unity build)
 
 // A value of the microclimate as given: a number, one value per hour, or a table of hours x
 // nodes (column after column).

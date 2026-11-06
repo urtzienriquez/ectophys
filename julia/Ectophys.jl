@@ -10,7 +10,7 @@
 #
 #   model_values()       # every value: kind, type, group, default, description
 #
-# The model is compiled (src/apps/library.cpp, the C library of src/apps/ectophys.h) the first
+# The model is compiled (src/apps/ectophys.cpp, the C library of src/apps/ectophys.h) the first
 # time it is used, into .julia_cache/, and again only when a file in src/ changes; Julia calls
 # it with ccall. As in R, a run is three objects: the environment (a table, or the values of a
 # microclimate), the parameters of the animal and the settings of the run, each with what it
@@ -57,7 +57,7 @@ function library()
         building = path * ".part"  # renamed when complete: another process never loads half a build
         compiler = get(ENV, "CXX", "g++")
         run(`$compiler -std=c++17 -Wall -Wextra -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden
-             $(joinpath(root, "src", "apps", "library.cpp")) -o $building`)
+             $(joinpath(root, "src", "apps", "ectophys.cpp")) -o $building`)
         mv(building, path)
     end
     handle[] = Libdl.dlopen(path)

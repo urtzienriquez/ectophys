@@ -11,7 +11,7 @@
 #
 #   model_values()       # every value: kind, type, group, default, description
 #
-# The model is compiled into R (the C library src/apps/library.cpp, with its R interface
+# The model is compiled into R (the C library src/apps/ectophys.cpp, with its R interface
 # src/apps/r_glue.c) the first time this file is sourced, and loaded from a cache afterwards;
 # results come back to R in memory.
 # A run is run_model(environment, parameters, settings), three objects built by their
@@ -50,7 +50,7 @@ ectophys_dir <- function(dir = NULL) {
 }
 
 # Compiles (only when the sources changed) and loads the model into R: the C library
-# (src/apps/library.cpp, the whole model) and its R interface (src/apps/r_glue.c), compiled
+# (src/apps/ectophys.cpp, the whole model) and its R interface (src/apps/r_glue.c), compiled
 # by R CMD SHLIB into one shared object in .r_cache/, named by the sources it was made from.
 load_ectophys <- function(force = FALSE) {
   source_dir <- file.path(.ectophys$dir, "src")
@@ -71,7 +71,7 @@ load_ectophys <- function(force = FALSE) {
     building <- paste0(library_path, ".part")  # renamed when complete: another R never loads half a build
     log <- system2(file.path(R.home("bin"), "R"),
                    c("CMD", "SHLIB", "-o", shQuote(building), shQuote(file.path(source_dir, "apps", "r_glue.c")),
-                     shQuote(file.path(source_dir, "apps", "library.cpp"))), stdout = TRUE, stderr = TRUE)
+                     shQuote(file.path(source_dir, "apps", "ectophys.cpp"))), stdout = TRUE, stderr = TRUE)
     unlink(object_files(source_dir))  # objects left in src/ by the build
     if (!file.exists(building)) stop("compiling ectophys failed:\n", paste(log, collapse = "\n"), call. = FALSE)
     file.rename(building, library_path)
