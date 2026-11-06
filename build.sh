@@ -1,13 +1,17 @@
 #!/bin/sh
 # Builds the command-line program (plain C++17, no dependencies). It is one translation unit:
 # src/apps/main.cpp includes src/ectophys.cpp, which includes every module (a unity build), so
-# each build is one call of the compiler. The R interface (src/apps/r_interface.cpp) does the
-# same, compiled by R itself.
+# each build is one call of the compiler. The C library (src/apps/library.cpp, for R, Julia,
+# Python, ...) is one too; R compiles its own, with its interface src/apps/r_glue.c.
 #   ./build.sh              bin/ectophys
+#   ./build.sh library      bin/libectophys.so, the model as a C library (src/apps/ectophys.h)
 #   ./build.sh profiler     bin/ectophys_profile, which reports where the time goes (src/base/profiler.h)
 #   ./build.sh debug        bin/ectophys_debug: unoptimised, with the asserts and the address and
 #                           undefined-behaviour sanitizers, which also see inside the arenas
 #                           (src/base/arena.h); the other builds compile the asserts out
+#   ./build.sh library_test bin/library_test, the test of the C library (tests/library_test.c),
+#                           built as the debug build; runs it, and compares its run with
+#                           bin/ectophys's, byte for byte
 #   ./build.sh fit          bin/vapour_pressure_fit, which makes and checks the polynomial fit of
 #                           saturation_vapour_pressure() (tools/vapour_pressure_fit.cpp)
 #   ./build.sh clean        removes them
@@ -16,6 +20,7 @@
 set -e
 cd "$(dirname "$0")"
 CXX=${CXX:-g++}
+CC=${CC:-gcc}
 FLAGS="-std=c++17 -Wall -Wextra"
 
 build() # target, then the flags of its build
@@ -32,12 +37,37 @@ build() # target, then the flags of its build
 
 case "${1:-release}" in
 release) build bin/ectophys -O3 -DNDEBUG src/apps/main.cpp ;;
+library) build bin/libectophys.so -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden src/apps/library.cpp ;;
 profiler) build bin/ectophys_profile -O3 -DNDEBUG -DECTOPHYS_PROFILER=1 src/apps/main.cpp ;;
 debug) build bin/ectophys_debug -O0 -g -fsanitize=address,undefined src/apps/main.cpp ;;
+library_test)
+    build bin/ectophys -O3 -DNDEBUG src/apps/main.cpp
+    mkdir -p bin
+    sanitize="-O0 -g -fsanitize=address,undefined"
+    echo "$CXX $FLAGS $sanitize src/apps/library.cpp + $CC tests/library_test.c -o bin/library_test"
+    $CXX $FLAGS $sanitize -c src/apps/library.cpp -o bin/library_test_library.o
+    $CC -std=c11 -Wall -Wextra $sanitize -c tests/library_test.c -o bin/library_test.o
+    $CXX $sanitize bin/library_test.o bin/library_test_library.o -o bin/library_test
+    rm -f bin/library_test.o bin/library_test_library.o
+    output=$(mktemp -d)
+    bin/library_test tests/data/madison_year_open.csv "$output/library.csv"
+    bin/ectophys - tests/data/madison_year_open.csv "$output/program.csv" 2>/dev/null
+    if cmp -s "$output/library.csv" "$output/program.csv"; then
+        echo "library: its run is the command line's, byte for byte"
+        rm -rf "$output"
+    else
+        echo "library: its run DIFFERS from the command line's (see $output)" >&2
+        exit 1
+    fi
+    ;;
 fit) build bin/vapour_pressure_fit -O3 -DNDEBUG -Wno-unused-function tools/vapour_pressure_fit.cpp ;; # it uses one function of the module
-clean) rm -f bin/ectophys bin/ectophys_profile bin/ectophys_debug bin/vapour_pressure_fit; rm -rf .rcpp_cache ;;
+clean)
+    rm -f bin/ectophys bin/libectophys.so bin/library_test bin/ectophys_profile bin/ectophys_debug \
+        bin/vapour_pressure_fit
+    rm -rf .r_cache .julia_cache
+    ;;
 *)
-    echo "usage: ./build.sh [release | profiler | debug | fit | clean]" >&2
+    echo "usage: ./build.sh [release | library | profiler | debug | library_test | fit | clean]" >&2
     exit 1
     ;;
 esac

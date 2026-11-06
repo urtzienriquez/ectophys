@@ -30,8 +30,7 @@ Performance gives the rules that keep the model fast.
 - The C library through its C headers (`<math.h>`, `<stdio.h>`, `<string.h>`), its functions
   without `std::` (`sqrt`, `isnan`, `fprintf`), and `NAN` and `INFINITY` for the special values.
   The machine code is the same as with `<cmath>`. Of the C++ library the model keeps only
-  `<charconv>`, for the numbers of the CSV files (section The C++ that stays); the R interface
-  keeps Rcpp's types.
+  `<charconv>`, for the numbers of the CSV files (section The C++ that stays).
 - The small functions that replace `<algorithm>` are in `base/types.h`: `minimum` and `maximum`
   (for f64, s32 and u64; they compare as `std::min` and `std::max` do, so a NaN gives the same
   result), `swap`, `first_not_below` (a bisection, as `std::lower_bound`) and `sort_increasing`
@@ -47,30 +46,54 @@ Performance gives the rules that keep the model fast.
 
 ## Functions, files and the build
 
-- Both programs are one translation unit each: `src/apps/main.cpp` and `src/apps/r_interface.cpp`
-  include `src/ectophys.cpp`, which includes every module (a unity build). A build compiles each
-  module once (13 s instead of 19 s when measured) and the compiler sees every function at once;
-  the runs take the same time or less.
+- The command-line program and the C library are one translation unit each: `src/apps/main.cpp`
+  and `src/apps/library.cpp` include `src/ectophys.cpp`, which includes every module (a unity
+  build). A build compiles each module once (13 s instead of 19 s when measured) and the
+  compiler sees every function at once; the runs take the same time or less.
 - Code goes in the folder of its topic, in the order of `docs/code.md` (Source layout), from the
   environment to the behaviour. A process's logic stays in its own file: the run modes in
   `run/` only put the topics together, hour by hour, and `run/output.cpp` writes the columns.
   A rule used in two places is one function (`within_voluntary_limits` for `is_active` and
   `forages`).
-- Every function is `static`. A function that one of the two programs does not use is `inline`
-  instead, since an unused `static` function draws the compiler's warning: `read_parameter_file`,
-  `describe_parameters`, `read_environment_table`, `print_profile` and `run_simulation` from a
-  table and `error_message` are the command line's; `microhabitat_environment`, `parse_stage`,
-  `run_simulation` from a microclimate and `clear_error` are R's. No namespaces: the linker sees only `main` and R's entry points,
-  so no name can clash with another package loaded in R.
+- Every function is `static`. A function that the command line or the library does not use is
+  `inline` instead, since an unused `static` function draws the compiler's warning:
+  `read_parameter_file`, `describe_parameters`, `read_environment_table`, `print_profile` and
+  `run_simulation` from a table and `error_message` are the command line's;
+  `microhabitat_environment`, `parse_stage`, `run_simulation` from a microclimate and
+  `clear_error` are the library's. No namespaces: the shared library is built with
+  `-fvisibility=hidden` and shows only the functions of `ectophys.h` (`ECTOPHYS_API`), so no
+  name can clash with another library loaded beside it.
 - Includes, in every file (headers too): the file's own header (in a `.cpp`), then
   `base/types.h`, then `base/errors.h`; then the system headers; then the headers of the
   project, each block sorted, the project's by their path from `src/` (a header of the same
   folder by its name alone). Every file includes what it uses itself.
-- `build.sh` builds the command line (`./build.sh`), the profiler build (`profiler`), the debug
-  build (`debug`: unoptimised, asserts, the address and undefined-behaviour sanitizers) and the
-  tool of `tools/` (`fit`); R builds its own with `Rcpp::sourceCpp`. Code that serves the model
+- `build.sh` builds the command line (`./build.sh`), the C library (`library`), the profiler
+  build (`profiler`), the debug build (`debug`: unoptimised, asserts, the address and
+  undefined-behaviour sanitizers), the test of the library (`library_test`) and the tool of
+  `tools/` (`fit`); R builds its own with `R CMD SHLIB`. Code that serves the model
   without being part of it (a tool with its own `main`, the tests) stays out of `src/`, which R
   watches to know when to recompile.
+
+## One interface for every language
+
+- Every language reaches the model through one C interface, `src/apps/ectophys.h`: plain C
+  types (`double`, `uint64_t`, `const char *`), an opaque `EctophysCall` that owns the arena of
+  the call, and functions named `ectophys_...`. R's interface (`src/apps/r_glue.c`) is plain C
+  on R's own API and sees nothing but `ectophys.h`, as Julia's `ccall` does: what R can do, any
+  language can.
+- Inputs are given by name (`ectophys_parameter(call, "standard_mass_g", "8")`,
+  `ectophys_environment_column`, `ectophys_microclimate`), so that no struct of the model is part
+  of the interface and a new parameter, column or value of the microclimate changes no function
+  and no caller. Unknown names of columns and of the microclimate are skipped, as in the CSV
+  files; an unknown parameter is an error.
+- What is given is copied into the call, and what is checked against something else (the hours
+  of a microclimate, the columns a mode needs) is checked when a calculation uses it, with the
+  messages the command line gives.
+- Every function returns 0, or 1 on an error; the first error stays in the call
+  (`ectophys_error`). Results are read by column (`ectophys_result_numbers` copies a column into
+  the caller's array), texts stay until `ectophys_end`.
+- The glue of a language translates and does nothing else: the checks and their messages are in
+  the library, so that every language gets the same.
 
 ## Zero is the default
 
@@ -127,8 +150,7 @@ Performance gives the rules that keep the model fast.
 - Pointers, not references, for every argument that is not a number: `const T *` to read it,
   `T *` to change it, `const char *` for text. The `&` at the call shows that the function gets
   the object itself, not a copy, and a pointer can say "not given" (`0`, as in C; no
-  `nullptr`). The machine code is the same as with references. (The R interface's exports take
-  Rcpp's values, and `catch` takes a reference.)
+  `nullptr`). The machine code is the same as with references.
 - No references anywhere else either: a name for a part of something is a pointer to it
   (`const Parameters *p = parameters_in(animal, posture);`, `f64 *h = &s->step;`), so that `->`
   and `*` show at every use that the value lives elsewhere.
@@ -167,11 +189,11 @@ Performance gives the rules that keep the model fast.
   that a NaN fails them.
 - `fail()` is marked cold, so the paths to it stay out of the way of the code that runs; the
   state of the errors is one per thread, so that runs on two threads keep their errors apart.
-- Errors reach `main`, which prints them, and the R interface, which raises them as R errors;
-  each R export clears the state at its start, since an error left by an earlier call that R
-  interrupted is not this call's (`clear_error()`). `main` prints `error_message()`; R takes
-  the message out with `take_error()` and raises it (`stop_with_error()`). The R interface is
-  the only place that catches, for Rcpp's own exceptions.
+- Errors reach `main`, which prints them, and the C library, which keeps them in the call:
+  each of its functions clears the state of the thread at its start (`clear_error()`), and at
+  its end takes an error out with `take_error()` into the call, whose later functions then do
+  nothing and return 1. `main` prints `error_message()`; the R interface raises the call's
+  error as an R error, after it has ended the call. Nothing throws or catches.
 - Asserts check the code's own invariants (sizes, brackets, interpolation weights); the
   release builds compile them out (the command line's with `-DNDEBUG`, and R's, whose compiler
   flags define it), the debug build keeps them. An assert must stay cheap: no search, no
@@ -182,7 +204,7 @@ Performance gives the rules that keep the model fast.
 - Memory comes from arenas (`base/arena.h`): blocks of at least 1 MiB taken from `malloc` as
   they are needed, given out in pieces and given back together by `free_arena()`. Nothing is
   freed piece by piece, and no other code calls `malloc` or `free`.
-- Three lifetimes, each an arena: the call (`main`, or one R export: the parameters' texts and
+- Three lifetimes, each an arena: the call (`main`, or one call of the C library: the parameters' texts and
   lists, the environment, the microclimate, the result, which outlives the run), the run
   (`run_transient`, `run_steady_state`: its animals, its targets and times; the integrator and
   behaviour hold a pointer to it), and temporary memory inside the run (the matrix and stages
@@ -191,16 +213,17 @@ Performance gives the rules that keep the model fast.
   when the program starts.
 - Whoever makes an arena frees it at its one exit: a function that owns one is a wrapper around
   an inner function that takes it (`run_transient` and `run_transient_in`, `main` and `run`), so
-  that no early return leaks; an R export frees its arena before it returns or raises its error,
-  or lets an R error through (`catch (...)`, freed, rethrown). The sanitizer build reports any
-  block not given back.
+  that no early return leaks. A call of the C library is in its own arena, freed whole by
+  `ectophys_end()`; the R interface holds each call in an external pointer whose finalizer ends
+  it, so that an R error while the results are made (out of memory) cannot leak it. The
+  sanitizer build reports any block not given back (`./build.sh library_test` for the library).
 - In the sanitizer build an arena poisons what it has not given out: a gap after each piece, the
   rest of a block, the memory a temporary region gave back and the old array of a list that grew.
   A read past a piece or into memory given back is reported, as with `malloc`; the release
   builds have no gap and the same layout as before.
 - Memory that outlives a temporary region is not taken inside it from the same arena: the steps
-  of an explanation of behaviour (R) are in the call's arena, the decision's temporary memory in
-  an arena of its own.
+  of an explanation of behaviour are in the call's arena (`ectophys_explain_behaviour`), the
+  decision's temporary memory in an arena of its own.
 - The rows of a result are one array (`SimulationResult::values`), written into directly; the
   command line writes its CSV as one text with one `fwrite`. A file is read whole into an arena
   (`base/files.h`), ended by a 0, and then gone through with pointers.
@@ -267,21 +290,15 @@ Performance gives the rules that keep the model fast.
 - The rule for libraries: the C library, and our own code where a measurement shows it faster
   (the vapour pressure's polynomial, `physics/powers.h`). Of the C++ library only `<charconv>`
   stays, for the numbers of the CSV files, because it is measurably faster than `strtod` and
-  `snprintf` (section Speed decisions). The R interface uses Rcpp's types (`NumericVector`,
-  `CharacterVector`, `List`) and reads R's text in place (`CHAR(STRING_ELT(x, i))`,
-  `Rcpp::as<const char *>`), with no `std::string` or `std::vector`; its one `std::` is the
-  `catch (const std::exception &)` of each export, the base of every exception Rcpp throws.
-  A text argument of an export is a `SEXP` read with `Rcpp::as<const char *>`, which fails
-  unless it is one string (Rcpp's export parser misreads `const char *name`, and
-  `Rcpp::String` takes the first of several strings without a word).
+  `snprintf` (section Speed decisions).
 - Not used: containers (`std::vector`, `std::map`, `std::array`, `std::pair`), `std::string`,
   streams, `<algorithm>` (`base/types.h`), `<chrono>` (`clock_gettime`). They were replaced
   step by step with identical results; new code does not bring them back.
 - No default arguments: every call gives every argument, so what a call does is visible at the
   call.
 - `fail()`, `add_to_error()` and behaviour's `note()` take a format and its values, as `printf`.
-- The exports of the R interface have no default arguments either: R passes every argument
-  (`NULL` for one not given).
+- The entry points of the R interface have no default arguments either: R passes every
+  argument (`NULL` for one not given).
 - Kept: overloaded functions where the arguments say which (two `spawn`, two
   `compute_body_geometry`, three `run_simulation`), and the profiler's block (`TimeBlock`),
   timed by a struct's constructor and destructor, so that a block cannot forget its end; it

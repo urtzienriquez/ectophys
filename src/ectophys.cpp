@@ -1,5 +1,5 @@
-// The whole model as one translation unit (a unity build), included by apps/main.cpp and
-// apps/r_interface.cpp (as <../ectophys.cpp>, so that Rcpp::sourceCpp does not compile it twice).
+// The whole model as one translation unit (a unity build), included by apps/main.cpp (the
+// command-line program) and apps/library.cpp (the C library, used by R and other languages).
 
 #include "physics/air_properties.cpp"
 #include "physics/water_properties.cpp"

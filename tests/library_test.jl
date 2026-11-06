@@ -1,0 +1,69 @@
+# The C library (src/apps/ectophys.h) from Julia, with ccall and no package: a run of the default
+# frog from an environment CSV, compared with the command line's output of the same run; and an
+# error. Needs bin/libectophys.so and bin/ectophys (./build.sh library; ./build.sh):
+#   julia tests/library_test.jl
+
+const root = normpath(joinpath(@__DIR__, ".."))
+const lib = joinpath(root, "bin", "libectophys.so")
+
+# a CSV file of numbers as (names, columns); names in quotes or not, NA = NaN
+function read_csv(path)
+    lines = filter(!isempty, readlines(path))
+    names = [strip(name, '"') for name in split(lines[1], ",")]
+    number(text) = text == "NA" ? NaN : parse(Float64, text)
+    rows = [number.(split(line, ",")) for line in lines[2:end]]
+    columns = [[row[j] for row in rows] for j in eachindex(names)]
+    return names, columns
+end
+
+error_text(call) = unsafe_string(ccall((:ectophys_error, lib), Cstring, (Ptr{Cvoid},), call))
+
+# the columns of the result of the call, by name
+function result_columns(call)
+    rows = ccall((:ectophys_result_rows, lib), UInt64, (Ptr{Cvoid},), call)
+    count = ccall((:ectophys_result_columns, lib), UInt64, (Ptr{Cvoid},), call)
+    columns = Dict{String,Vector{Float64}}()
+    for j in 0:count-1
+        name = unsafe_string(ccall((:ectophys_result_name, lib), Cstring, (Ptr{Cvoid}, UInt64), call, j))
+        values = Vector{Float64}(undef, rows)
+        ccall((:ectophys_result_numbers, lib), Cvoid, (Ptr{Cvoid}, UInt64, Ptr{Float64}), call, j, values)
+        columns[name] = values
+    end
+    return columns
+end
+
+environment = joinpath(root, "tests", "data", "madison_year_open.csv")
+names, columns = read_csv(environment)
+
+call = ccall((:ectophys_begin, lib), Ptr{Cvoid}, ())
+for (name, values) in zip(names, columns)
+    ccall((:ectophys_environment_column, lib), Cint, (Ptr{Cvoid}, Cstring, Ptr{Float64}, UInt64),
+          call, name, values, length(values))
+end
+status = ccall((:ectophys_run, lib), Cint, (Ptr{Cvoid},), call)
+status == 0 || error("the run failed: ", error_text(call))
+result = result_columns(call)
+ccall((:ectophys_end, lib), Cvoid, (Ptr{Cvoid},), call)
+
+# the command line's run of the same, written with 10 significant digits
+output = tempname() * ".csv"
+run(pipeline(`$(joinpath(root, "bin", "ectophys")) - $environment $output`, stderr = devnull))
+program_names, program_columns = read_csv(output)
+rm(output); rm(output * ".info")
+worst = 0.0
+for (name, values) in zip(program_names, program_columns)
+    for (a, b) in zip(result[name], values)
+        isnan(a) && isnan(b) && continue
+        global worst = max(worst, abs(a - b) / max(abs(b), 1e-300))
+    end
+end
+worst <= 5e-10 || error("the run differs from the command line's: largest relative difference ", worst)
+println("julia: $(length(result["time_s"])) rows, the command line's to its 10 digits (largest relative difference $worst)")
+
+# an error, and its message
+call = ccall((:ectophys_begin, lib), Ptr{Cvoid}, ())
+status = ccall((:ectophys_parameter, lib), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, "standard_mass_g", "abc")
+message = error_text(call)
+ccall((:ectophys_end, lib), Cvoid, (Ptr{Cvoid},), call)
+(status == 1 && message == "parameter standard_mass_g: not a number: abc") || error("unexpected error: ", message)
+println("julia: an error comes back with its message")

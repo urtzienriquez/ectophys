@@ -11,8 +11,9 @@
 #
 #   model_values()       # every value: kind, type, group, default, description
 #
-# The model is compiled into R with Rcpp (src/apps/r_interface.cpp) the first time this file
-# is sourced, and loaded from a cache afterwards; results come back to R in memory.
+# The model is compiled into R (the C library src/apps/library.cpp, with its R interface
+# src/apps/r_glue.c) the first time this file is sourced, and loaded from a cache afterwards;
+# results come back to R in memory.
 # A run is run_model(environment, parameters, settings), three objects built by their
 # constructors, model_environment(), model_parameters() (or model_life_cycle()) and
 # model_settings(), each from what it starts from and the changes to it. Any value not
@@ -48,26 +49,62 @@ ectophys_dir <- function(dir = NULL) {
   .ectophys$dir
 }
 
-# Compiles (only when the C++ sources changed) and loads the model into R.
+# Compiles (only when the sources changed) and loads the model into R: the C library
+# (src/apps/library.cpp, the whole model) and its R interface (src/apps/r_glue.c), compiled
+# by R CMD SHLIB into one shared object in .r_cache/, named by the sources it was made from.
 load_ectophys <- function(force = FALSE) {
-  if (!requireNamespace("Rcpp", quietly = TRUE)) stop("the R interface needs the Rcpp package")
   source_dir <- file.path(.ectophys$dir, "src")
   # every module under src/ except the command-line program
-  sources <- list.files(source_dir, pattern = "\\.(cpp|h)$", full.names = TRUE, recursive = TRUE)
+  sources <- list.files(source_dir, pattern = "\\.(c|cpp|h)$", full.names = TRUE, recursive = TRUE)
   sources <- sources[sub(".*/src/", "", sources) != "apps/main.cpp"]
-  hash <- paste(sub(".*/src/", "", sources), tools::md5sum(sources), collapse = ";")
-  cache_dir <- file.path(.ectophys$dir, ".rcpp_cache")
+  hash_file <- tempfile()
+  writeLines(paste(sub(".*/src/", "", sources), tools::md5sum(sources), collapse = ";"), hash_file)
+  key <- substr(unname(tools::md5sum(hash_file)), 1, 16)
+  unlink(hash_file)
+  cache_dir <- file.path(.ectophys$dir, ".r_cache")
   dir.create(cache_dir, showWarnings = FALSE)
-  stamp <- file.path(cache_dir, "source_hash.txt")
-  rebuild <- force || !file.exists(stamp) || !identical(readLines(stamp, warn = FALSE), hash)
-  if (rebuild) {
+  library_path <- file.path(cache_dir, paste0("ectophys_", key, .Platform$dynlib.ext))
+  if (force || !file.exists(library_path)) {
     message("compiling ectophys for R (only after the C++ code changes) ...")
+    unlink(list.files(cache_dir, full.names = TRUE))
     unlink(object_files(source_dir))
+    building <- paste0(library_path, ".part")  # renamed when complete: another R never loads half a build
+    log <- system2(file.path(R.home("bin"), "R"),
+                   c("CMD", "SHLIB", "-o", shQuote(building), shQuote(file.path(source_dir, "apps", "r_glue.c")),
+                     shQuote(file.path(source_dir, "apps", "library.cpp"))), stdout = TRUE, stderr = TRUE)
+    unlink(object_files(source_dir))  # objects left in src/ by the build
+    if (!file.exists(building)) stop("compiling ectophys failed:\n", paste(log, collapse = "\n"), call. = FALSE)
+    file.rename(building, library_path)
   }
-  Rcpp::sourceCpp(file.path(source_dir, "apps", "r_interface.cpp"), cacheDir = cache_dir,
-                  rebuild = rebuild, env = .ectophys, showOutput = FALSE)
-  unlink(object_files(source_dir))  # objects left in src/ by the build
-  if (rebuild) writeLines(hash, stamp)
+  if (!is.null(.ectophys$library)) try(dyn.unload(.ectophys$library[["path"]]), silent = TRUE)
+  .ectophys$library <- dyn.load(library_path)
+  entry <- function(name) getNativeSymbolInfo(paste0("r_ectophys_", name), .ectophys$library)
+  model_run <- entry("model_run")
+  body_geometry <- entry("body_geometry")
+  core_from_skin <- entry("core_from_skin")
+  microhabitat_environment <- entry("microhabitat_environment")
+  explain_behaviour <- entry("explain_behaviour")
+  parameter_table <- entry("parameter_table")
+  # the entry points of src/apps/r_glue.c
+  .ectophys$model_run_cpp <- function(parameters, environment, microclimate, life_cycle) {
+    .Call(model_run, parameters, environment, microclimate, life_cycle)
+  }
+  .ectophys$body_geometry_cpp <- function(parameters, standard_masses_g) {
+    .Call(body_geometry, parameters, standard_masses_g)
+  }
+  .ectophys$core_from_skin_cpp <- function(parameters, environment) .Call(core_from_skin, parameters, environment)
+  .ectophys$microhabitat_environment_cpp <- function(microclimate, microhabitat, shade_percent, surface_node,
+                                                     water_depth_fraction, water_properties) {
+    .Call(microhabitat_environment, microclimate, microhabitat, shade_percent, surface_node, water_depth_fraction,
+          water_properties)
+  }
+  .ectophys$explain_behaviour_cpp <- function(parameters, microclimate, hour, temperature_core_C, body_mass_kg,
+                                              microhabitat, shade_percent, water_depth_fraction,
+                                              time_since_contact_s) {
+    .Call(explain_behaviour, parameters, microclimate, hour, temperature_core_C, body_mass_kg, microhabitat,
+          shade_percent, water_depth_fraction, time_since_contact_s)
+  }
+  .ectophys$model_parameter_table_cpp <- function() .Call(parameter_table)
   .ectophys$table <- NULL
   .ectophys$defaults <- list()
   invisible(TRUE)

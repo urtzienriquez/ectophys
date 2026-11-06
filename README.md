@@ -52,17 +52,27 @@ animal was; `attr(out, "info")` says how the run ended. The water of a pond come
 
 The model is plain C++17 with no dependencies.
 
-- R interface: R, the package Rcpp and a C++ compiler. `source("ectophys/R/ectophys.R")`
-  compiles the model the first time it is used (10-30 s), caches it in `.rcpp_cache/`, and
+- R interface: R and a C and C++ compiler, no package. `source("ectophys/R/ectophys.R")`
+  compiles the model the first time it is used (10-30 s), caches it in `.r_cache/`, and
   compiles again only when a file in `src/` changes. NicheMapR provides the microclimates;
   aquaclim (`~/Documents/GitHub/aquaclim`) the water of ponds.
 - Command-line program: `./build.sh` (any C++17 compiler; `CXX=clang++ ./build.sh` for
   another) puts it in `bin/ectophys`; `./build.sh profiler`, `debug`, `fit` and `clean` build the
   other programs or remove them.
+- Julia interface: `include("ectophys/julia/Ectophys.jl"); using .Ectophys` gives the functions of
+  R (`model_parameters()`, `model_settings()`, `model_environment()`, `run_model()`,
+  `body_geometry()`, `model_values()`), with DataFrames; it compiles the model the first time,
+  into `.julia_cache/`, and again only when a file in `src/` changes. Runs from a table; a
+  microclimate is given as its values by name (no NicheMapR conversion in Julia).
+- Other languages: `./build.sh library` makes `bin/libectophys.so`, the model as a C library
+  (`src/apps/ectophys.h`), which Julia calls with `ccall` (`tests/library_test.jl` uses it
+  directly), Python with `ctypes`, and C or C++ directly.
 
 ## Tests
 
 `Rscript tests/run_tests.R` reruns 134 regression cases and compares them with their reference
 outputs to a relative tolerance of 1e-12, with identical solver counts; the environments are in
 `tests/data/`, so it needs neither NicheMapR nor aquaclim. `Rscript tests/speed.R` times a set of
-year-long runs: a year of hourly input takes 0.1-0.4 s.
+year-long runs: a year of hourly input takes 0.1-0.4 s. `./build.sh library_test` tests the C
+library with the sanitizers and compares its run with the command line's; `julia
+tests/library_test.jl` does the same from Julia.

@@ -16,10 +16,11 @@ with its kind, default and description, is listed by `model_values()` in R, by
     out <- run_model(site, newt, settings)
     plot(out$time_s / 86400, out$temperature_core_C, type = "l")
 
-The model runs inside R (compiled with `Rcpp::sourceCpp`; needs the Rcpp package and a
-C++ compiler) and returns a data frame directly, with no files written. The first
-`source()` compiles the C++ code (about 10-30 s); the result is cached in
-`.rcpp_cache/` and rebuilt only when a file in `src/` changes. No `setwd()` is needed.
+The model runs inside R (the C library of `src/apps/ectophys.h`, compiled with its R
+interface by `R CMD SHLIB`; needs a C and C++ compiler and no package) and returns a data
+frame directly, with no files written. The first `source()` compiles the C++ code (about
+10-30 s); the result is cached in `.r_cache/` and rebuilt only when a file in `src/` changes.
+No `setwd()` is needed.
 
 - `run_model(environment, parameters, settings)` runs three objects, each built by its
   constructor (below), and nothing else. Three settings make independent choices, which

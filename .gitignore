@@ -1,4 +1,5 @@
 bin/
-.rcpp_cache/
+.r_cache/
+.julia_cache/
 *.o
 src/.clangd
