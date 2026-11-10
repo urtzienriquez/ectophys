@@ -102,6 +102,7 @@ struct Entry
 {
     const char *name;
     const char *type; // number, numbers, flag, text or texts (a list of names)
+    const char *kind; // parameters, settings or environment (parameter_list.h)
     const char *group;
     const char *description;
     SetFunction *set;
@@ -111,7 +112,7 @@ struct Entry
 
 // generated from the list: entry_set_<name> reads the text of a value into the member,
 // entry_get_<name> writes the member as text
-#define NUMBER(name, group, text, ...)                                                                                 \
+#define NUMBER(name, kind, group, text, ...)                                                                           \
     static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *)                                 \
     {                                                                                                                  \
         p->name = to_number(k, v, isinf((f64)(__VA_ARGS__)));                                                          \
@@ -124,7 +125,7 @@ struct Entry
     {                                                                                                                  \
         return a->name == b->name;                                                                                     \
     }
-#define FLAG(name, group, text, ...)                                                                                   \
+#define FLAG(name, kind, group, text, ...)                                                                             \
     static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *)                                 \
     {                                                                                                                  \
         p->name = to_bool(k, v);                                                                                       \
@@ -133,7 +134,7 @@ struct Entry
     {                                                                                                                  \
         append_text(out, p->name ? "true" : "false");                                                                  \
     }
-#define TEXT(name, group, text, ...)                                                                                   \
+#define TEXT(name, kind, group, text, ...)                                                                             \
     static void entry_set_##name(Parameters *p, const char *, const char *v, Arena *arena)                             \
     {                                                                                                                  \
         p->name = copy_text(arena, v);                                                                                 \
@@ -142,7 +143,7 @@ struct Entry
     {                                                                                                                  \
         append_text(out, p->name);                                                                                     \
     }
-#define NUMBERS(name, group, text, ...)                                                                                \
+#define NUMBERS(name, kind, group, text, ...)                                                                          \
     static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *arena)                            \
     {                                                                                                                  \
         p->name = to_numbers(k, v, arena);                                                                             \
@@ -155,7 +156,7 @@ struct Entry
     {                                                                                                                  \
         return same_numbers(&a->name, &b->name);                                                                       \
     }
-#define TEXTS(name, group, text, ...)                                                                                  \
+#define TEXTS(name, kind, group, text, ...)                                                                            \
     static void entry_set_##name(Parameters *p, const char *, const char *v, Arena *arena)                             \
     {                                                                                                                  \
         p->name = to_texts(v, arena);                                                                                  \
@@ -165,7 +166,7 @@ struct Entry
         append_texts(out, &p->name);                                                                                   \
     }
 #define FIELD(type, name, ...)
-#define ENTRY(name, kind, group, text, set, get)
+#define ENTRY(name, kind, type, group, text, set, get)
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
@@ -240,15 +241,15 @@ static void get_feeding(const Parameters *p, TextBuilder *out)
 
 // every parameter, in the order of parameter_list.h
 const Entry entry_table[] = {
-#define NUMBER(name, group, text, ...)                                                                                 \
-    {#name, "number", group, text, entry_set_##name, entry_get_##name, entry_same_##name},
-#define FLAG(name, group, text, ...) {#name, "flag", group, text, entry_set_##name, entry_get_##name, 0},
-#define TEXT(name, group, text, ...) {#name, "text", group, text, entry_set_##name, entry_get_##name, 0},
-#define NUMBERS(name, group, text, ...)                                                                                \
-    {#name, "numbers", group, text, entry_set_##name, entry_get_##name, entry_same_##name},
-#define TEXTS(name, group, text, ...) {#name, "texts", group, text, entry_set_##name, entry_get_##name, 0},
+#define NUMBER(name, kind, group, text, ...)                                                                           \
+    {#name, "number", kind, group, text, entry_set_##name, entry_get_##name, entry_same_##name},
+#define FLAG(name, kind, group, text, ...) {#name, "flag", kind, group, text, entry_set_##name, entry_get_##name, 0},
+#define TEXT(name, kind, group, text, ...) {#name, "text", kind, group, text, entry_set_##name, entry_get_##name, 0},
+#define NUMBERS(name, kind, group, text, ...)                                                                          \
+    {#name, "numbers", kind, group, text, entry_set_##name, entry_get_##name, entry_same_##name},
+#define TEXTS(name, kind, group, text, ...) {#name, "texts", kind, group, text, entry_set_##name, entry_get_##name, 0},
 #define FIELD(type, name, ...)
-#define ENTRY(name, kind, group, text, set, get) {#name, kind, group, text, set, get, 0},
+#define ENTRY(name, kind, type, group, text, set, get) {#name, type, kind, group, text, set, get, 0},
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
@@ -266,13 +267,13 @@ Arena permanent_arena = {};
 static Parameters make_default_parameters()
 {
     Parameters p = {};
-#define NUMBER(name, group, text, ...) p.name = __VA_ARGS__;
-#define NUMBERS(name, group, text, ...) p.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
-#define FLAG(name, group, text, ...) p.name = __VA_ARGS__;
-#define TEXT(name, group, text, ...) p.name = __VA_ARGS__;
-#define TEXTS(name, group, text, ...) p.name = to_texts(__VA_ARGS__, &permanent_arena);
+#define NUMBER(name, kind, group, text, ...) p.name = __VA_ARGS__;
+#define NUMBERS(name, kind, group, text, ...) p.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
+#define FLAG(name, kind, group, text, ...) p.name = __VA_ARGS__;
+#define TEXT(name, kind, group, text, ...) p.name = __VA_ARGS__;
+#define TEXTS(name, kind, group, text, ...) p.name = to_texts(__VA_ARGS__, &permanent_arena);
 #define FIELD(type, name, ...) p.name = __VA_ARGS__;
-#define ENTRY(name, kind, group, text, set, get)
+#define ENTRY(name, kind, type, group, text, set, get)
 #include "parameter_list.h"
 #undef NUMBER
 #undef NUMBERS
@@ -379,97 +380,10 @@ inline const char *describe_parameters(const Parameters *parameters, Arena *aren
     return out.chars;
 }
 
-// the modeller's choices: solving, processes, formulations not fitted to an animal, starting state,
-// lethal dehydration and dry pond (the usual place is a trait of the animal)
-const char *const setting_names[] = {
-    "mode",
-    "output_interval_s",
-    "solver",
-    "solver_tolerance",
-    "solver_tolerance_C",
-    "solver_tolerance_water",
-    "solver_step_max_s",
-    "temperature_initial_C",
-    "hydration_initial",
-    "on_lethal_dehydration",
-    "on_dry_pond",
-    "regulation",
-    "shade_step_percent",
-    "metabolism",
-    "respiration",
-    "skin_humidity",
-    "skin_below_zero",
-    "uptake_radius",
-    "soil_hydraulics",
-    "convection_floor",
-    "drinking",
-    "water_light",
-    "water_properties",
-    "wet_ground",
-    "deb",
-    "feeding",
-    "deb_start",
-    "deb_reserve_scaled_initial",
-    "deb_structure_initial_cm3",
-    "deb_maturity_initial_J",
-    "deb_reproduction_initial_J",
-    "deb_stomach_initial_J",
-    "deb_c_T",
-    "deb_ageing_death",
-    "deb_hydrogen_from_potential",
-    "sky_radiation",
-};
-// conditions of the environment that a microclimate does not give
-const char *const environment_names[] = {
-    "soil_air_entry_J_kg",
-    "soil_campbell_b",
-    "soil_saturated_conductivity_kg_s_m3",
-    "soil_bulk_density_Mg_m3",
-    "soil_mineral_density_Mg_m3",
-    "substrate_conductivity_W_m_K",
-    "substrate_depth_m",
-    "substrate_soil_node",
-    "solar_diffuse_fraction",
-    "water_depth_cm",
-    "water_ice_m",
-    "water_speed_m_s",
-    "temperature_water_profile_C",
-    "water_light_attenuation_per_m",
-    "convection_enhancement",
-    "turbulence",
-    "ground_emissivity",
-    "deb_f",
-    "deb_X",
-    "deb_X_surface",
-    "deb_X_retreat",
-    "deb_X_water",
-    "drinking_water",
-    "drinking_rain_mm",
-    "drinking_rain_hours",
-    "drinking_dew_hours",
-    "drinking_hours",
-    "drinking_water_available",
-    "latitude_deg",
-};
-
-// whether a name is one of a table of names
-static bool in_names(const char *name, const char *const *names, u64 count)
-{
-    for (u64 i = 0; i < count; ++i)
-    {
-        if (strcmp(name, names[i]) == 0)
-            return true;
-    }
-    return false;
-}
-
 static const char *parameter_kind(const char *name)
 {
-    if (in_names(name, setting_names, sizeof setting_names / sizeof setting_names[0]))
-        return "settings";
-    if (in_names(name, environment_names, sizeof environment_names / sizeof environment_names[0]))
-        return "environment";
-    return "parameters"; // the modelled animal
+    const Entry *entry = find_entry(name);
+    return entry ? entry->kind : 0;
 }
 
 static const char *first_difference(const Parameters *a, const Parameters *b, bool (*compared)(const char *name))
@@ -504,7 +418,7 @@ static const char *parameter_table(const Parameters *parameters, Arena *arena)
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const Entry *entry = &entry_table[entry_index];
-        append_format(&out, "%s\t%s\t%s\t%s\t", entry->name, parameter_kind(entry->name), entry->type, entry->group);
+        append_format(&out, "%s\t%s\t%s\t%s\t", entry->name, entry->kind, entry->type, entry->group);
         entry->get(parameters, &out);
         append_format(&out, "\t%s\n", entry->description);
     }

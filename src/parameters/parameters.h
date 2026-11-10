@@ -11,13 +11,13 @@
 
 struct Parameters
 {
-#define NUMBER(name, group, text, ...) f64 name;
-#define NUMBERS(name, group, text, ...) Numbers name;
-#define FLAG(name, group, text, ...) bool name;
-#define TEXT(name, group, text, ...) const char *name;
-#define TEXTS(name, group, text, ...) TextList name;
+#define NUMBER(name, kind, group, text, ...) f64 name;
+#define NUMBERS(name, kind, group, text, ...) Numbers name;
+#define FLAG(name, kind, group, text, ...) bool name;
+#define TEXT(name, kind, group, text, ...) const char *name;
+#define TEXTS(name, kind, group, text, ...) TextList name;
 #define FIELD(type, name, ...) type name;
-#define ENTRY(name, kind, group, text, set, get)
+#define ENTRY(name, kind, type, group, text, set, get)
 #include "parameter_list.h"
 #undef NUMBER
 #undef NUMBERS
@@ -38,9 +38,10 @@ inline void read_parameter_file(const char *path_text, Parameters *parameters, c
 static void set_parameter(Parameters *parameters, const char *key_text, const char *value_text, Arena *arena);
 // Writes every parameter as "key = value" (used to document a run).
 inline const char *describe_parameters(const Parameters *parameters, Arena *arena); // in the arena
-// The kind of a parameter: "parameters" (the modelled animal), "settings" (the modeller's
-// choices: mode, processes, formulations, starting state, solver) or "environment"
-// (conditions that a microclimate does not give: soil, substrate, water speed, food).
+// The kind of a parameter, from its line in parameter_list.h: "parameters" (the modelled
+// animal), "settings" (the modeller's choices: mode, processes, formulations, starting state,
+// solver) or "environment" (conditions that a microclimate does not give: soil, substrate,
+// water speed, food); 0 for an unknown name.
 static const char *parameter_kind(const char *name);
 // Tab-separated table: name, kind, type, group, value, description (printed by --defaults).
 static const char *parameter_table(const Parameters *parameters, Arena *arena); // in the arena

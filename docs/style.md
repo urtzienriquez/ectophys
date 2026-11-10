@@ -125,7 +125,13 @@ Performance gives the rules that keep the model fast.
   orientation]`.
 - Constant tables are plain `const` arrays at file scope, made before `main` (the environment's
   `column_table`, the option names), not `static const` or function-local statics; a table of
-  names is searched by its names (`same_text`), not kept in a map.
+  names is searched by its names (`same_text`), not kept in a map. The length of an array is
+  `array_count(a)` (`base/types.h`), never `sizeof a / sizeof a[0]` written out.
+- What is known about a parameter is written once, on its line of `parameters/parameter_list.h`:
+  type (the macro), name, kind (`"parameters"`, `"settings"` or `"environment"`), group,
+  description and default. The struct, the setters and getters, the table (`entry_table`,
+  which `parameter_kind()` reads) and the defaults are made from it; no other list of names
+  keeps a fact about the parameters.
 
 ## Options
 

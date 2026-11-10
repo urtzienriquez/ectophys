@@ -12,7 +12,7 @@
 static Cue parse_cue(const char *name, bool start, f64 day, f64 temperature_C, const char *parameter)
 {
     const CueKind *allowed = start ? start_cues : end_cues;
-    const u64 count = start ? sizeof(start_cues) / sizeof(start_cues[0]) : sizeof(end_cues) / sizeof(end_cues[0]);
+    const u64 count = start ? array_count(start_cues) : array_count(end_cues);
     Cue cue = {};
     u64 found = count;
     for (u64 i = 0; i < count && found == count; ++i)
