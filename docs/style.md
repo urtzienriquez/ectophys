@@ -132,6 +132,9 @@ Performance gives the rules that keep the model fast.
   description and default. The struct, the setters and getters, the table (`entry_table`,
   which `parameter_kind()` reads) and the defaults are made from it; no other list of names
   keeps a fact about the parameters.
+- Arrays that go together by position (values and their names) are made from one X list, never
+  written side by side by hand (`POSITIVE_PARAMETERS(X)` in `resolve_options()`: the values that
+  must be positive and the names their error gives).
 
 ## Options
 

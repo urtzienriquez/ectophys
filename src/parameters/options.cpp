@@ -333,10 +333,17 @@ static ModelOptions resolve_options(const Parameters *p)
     o.drinking = (Drinking)choose("drinking", p->drinking, drinking_names, Drinking_count, "");
     o.wet_ground = (WetGround)choose("wet_ground", p->wet_ground, wet_ground_names, WetGround_count, "");
     o.drinking_water = choose_list("drinking_water", &p->drinking_water, drinking_water_names, DrinkingWater_count);
-    const f64 positive_values[] = {p->standard_mass_g, p->specific_heat_J_kg_K, p->substrate_depth_m,
-                                   p->oxygen_extraction_percent};
-    const char *const positive_names[] = {"standard_mass_g", "specific_heat_J_kg_K", "substrate_depth_m",
-                                          "oxygen_extraction_percent"};
+    // the parameters that must be positive, each written once: its value and its name come from
+    // the one list, so they cannot get out of step
+#define POSITIVE_PARAMETERS(X)                                                                                         \
+    X(standard_mass_g) X(specific_heat_J_kg_K) X(substrate_depth_m) X(oxygen_extraction_percent)
+#define POSITIVE_VALUE(name) p->name,
+#define POSITIVE_NAME(name) #name,
+    const f64 positive_values[] = {POSITIVE_PARAMETERS(POSITIVE_VALUE)};
+    const char *const positive_names[] = {POSITIVE_PARAMETERS(POSITIVE_NAME)};
+#undef POSITIVE_PARAMETERS
+#undef POSITIVE_VALUE
+#undef POSITIVE_NAME
     for (u64 i = 0; i < array_count(positive_values); ++i)
     {
         if (!(positive_values[i] > 0.0))
