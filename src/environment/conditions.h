@@ -1,41 +1,41 @@
-// Environmental conditions (Tracy's independent variables, Table 2), from a CSV file with one row
-// per time (transient mode) or per case (steady-state modes).
-//
-// Columns (header names), SI units. Required: temperature_air_C, humidity_air_percent,
-// wind_speed_m_s, and time_s in transient mode. Optional (default). In water (from a
-// microclimate) the substrate and the soil are the water: its temperature, conductivity, potential 0.
-//   temperature_substrate_C        T_v (air temperature)
-//   pressure_Pa                    (101325)
-//   radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables 4, 5, 7
-//                                  (NA = Eq. 5 from the components)
-//   solar_direct_W_m2              S, beam on a surface normal to the sun (0)
-//   solar_scattered_W_m2           s, diffuse sky solar on a horizontal surface (0)
-//   zenith_deg                     z, for the silhouette of Eq. 11 (90)
-//   longwave_sky_W_m2              R_s (NA = Brunt from air temperature and humidity)
-//   longwave_ground_W_m2           R_g (NA = black body at the substrate temperature)
-//   ground_reflectivity            r (0.2)
-//   cover_fraction                 fraction of the sky hidden by cover, a black body at air
-//                                  temperature (0)
-//   cover_transmissivity           t, fraction of S + s through the cover (0)
-//   soil_water_potential_J_kg      Psi_soil (NA = no liquid exchange with the soil)
-//   soil_conductivity_kg_s_m3      k_soil (NA = soil_hydraulics; Inf = never limits uptake)
-//   soil_diffusivity_m2_s          D (NA = soil_hydraulics; 0 = equilibrium flux of Eq. 2)
-//   soil_contact_start_s           start of contact with the soil (start of run; steady_state:
-//                                  contact time = time_s minus this, infinite when NA)
-//   substrate_conductivity_W_m_K   uniform_heat_generation (NA = the parameter)
-//   standard_mass_g, hydration     per row in steady_state (without DEB), given and
-//                                  core_from_skin() (NA = parameters)
-//   temperature_skin_C             core_from_skin(): the measured skin temperature
-//   temperature_water_C            in water: the water temperature at the animal (NA = out of water)
-//   water_depth_fraction           in water: 0 at the surface (partly emerged) to 1 at the bottom (0)
-//   submersion_depth_m             in water: depth below the surface, for water_light = attenuated
-//                                  (NA; from a microclimate, water_depth_fraction x pond depth)
-//   deb_X                          food density of the hour (NA = deb_X_surface, ..., or deb_X)
-//   rainfall_mm, dew_mm_h          rain of the hour (mm) and dew fall (mm/h), for drinking_water (NA)
-//   drinking_water_available       water to drink, 0-1 (drinking_water given; NA); holds over the
-//                                  hour that starts at the row, not interpolated
-//   temperature_core_C, foraging   mode given: body temperature, and foraging (1) or not (0) until
-//                                  the next row (1); with DEB alone no weather columns are needed
+// Environmental conditions (Tracy's independent variables, Table 2) at one moment. A CSV file (or
+// R) gives one row per time (transient mode) or per case (steady-state modes), columns named as
+// the members, SI units. Required: temperature_air_C, humidity_air_percent, wind_speed_m_s (the
+// air), and time_s in transient mode; the others below are optional, by group (default; NA often
+// = worked out from other columns). In water (from a microclimate) the substrate and the soil
+// are the water: its temperature, conductivity, potential 0.
+//   ground     temperature_substrate_C        T_v (air temperature)
+//   air        pressure_Pa                    (101325)
+//   radiation  radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables 4, 5, 7
+//                                             (NA = Eq. 5 from the components)
+//              solar_direct_W_m2              S, beam on a surface normal to the sun (0)
+//              solar_scattered_W_m2           s, diffuse sky solar on a horizontal surface (0)
+//              zenith_deg                     z, for the silhouette of Eq. 11 (90)
+//              longwave_sky_W_m2              R_s (NA = Brunt from air temperature and humidity)
+//              longwave_ground_W_m2           R_g (NA = black body at the substrate temperature)
+//              ground_reflectivity            r (0.2)
+//              cover_fraction                 fraction of the sky hidden by cover, a black body at air
+//                                             temperature (0)
+//              cover_transmissivity           t, fraction of S + s through the cover (0)
+//   soil       soil_water_potential_J_kg      Psi_soil (NA = no liquid exchange with the soil)
+//              soil_conductivity_kg_s_m3      k_soil (NA = soil_hydraulics; Inf = never limits uptake)
+//              soil_diffusivity_m2_s          D (NA = soil_hydraulics; 0 = equilibrium flux of Eq. 2)
+//              soil_contact_start_s           start of contact with the soil (start of run; steady_state:
+//                                             contact time = time_s minus this, infinite when NA)
+//   ground     substrate_conductivity_W_m_K   uniform_heat_generation (NA = the parameter)
+//   animal     standard_mass_g, hydration     per row in steady_state (without DEB), given and
+//                                             core_from_skin() (NA = parameters)
+//              temperature_skin_C             core_from_skin(): the measured skin temperature
+//   water      temperature_water_C            the water temperature at the animal (NA = out of water)
+//              water_depth_fraction           0 at the surface (partly emerged) to 1 at the bottom (0)
+//              submersion_depth_m             depth below the surface, for water_light = attenuated
+//                                             (NA; from a microclimate, water_depth_fraction x pond depth)
+//   food       deb_X                          food density of the hour (NA = deb_X_surface, ..., or deb_X)
+//   drink      rainfall_mm, dew_mm_h          rain of the hour (mm) and dew fall (mm/h), for drinking_water (NA)
+//              drinking_water_available       water to drink, 0-1 (drinking_water given; NA); holds over the
+//                                             hour that starts at the row, not interpolated
+//   animal     temperature_core_C, foraging   mode given: body temperature, and foraging (1) or not (0) until
+//                                             the next row (1); with DEB alone no weather columns are needed
 
 #ifndef ECTOPHYS_ENVIRONMENT_CONDITIONS_H
 #define ECTOPHYS_ENVIRONMENT_CONDITIONS_H
