@@ -34,9 +34,9 @@ static f64 scaled_erfc(f64 x)
     return sum / (x * sqrt(pi));
 }
 
-static SoilHydraulics campbell_soil_hydraulics(const Parameters *p, f64 soil_water_potential_J_kg)
+static SoilProperties campbell_soil_hydraulics(const Parameters *p, f64 soil_water_potential_J_kg)
 {
-    SoilHydraulics soil = {};
+    SoilProperties soil = {};
     // theta_sat = 1 - rho_bulk / rho_mineral
     const f64 saturated_water_content = 1.0 - p->soil_bulk_density_Mg_m3 / p->soil_mineral_density_Mg_m3;
     const f64 air_entry = -fabs(p->soil_air_entry_J_kg); // psi_e
@@ -66,9 +66,9 @@ static SoilUptake soil_water_uptake(const Parameters *p, const ModelOptions *o, 
     f64 diffusivity = conditions->soil_diffusivity_m2_s;
     if (isnan(k_soil) || isnan(diffusivity))
     {
-        if (o->soil_hydraulics == SoilHydraulicsModel_campbell)
+        if (o->soil_hydraulics == SoilHydraulics_campbell)
         {
-            const SoilHydraulics soil = campbell_soil_hydraulics(p, conditions->soil_water_potential_J_kg);
+            const SoilProperties soil = campbell_soil_hydraulics(p, conditions->soil_water_potential_J_kg);
             if (isnan(k_soil))
                 k_soil = soil.conductivity;
             if (isnan(diffusivity))

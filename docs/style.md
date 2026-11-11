@@ -141,6 +141,10 @@ Performance gives the rules that keep the model fast.
   The lists are in `parameters/options.h`, and for the energy budget in `deb/energy_budget.h` and
   `deb/reproduction.h`;
   the stages of a life cycle are one too (`animal/life_cycle.h`).
+- A family in `parameters/options.h` is named after its parameter, as is its field in
+  `ModelOptions` (`soil_hydraulics`: `SoilHydraulics`, `soil_hydraulics_names`; a list in the
+  singular, `refuges`: `Refuge`). Where that name is taken, a comment says why it differs
+  (`IntegrationMethod`, the integrator's word for the setting `solver`).
 - A text is resolved once, before the run, by `choose()`, which also writes the error that lists
   the allowed values; the run switches on enums, never on text. A new value is one entry and a case.
 - A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value

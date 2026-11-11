@@ -269,14 +269,14 @@ static ModelOptions resolve_options(const Parameters *p)
         (SkinBelowZero)choose("skin_below_zero", p->skin_below_zero, skin_below_zero_names, SkinBelowZero_count, "");
     o.water_potential =
         (WaterPotential)choose("water_potential", p->water_potential, water_potential_names, WaterPotential_count, "");
-    o.soil_hydraulics = (SoilHydraulicsModel)choose("soil_hydraulics", p->soil_hydraulics, soil_hydraulics_model_names,
-                                                    SoilHydraulicsModel_count, "");
+    o.soil_hydraulics =
+        (SoilHydraulics)choose("soil_hydraulics", p->soil_hydraulics, soil_hydraulics_names, SoilHydraulics_count, "");
     o.uptake_radius =
         (UptakeRadius)choose("uptake_radius", p->uptake_radius, uptake_radius_names, UptakeRadius_count, "");
     o.regulation_priority = (RegulationPriority)choose("regulation_priority", p->regulation_priority,
                                                        regulation_priority_names, RegulationPriority_count, "");
     o.retreat_ground = choose_list("retreat_ground", &p->retreat_ground, retreat_ground_names, RetreatGround_count);
-    if ((o.retreat_ground.count == 0))
+    if (o.retreat_ground.count == 0)
     {
         fail("retreat_ground must name a ground: open and/or shaded");
         return {};

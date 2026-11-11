@@ -33,13 +33,13 @@ struct SoilUptake
 };
 
 // Soil conductivity (kg s / m3) and diffusivity (m2 / s) at a potential, Campbell's relations.
-struct SoilHydraulics
+struct SoilProperties
 {
     f64 conductivity;  // k_soil
     f64 diffusivity;   // D
     f64 water_content; // theta_soil, m3 / m3
 };
-static SoilHydraulics campbell_soil_hydraulics(const Parameters *parameters, f64 soil_water_potential_J_kg);
+static SoilProperties campbell_soil_hydraulics(const Parameters *parameters, f64 soil_water_potential_J_kg);
 static SoilUptake soil_water_uptake(const Parameters *parameters, const ModelOptions *options,
                                     const BodyGeometry *geometry, const Conditions *conditions,
                                     f64 time_since_contact_s, f64 body_water_potential_J_kg, f64 temperature_core_C);

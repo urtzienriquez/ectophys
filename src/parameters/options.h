@@ -102,12 +102,12 @@ enum WaterPotential : u32
     WATER_POTENTIAL_VALUES(OPTION_VALUE) WaterPotential_count
 };
 const char *const water_potential_names[] = {WATER_POTENTIAL_VALUES(OPTION_NAME)};
-#define SOIL_HYDRAULICS_MODEL_VALUES(X) X(SoilHydraulicsModel, campbell) X(SoilHydraulicsModel, skin_limited)
-enum SoilHydraulicsModel : u32
+#define SOIL_HYDRAULICS_VALUES(X) X(SoilHydraulics, campbell) X(SoilHydraulics, skin_limited)
+enum SoilHydraulics : u32
 {
-    SOIL_HYDRAULICS_MODEL_VALUES(OPTION_VALUE) SoilHydraulicsModel_count
+    SOIL_HYDRAULICS_VALUES(OPTION_VALUE) SoilHydraulics_count
 };
-const char *const soil_hydraulics_model_names[] = {SOIL_HYDRAULICS_MODEL_VALUES(OPTION_NAME)};
+const char *const soil_hydraulics_names[] = {SOIL_HYDRAULICS_VALUES(OPTION_NAME)};
 #define UPTAKE_RADIUS_VALUES(X) X(UptakeRadius, disk) X(UptakeRadius, printed)
 enum UptakeRadius : u32
 {
@@ -193,7 +193,7 @@ enum Drinking : u32
     DRINKING_VALUES(OPTION_VALUE) Drinking_count
 };
 const char *const drinking_names[] = {DRINKING_VALUES(OPTION_NAME)};
-// the setting solver (numerics/ode_solver.h)
+// the setting solver: the integrator's method (numerics/ode_solver.h), hence not named Solver
 #define INTEGRATION_METHOD_VALUES(X)                                                                                   \
     X(IntegrationMethod, dormand_prince) X(IntegrationMethod, rosenbrock) X(IntegrationMethod, automatic)
 enum IntegrationMethod : u32
@@ -287,7 +287,7 @@ struct ModelOptions
     SkinHumidity skin_humidity;
     SkinBelowZero skin_below_zero;
     WaterPotential water_potential;
-    SoilHydraulicsModel soil_hydraulics;
+    SoilHydraulics soil_hydraulics;
     UptakeRadius uptake_radius;
     RegulationPriority regulation_priority;
     OptionList retreat_ground; // RetreatGround, in the order tried at each depth
@@ -304,7 +304,7 @@ struct ModelOptions
     OnDryPond on_dry_pond;
     Drinking drinking;
     WetGround wet_ground;
-    IntegrationMethod solver;  // of transient runs
+    IntegrationMethod solver;  // the setting solver, of transient runs
     OptionList drinking_water; // DrinkingWater; water is available when any holds
     // [0] "usual", those of body_states, and "pressed" (contact x 1.2, NicheMapR) unless defined
     BodyState body_states[16];
