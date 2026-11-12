@@ -56,7 +56,7 @@ const f64 missing = NAN;
 // required) for a column named as its member, NAMED("name", member, default, required) for one
 // named otherwise. The default is taken when the column is absent or NA (missing = NaN, not
 // given); a required column is needed by every run with the weather. The struct below and the
-// column table (conditions.cpp) are both made from this list, so they cannot get out of step.
+// column definitions (conditions.cpp) are both made from this list, so they cannot get out of step.
 #define CONDITIONS_COLUMNS(X, NAMED)                                                                                   \
     X(time_s, 0.0, false)                                                                                              \
     X(temperature_air_C, missing, true)                                                                                \
@@ -123,18 +123,18 @@ static TimeInterval find_time_interval(const Numbers *times, f64 time_s);
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s);
 
 // A column of an environment table; names and values in the arena of the call.
-struct NamedColumn
+struct EnvironmentColumn
 {
     const char *name;
     F64List list; // its values, one per row
 };
-struct NamedColumns
+struct EnvironmentColumns
 {
-    NamedColumn columns[256];
+    EnvironmentColumn columns[256];
     u64 count;
 };
 // the column of the name among those given (0: none)
-static const NamedColumn *given_column(const NamedColumns *given, const char *name)
+static const EnvironmentColumn *given_column(const EnvironmentColumns *given, const char *name)
 {
     for (u64 i = 0; i < given->count; ++i)
         if (same_text(given->columns[i].name, name))
@@ -143,7 +143,7 @@ static const NamedColumn *given_column(const NamedColumns *given, const char *na
 }
 // the column of the name, added (empty) if it is not there yet (0 when there is no room; the
 // name must outlive the columns)
-static NamedColumn *named_column(NamedColumns *given, const char *name)
+static EnvironmentColumn *named_column(EnvironmentColumns *given, const char *name)
 {
     for (u64 i = 0; i < given->count; ++i)
         if (same_text(given->columns[i].name, name))
@@ -153,7 +153,7 @@ static NamedColumn *named_column(NamedColumns *given, const char *name)
         fail("at most %d columns", (s32)array_count(given->columns));
         return 0;
     }
-    NamedColumn *column = &given->columns[given->count++];
+    EnvironmentColumn *column = &given->columns[given->count++];
     *column = {};
     column->name = name;
     return column;
@@ -164,28 +164,15 @@ struct NamedValue
     const char *name;
     f64 value;
 };
-// A value of an environment row and the member of Conditions it sets, written COLUMN(member)
-// (column doy sets day_of_year).
-struct RowValue
-{
-    const char *name;
-    f64 Conditions::*conditions_member;
-    f64 value;
-};
-#define COLUMN(member) #member, &Conditions::member
-// One environment row: column names and values, in the order of the environment table.
-struct EnvironmentRow
-{
-    RowValue values[48];
-    u64 count;
-};
-static void append_value(EnvironmentRow *row, RowValue value)
-{
-    assert(row->count < array_count(row->values));
-    row->values[row->count++] = value;
-}
-// The conditions of one row; columns not given or NaN take their defaults, as in the table.
-static Conditions conditions_from_row(const EnvironmentRow *row);
+// The conditions with every member at its default (that of its column definition).
+static Conditions conditions_with_defaults();
+// What is not given (NaN) takes its default, and a missing ground temperature the air's, as in
+// an environment table.
+static void fill_defaults(Conditions *conditions);
+// Conditions whose every member is unset (a NaN that no calculation makes), to tell which members
+// a calculation sets; and the set members of a row appended to columns, named as their columns.
+static Conditions unset_conditions();
+static void append_set_columns(EnvironmentColumns *columns, const Conditions *row, Arena *arena);
 
 // The environment of a run: one row of conditions per time, and the times again, contiguous for
 // conditions_at(); in the arena it is made in.
@@ -199,7 +186,8 @@ struct EnvironmentTable
 // required (mode given)
 inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_time, bool needs_weather, Arena *arena);
 // from named columns in memory (used by the R interface); same names and defaults
-static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena);
+static EnvironmentTable environment_table(const EnvironmentColumns *data, bool needs_time, bool needs_weather,
+                                          Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s);
 // A column of the table, in the arena; none if every_row and a row lacks it, or if no row

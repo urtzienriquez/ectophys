@@ -323,8 +323,10 @@ static ModelOptions resolve_options(const Parameters *pars)
                                                              behaviour_shelter_names, BehaviourShelter_count, "");
     opts.refuges = choose_list("refuges", &pars->refuges, refuge_names, Refuge_count);
     opts.active_periods = choose_list("active_periods", &pars->active_periods, active_period_names, ActivePeriod_count);
-    opts.foraging_places = choose_list("foraging_places", &pars->foraging_places, place_kind_names, PlaceKind_count);
-    opts.spawning_places = choose_list("spawning_places", &pars->spawning_places, place_kind_names, PlaceKind_count);
+    opts.foraging_places =
+        choose_list("foraging_places", &pars->foraging_places, microhabitat_kind_names, MicrohabitatKind_count);
+    opts.spawning_places =
+        choose_list("spawning_places", &pars->spawning_places, microhabitat_kind_names, MicrohabitatKind_count);
     opts.active_places = choose_list("active_places", &pars->active_places, active_place_names, ActivePlace_count);
     opts.water_light =
         (WaterLight)choose_option("water_light", pars->water_light, water_light_names, WaterLight_count, "");

@@ -46,4 +46,13 @@ static ShortText integer_text(s64 value)
     return text;
 }
 
+// a count (u64 is unsigned long on Linux and unsigned long long elsewhere, so no printf
+// conversion fits it everywhere: the cast is here, once)
+static ShortText count_text(u64 value)
+{
+    ShortText text;
+    snprintf(text.chars, sizeof(text.chars), "%llu", (unsigned long long)value);
+    return text;
+}
+
 #endif

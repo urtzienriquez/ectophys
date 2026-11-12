@@ -157,7 +157,7 @@ static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budge
     return true;
 }
 
-static LifeAnimals make_life_animals(const LifeCycle *cycle, const PlaceConditions *places, const EnergyBudget *budget,
+static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habitat, const EnergyBudget *budget,
                                      const DebState *state, Arena *arena)
 {
     LifeAnimals life = {};
@@ -187,9 +187,9 @@ static LifeAnimals make_life_animals(const LifeCycle *cycle, const PlaceConditio
         one->animal = make_animal(pars, budget ? body_standard_mass_g(pars, budget, state) : pars->standard_mass_g);
         if (failed())
             return {};
-        one->has_behaviour = places != 0;
-        if (places)
-            one->rules = make_behaviour_rules(pars, &one->animal, places);
+        one->has_behaviour = habitat != 0;
+        if (habitat)
+            one->rules = make_behaviour_rules(pars, &one->animal, habitat);
     }
     select_animal(&life, 0, budget, state);
     return life;

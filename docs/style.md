@@ -20,7 +20,7 @@ Performance gives the rules that keep the model fast.
   `std::unique_ptr`), and the end of the run frees its arena whole.
 - A name says what the thing holds, and a field does not repeat the name of what holds it: no
   `found->values.values[i]` or `value->value`. A list inside a struct is named for its role
-  (`NamedColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
+  (`EnvironmentColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
   `conditions_member`, and a pointer to a container is named for what it is (`given`, `cache`,
   `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
 - Parameters and locals are named for what they are, the same in the declaration and the
@@ -30,7 +30,7 @@ Performance gives the rules that keep the model fast.
 - A quantity is named as the columns are, quantity then place then unit (`temperature_air_C`,
   `humidity_skin_percent`, `vapour_density_air`), and a field with a unit carries it
   (`total_area_m2`, `initial_step_s`, `start_time_s`).
-- A count is `..._count` (`node_count`, `refill_count`), a bound `max_...` (`max_ode_states`).
+- A count is `..._count` (`depth_count`, `refill_count`), a bound `max_...` (`max_ode_states`).
 - A function that answers yes or no reads as a question: `is_`, `has_`, `can_`, or a verb in
   the third person (`is_better`, `meets_targets`, `forages`, `cycle_changes`).
 - A name at file scope is seen by the whole program (the unity build), so it names its topic
@@ -59,7 +59,7 @@ Performance gives the rules that keep the model fast.
   (a heap sort: the times of a run are two sorted lists one after the other, which an insertion
   sort would take in n^2). Copies are `memcpy`, fills are loops.
 - No `std::pair`: two values that go together are a struct with named fields (`NamedValue`,
-  `NamedColumn`, `InfoItem`).
+  `EnvironmentColumn`, `InfoItem`).
 - Text is written with `snprintf` (`number_text`, `%.10g`, and `integer_text` in
   `base/numbers.h`, returned as a `ShortText`; `append_format` into a `TextBuilder`) and split
   into arena lists by `split_text` and `split_words` (`base/text.h`, with the rules of
@@ -81,7 +81,7 @@ Performance gives the rules that keep the model fast.
   `inline` instead, since an unused `static` function draws the compiler's warning:
   `read_parameter_file`, `describe_parameters`, `read_environment_table`, `print_profile` and
   `run_simulation` from a table and `error_message` are the command line's;
-  `microhabitat_environment`, `parse_stage`, `run_simulation` from a microclimate and
+  `place_environment`, `parse_stage`, `run_simulation` from a microclimate and
   `clear_error` are the library's. No namespaces: the shared library is built with
   `-fvisibility=hidden` and shows only the functions of `ectophys.h` (`ECTOPHYS_API`), so no
   name can clash with another library loaded beside it.
@@ -142,11 +142,11 @@ Performance gives the rules that keep the model fast.
   its values move to an array twice as long in the same arena (the rows of a result, a column
   read from a CSV file, the times of the events). No temporary memory may be taken in that arena
   while it grows.
-- A table of values by soil node and hour is one array (`NodeTable`, node after node, as R
+- A table of values by depth and hour is one array (`DepthTable`, depth after depth, as R
   stores a matrix); the geometries of an animal are one array, `[state * Orientation_count +
   orientation]`.
 - Constant tables are plain `const` arrays at file scope, made before `main` (the environment's
-  `column_table`, the option names), not `static const` or function-local statics; a table of
+  `column_definitions`, the option names), not `static const` or function-local statics; a table of
   names is searched by its names (`same_text`), not kept in a map. The length of an array is
   `array_count(a)` (`base/types.h`), never `sizeof a / sizeof a[0]` written out.
 - What is known about a parameter is written once, on its line of `parameters/parameter_list.h`:
@@ -159,7 +159,7 @@ Performance gives the rules that keep the model fast.
   must be positive and the names their error gives).
 - A struct and a table with a line for each of its members are made from one X list
   (`CONDITIONS_COLUMNS(X, NAMED)` in `environment/conditions.h`: the members of `Conditions` and
-  `column_table`, with each column's default and whether it is required), so that a member
+  `column_definitions`, with each column's default and whether it is required), so that a member
   cannot be added without its column. An entry whose name differs from its member is written
   apart (`NAMED("doy", day_of_year, ...)`).
 
@@ -293,12 +293,12 @@ Performance gives the rules that keep the model fast.
 - `interpolate_conditions` goes through a list of pointers to the members of `Conditions`, and
   assumes nothing about the layout; as an array of doubles it was 1-2.5% faster (measured
   2026-11-04), not taken for now.
-- The rows of places (`environment/microhabitats.cpp`) carry the member of `Conditions` each
-  value sets, written with its column's name by one macro, `COLUMN(member)`; a row becomes
-  conditions without looking names up (a map of strings, before), from the defaults of
-  the table made once. The 64 rows kept by a run are found by their hours, kept in an array of
-  their own, and then their keys, never by reading the rows. Both together: years with
-  behaviour 6-11% faster, identical results.
+- The conditions of a place (`environment/microhabitats.cpp`) are written into a `Conditions`
+  directly, member by member, from the defaults of the table made once (a list of named values,
+  and before that a map of strings, were built first and then read: 1-2.5% of a year with
+  behaviour, 2026-11-12). The 64 place-hours kept by a run are found by their hours, kept in an
+  array of their own, and then their places, never by reading the conditions. Together: years
+  with behaviour 7-13% faster, identical results.
 - The first step after a target (an hour) of an explicit step (Dormand-Prince) is half the
   step of the hour before, when that would not reach the target anyway: the inputs change
   their slope at the hour, and 64% of those first steps were rejected (94-97% of all the

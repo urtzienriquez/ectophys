@@ -19,7 +19,7 @@ animal and its surroundings.
 | file | contents |
 |---|---|
 | `src/environment/conditions.*` | the conditions of a moment (`Conditions`), the environment table (from a CSV file or from R), interpolation |
-| `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil nodes, from a microclimate model output; the food of each kind of place |
+| `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil depths, from a microclimate model output; the food of each kind of place |
 | `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes; postures |
 | `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options, body states and the geometry of each, recomputed when the standard mass changes |
 | `src/animal/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal, the parameters of each hour, and the animals of a cycle (`LifeAnimals`) |
@@ -40,7 +40,7 @@ animal and its surroundings.
 | `src/deb/energy_budget.*` | the DEB models (the setting `deb`: the standard model, and `romoli`, with the metamorphosis climax and kappa(T)): reserve, structure, maturity, reproduction, stomach, ageing; temperature correction; egg reserve |
 | `src/deb/mass_balance.*` | the mass and heat balance of the energy budget: food, faeces, CO2, H2O, O2, nitrogenous waste, heat |
 | `src/deb/reproduction.*` | breeding seasons and their cues, batches, clutches and litters |
-| `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water): `BehaviourRules`, `BehaviourMemory`, `choose_place()`; the target-range rules and the shelters; activity and foraging (`is_active`, `forages`) |
+| `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water): `BehaviourRules`, `BehaviourMemory`, `make_choice()` (a `Choice`: a place and a posture); the target-range rules and the shelters; activity and foraging (`is_active`, `forages`) |
 | `src/behaviour/thresholds.cpp` | the threshold rules of NicheMapR's ectotherm (`behaviour_active = thresholds`, `behaviour_shelter = thresholds`) |
 | `src/behaviour/decision.h` | what both share: the hour, the decision, a search, the explanation |
 | `src/run/simulation.*` | the entry points: `run_simulation` (a table or a microclimate, one animal or a life cycle) picks the mode; the geometry and core-from-skin calculations; results in memory (`SimulationResult`) |
@@ -102,12 +102,12 @@ The model is plain data and functions that work across it. Every type is a struc
 public fields, built by a `make_...` or `read_...` function: the animal (`Animal`), the
 rules of its behaviour (`BehaviourRules`), a transient run (`TransientRun`), the energy
 budget's constants (`EnergyBudget`) and state (`DebState`), the environment table
-(`EnvironmentTable`), the places (`PlaceConditions`), the integrator (`OdeIntegrator`).
+(`EnvironmentTable`), the habitat (`Habitat`), the integrator (`OdeIntegrator`).
 The physics, the decisions and the steps of a run are functions that take the data they
-need, such as `fluxes(animal, inputs, conditions, ...)`, `choose_place(rules, memory,
+need, such as `fluxes(animal, inputs, conditions, ...)`, `make_choice(rules, memory,
 animal, ...)`, `advance_energy_budget(budget, state, ...)` and `advance_to(integrator, t)`. Data shared
-by several runs is only read: the places are one `PlaceConditions`, and each run keeps
-the rows of places it built last in its own `PlaceRowCache`.
+by several runs is only read: the habitat is one `Habitat`, and each run keeps the
+conditions of the place-hours it computed last in its own `ConditionsCache`.
 What the parameters fix (the animal, the rules) is kept apart from what a run changes (the
 `BodyInputs` of the hour and the `BehaviourMemory`, one per run whichever the stage, the
 state of the integration, read through a `StateLayout`). Several animals in one
@@ -183,7 +183,7 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   shortens the steps around it.
 - A life cycle builds its animals (and their behaviour) once, one per distinct parameter
   set; the animal of the hour is a pointer, changed only when the stage or period changes.
-  Each run keeps the rows of places it built last (`PlaceRowCache`).
+  Each run keeps the conditions of the place-hours it computed last (`ConditionsCache`).
 - The transient run owns its loop: the integrator (`numerics/ode_solver.h`) is advanced to
   each output and environment time (`advance_to(integrator, t)`) and returns at lethal
   dehydration, where the run rehydrates the animal (`set_state`) and continues, without
@@ -235,8 +235,8 @@ sample; the R runs of `tests/speed.R`):
   lizard) the first step after an hour, which started with the step of the hour before; that
   step is now halved (docs/style.md, Speed decisions);
 - with behaviour (R): choosing the place 27-53% (its predictions), and the conditions of the
-  places 11-17% (`conditions_at`: a linear search of the 64 kept rows, `cached_row` 6-9%; rows
-  built through named values and a `std::map` of the column names, `conditions_of_hour` 3-6%; the
+  places 11-17% (`conditions_at`: a linear search of the 64 kept rows, `cached_conditions` 6-9%; rows
+  built through named values and a `std::map` of the column names, `conditions_of_place` 3-6%; the
   interpolation 4-5%), work that does not change the results; now 8-9%, with the rows found by
   their hours and built without names (docs/style.md);
 - the newt (stiff): Rosenbrock steps 33%, its finite-difference Jacobian 9%;

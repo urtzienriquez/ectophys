@@ -114,24 +114,23 @@ inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimat
     SimulationResult result = {};
     result.arena = arena;
     const ModelOptions opts = resolve_options(pars);
-    const PondWater water = {opts.water_properties};
-    PlaceConditions places = make_place_conditions(microclimate, &water, arena);
-    places.wet_ground = opts.wet_ground;
+    Habitat habitat = make_habitat(microclimate, opts.water_properties, arena);
+    habitat.wet_ground = opts.wet_ground;
     if (drinks(cycle, false) || opts.wet_ground == WetGround_water_available)
     {
-        places.drinking_surface = surface_drinking_water(pars, microclimate, arena);
+        habitat.drinking_surface = surface_drinking_water(pars, microclimate, arena);
         if (failed())
             return {};
     }
-    RunEnvironment from_places = {};
-    from_places.places = &places;
+    RunEnvironment from_habitat = {};
+    from_habitat.habitat = &habitat;
     if (mode == RunMode_steady_state)
     {
-        run_steady_state(cycle, from_places, &result);
+        run_steady_state(cycle, from_habitat, &result);
     }
     else
     {
-        run_transient(cycle, from_places, &result);
+        run_transient(cycle, from_habitat, &result);
     }
     if (failed())
         return {};

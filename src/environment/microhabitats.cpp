@@ -23,9 +23,9 @@ static bool has(const Numbers *values)
 {
     return values->count > 0;
 }
-static bool has(const NodeTable *table, u64 node)
+static bool has(const DepthTable *table, u64 depth_index)
 {
-    return node < table->node_count && table->hour_count > 0;
+    return depth_index < table->depth_count && table->hour_count > 0;
 }
 
 // shaded soil exists only with a shade run (checked by shaded_ground_available)
@@ -33,13 +33,13 @@ static const SoilProfile *soil_under(const Microclimate *climate, bool shaded_gr
 {
     if (!shaded_ground)
         return &climate->open_soil;
-    assert(climate->shaded_soil.temperature_C.node_count > 0);
+    assert(climate->shaded_soil.temperature_C.depth_count > 0);
     return &climate->shaded_soil;
 }
 
 static bool shaded_ground_available(const Microclimate *climate)
 {
-    if (climate->shaded_soil.temperature_C.node_count == 0)
+    if (climate->shaded_soil.temperature_C.depth_count == 0)
     {
         fail("a retreat under shaded ground needs a microclimate run with shade");
         return false;
@@ -78,21 +78,21 @@ static MicrohabitatKind microhabitat_kind(const char *name)
     return {};
 }
 
-static u64 soil_node_at(const Microclimate *climate, f64 depth_cm, const char *what)
+static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, const char *what)
 {
-    for (u64 node = 0; node < climate->depths_cm.count; ++node)
+    for (u64 depth_index = 0; depth_index < climate->depths_cm.count; ++depth_index)
     {
-        if (fabs(climate->depths_cm.values[node] - depth_cm) < 1e-9)
-            return node;
+        if (fabs(climate->depths_cm.values[depth_index] - depth_cm) < 1e-9)
+            return depth_index;
     }
-    LongText nodes = {};
+    LongText depths = {};
     u64 used = 0;
-    for (u64 node = 0; node < climate->depths_cm.count && used < sizeof(nodes.chars); ++node)
-        used += (u64)maximum(snprintf(nodes.chars + used, sizeof(nodes.chars) - used, "%s%g", node ? ", " : "",
-                                      climate->depths_cm.values[node]),
+    for (u64 depth_index = 0; depth_index < climate->depths_cm.count && used < sizeof(depths.chars); ++depth_index)
+        used += (u64)maximum(snprintf(depths.chars + used, sizeof(depths.chars) - used, "%s%g", depth_index ? ", " : "",
+                                      climate->depths_cm.values[depth_index]),
                              0);
-    fail("%s: no soil node at %g cm; the microclimate's nodes are at %s cm (DEP of the micro output)", what, depth_cm,
-         nodes.chars);
+    fail("%s: no soil depth of %g cm; the microclimate's depths are %s cm (DEP of the micro output)", what, depth_cm,
+         depths.chars);
     return {};
 }
 
@@ -108,19 +108,19 @@ static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u
     return count;
 }
 
-static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 surface_node)
+static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 substrate_depth_index)
 {
     Microhabitat place = {};
     if (same_text(name, "surface"))
     {
-        if (surface_node > 0 && surface_node >= climate->open_soil.temperature_C.node_count)
+        if (substrate_depth_index > 0 && substrate_depth_index >= climate->open_soil.temperature_C.depth_count)
         {
-            fail("substrate_soil_node must be a soil node of the microclimate (1 to %llu)",
-                 (unsigned long long)climate->open_soil.temperature_C.node_count);
+            fail("substrate_soil_node must be the index of a soil depth of the microclimate (1 to %s)",
+                 count_text(climate->open_soil.temperature_C.depth_count).chars);
             return {};
         }
         place.kind = MicrohabitatKind_surface;
-        place.soil_node = surface_node;
+        place.soil_depth_index = substrate_depth_index;
         return place;
     }
     if (same_text(name, "water"))
@@ -131,7 +131,7 @@ static Microhabitat parse_microhabitat(const char *name, const Microclimate *cli
             return {};
         }
         place.kind = MicrohabitatKind_water;
-        place.soil_node = 0;
+        place.soil_depth_index = 0;
         return place;
     }
     f64 depth = 0.0;
@@ -141,7 +141,7 @@ static Microhabitat parse_microhabitat(const char *name, const Microclimate *cli
         place.kind = MicrohabitatKind_retreat;
         char what[128];
         snprintf(what, sizeof(what), "microhabitat %s", name);
-        place.soil_node = soil_node_at(climate, depth, what);
+        place.soil_depth_index = find_soil_depth_index(climate, depth, what);
         if (is_shade && !shaded_ground_available(climate))
             return {};
         place.shaded_ground = is_shade;
@@ -156,10 +156,11 @@ static f64 mix_shade(f64 weight, u64 i, const Numbers *open, const Numbers *shad
 {
     return has(shaded) ? weight * open->values[i] + (1.0 - weight) * shaded->values[i] : open->values[i];
 }
-static f64 mix_soil_shade(f64 weight, u64 node, u64 i, const NodeTable *open, const NodeTable *shaded)
+static f64 mix_soil_shade(f64 weight, u64 depth_index, u64 i, const DepthTable *open, const DepthTable *shaded)
 {
-    return has(shaded, node) ? weight * node_value(open, node, i) + (1.0 - weight) * node_value(shaded, node, i)
-                             : node_value(open, node, i);
+    return has(shaded, depth_index)
+               ? weight * depth_value(open, depth_index, i) + (1.0 - weight) * depth_value(shaded, depth_index, i)
+               : depth_value(open, depth_index, i);
 }
 
 static void check_shade(const Microclimate *climate, f64 shade)
@@ -177,7 +178,12 @@ static void check_shade(const Microclimate *climate, f64 shade)
     }
 }
 
-static EnvironmentRow surface_row(const Microclimate *climate, u64 i, f64 shade_wanted, u64 node)
+// The members a microclimate gives the conditions of a place at hour i. Each kind of place writes
+// its own; the caller starts from the defaults (conditions_of_place) or from a row of unset
+// members (place_environment, to know which columns there are).
+
+static void surface_conditions(Conditions *conditions, const Microclimate *climate, u64 i, f64 shade_wanted,
+                               u64 substrate_depth_index)
 {
     // the shade limits change from hour to hour: take the nearest this hour has
     const f64 shade_min = climate->shade_min_percent.values[i], shade_max = climate->shade_max_percent.values[i];
@@ -192,239 +198,184 @@ static EnvironmentRow surface_row(const Microclimate *climate, u64 i, f64 shade_
     const f64 direct_normal =
         zenith < 90.0 && cos_zenith > 0.0 ? solar * (1.0 - climate->diffuse_fraction) / cos_zenith : 0.0;
     const f64 open_sky = 1.0 - shade / 100.0;
+    const SurfaceWeather *open = &climate->open, *shaded = &climate->shaded;
+    const SoilProfile *open_soil = &climate->open_soil, *shaded_soil = &climate->shaded_soil;
 
-    EnvironmentRow row = {};
-    append_value(&row, {COLUMN(time_s), (f64)i * 3600.0});
-    append_value(&row, {COLUMN(temperature_air_C),
-                        mix_shade(weight, i, &climate->open.temperature_air_C, &climate->shaded.temperature_air_C)});
-    append_value(
-        &row, {COLUMN(humidity_air_percent), minimum(maximum(mix_shade(weight, i, &climate->open.humidity_air_percent,
-                                                                       &climate->shaded.humidity_air_percent),
-                                                             0.0),
-                                                     100.0)});
-    append_value(&row,
-                 {COLUMN(wind_speed_m_s),
-                  maximum(mix_shade(weight, i, &climate->open.wind_speed_m_s, &climate->shaded.wind_speed_m_s), 0.01)});
-    append_value(&row,
-                 {COLUMN(temperature_substrate_C), mix_soil_shade(weight, node, i, &climate->open_soil.temperature_C,
-                                                                  &climate->shaded_soil.temperature_C)});
-    append_value(&row, {COLUMN(pressure_Pa), pressure_at_elevation(climate->elevation_m)});
-    append_value(&row, {COLUMN(solar_direct_W_m2), minimum(direct_normal, 1367.0) * open_sky});
-    append_value(&row, {COLUMN(solar_scattered_W_m2), solar * climate->diffuse_fraction * open_sky});
-    append_value(&row, {COLUMN(zenith_deg), zenith});
-    append_value(&row, {COLUMN(longwave_sky_W_m2), blackbody_W_m2(mix_shade(weight, i, &climate->open.temperature_sky_C,
-                                                                            &climate->shaded.temperature_sky_C))});
-    append_value(&row, {COLUMN(ground_reflectivity), climate->ground_reflectivity});
-    if (has(&climate->open_soil.water_potential_J_kg, node))
+    conditions->time_s = (f64)i * 3600.0;
+    conditions->temperature_air_C = mix_shade(weight, i, &open->temperature_air_C, &shaded->temperature_air_C);
+    conditions->humidity_air_percent =
+        minimum(maximum(mix_shade(weight, i, &open->humidity_air_percent, &shaded->humidity_air_percent), 0.0), 100.0);
+    conditions->wind_speed_m_s = maximum(mix_shade(weight, i, &open->wind_speed_m_s, &shaded->wind_speed_m_s), 0.01);
+    conditions->temperature_substrate_C =
+        mix_soil_shade(weight, substrate_depth_index, i, &open_soil->temperature_C, &shaded_soil->temperature_C);
+    conditions->pressure_Pa = pressure_at_elevation(climate->elevation_m);
+    conditions->solar_direct_W_m2 = minimum(direct_normal, 1367.0) * open_sky;
+    conditions->solar_scattered_W_m2 = solar * climate->diffuse_fraction * open_sky;
+    conditions->zenith_deg = zenith;
+    conditions->longwave_sky_W_m2 =
+        blackbody_W_m2(mix_shade(weight, i, &open->temperature_sky_C, &shaded->temperature_sky_C));
+    conditions->ground_reflectivity = climate->ground_reflectivity;
+    if (has(&open_soil->water_potential_J_kg, substrate_depth_index))
     {
-        append_value(&row, {COLUMN(soil_water_potential_J_kg),
-                            mix_soil_shade(weight, node, i, &climate->open_soil.water_potential_J_kg,
-                                           &climate->shaded_soil.water_potential_J_kg)});
+        conditions->soil_water_potential_J_kg = mix_soil_shade(
+            weight, substrate_depth_index, i, &open_soil->water_potential_J_kg, &shaded_soil->water_potential_J_kg);
     }
-    if (has(&climate->open_soil.thermal_conductivity_W_m_K, node))
+    if (has(&open_soil->thermal_conductivity_W_m_K, substrate_depth_index))
     {
-        append_value(&row, {COLUMN(substrate_conductivity_W_m_K),
-                            mix_soil_shade(weight, node, i, &climate->open_soil.thermal_conductivity_W_m_K,
-                                           &climate->shaded_soil.thermal_conductivity_W_m_K)});
+        conditions->substrate_conductivity_W_m_K =
+            mix_soil_shade(weight, substrate_depth_index, i, &open_soil->thermal_conductivity_W_m_K,
+                           &shaded_soil->thermal_conductivity_W_m_K);
     }
     if (has(&climate->deb_X_surface))
-        append_value(&row, {COLUMN(deb_X), climate->deb_X_surface.values[i]});
+        conditions->deb_X = climate->deb_X_surface.values[i];
     if (has(&climate->rainfall_mm))
-        append_value(&row, {COLUMN(rainfall_mm), climate->rainfall_mm.values[i]});
+        conditions->rainfall_mm = climate->rainfall_mm.values[i];
     if (has(&climate->dew_mm_h))
-        append_value(&row, {COLUMN(dew_mm_h), climate->dew_mm_h.values[i]});
+        conditions->dew_mm_h = climate->dew_mm_h.values[i];
     if (has(&climate->drinking_water_available))
-        append_value(&row, {COLUMN(drinking_water_available), climate->drinking_water_available.values[i]});
-    return row;
+        conditions->drinking_water_available = climate->drinking_water_available.values[i];
 }
 
-static EnvironmentRow retreat_row(const Microclimate *climate, u64 i, u64 node, bool shaded_ground)
+// a retreat: the soil around it is the air, the ground and the sky; still air, no sun
+static void retreat_conditions(Conditions *conditions, const Microclimate *climate, u64 i, u64 depth_index,
+                               bool shaded_ground)
 {
     const SoilProfile *soil = soil_under(climate, shaded_ground);
-    const f64 temperature = node_value(&soil->temperature_C, node, i);
+    const f64 temperature = depth_value(&soil->temperature_C, depth_index, i);
     const f64 soil_radiation = blackbody_W_m2(temperature);
-    const f64 humidity = has(&soil->humidity_air_percent, node)
-                             ? minimum(maximum(node_value(&soil->humidity_air_percent, node, i), 0.0), 100.0)
+    const f64 humidity = has(&soil->humidity_air_percent, depth_index)
+                             ? minimum(maximum(depth_value(&soil->humidity_air_percent, depth_index, i), 0.0), 100.0)
                              : 100.0;
-    EnvironmentRow row = {};
-    append_value(&row, {COLUMN(time_s), (f64)i * 3600.0});
-    append_value(&row, {COLUMN(temperature_air_C), temperature});
-    append_value(&row, {COLUMN(humidity_air_percent), humidity});
-    append_value(&row, {COLUMN(wind_speed_m_s), 0.01}); // still air (the surface minimum)
-    append_value(&row, {COLUMN(temperature_substrate_C), temperature});
-    append_value(&row, {COLUMN(pressure_Pa), pressure_at_elevation(climate->elevation_m)});
-    append_value(&row, {COLUMN(solar_direct_W_m2), 0.0});
-    append_value(&row, {COLUMN(solar_scattered_W_m2), 0.0});
-    append_value(&row, {COLUMN(zenith_deg), 90.0});
-    append_value(&row, {COLUMN(longwave_sky_W_m2), soil_radiation}); // enclosed by soil
-    append_value(&row, {COLUMN(longwave_ground_W_m2), soil_radiation});
-    append_value(&row, {COLUMN(ground_reflectivity), climate->ground_reflectivity});
-    if (has(&soil->water_potential_J_kg, node))
-    {
-        append_value(&row, {COLUMN(soil_water_potential_J_kg), node_value(&soil->water_potential_J_kg, node, i)});
-    }
-    if (has(&soil->thermal_conductivity_W_m_K, node))
-    {
-        append_value(&row,
-                     {COLUMN(substrate_conductivity_W_m_K), node_value(&soil->thermal_conductivity_W_m_K, node, i)});
-    }
+    conditions->time_s = (f64)i * 3600.0;
+    conditions->temperature_air_C = temperature;
+    conditions->humidity_air_percent = humidity;
+    conditions->wind_speed_m_s = 0.01; // still air (the surface minimum)
+    conditions->temperature_substrate_C = temperature;
+    conditions->pressure_Pa = pressure_at_elevation(climate->elevation_m);
+    conditions->solar_direct_W_m2 = 0.0;
+    conditions->solar_scattered_W_m2 = 0.0;
+    conditions->zenith_deg = 90.0;
+    conditions->longwave_sky_W_m2 = soil_radiation; // enclosed by soil
+    conditions->longwave_ground_W_m2 = soil_radiation;
+    conditions->ground_reflectivity = climate->ground_reflectivity;
+    if (has(&soil->water_potential_J_kg, depth_index))
+        conditions->soil_water_potential_J_kg = depth_value(&soil->water_potential_J_kg, depth_index, i);
+    if (has(&soil->thermal_conductivity_W_m_K, depth_index))
+        conditions->substrate_conductivity_W_m_K = depth_value(&soil->thermal_conductivity_W_m_K, depth_index, i);
     if (has(&climate->deb_X_retreat))
-        append_value(&row, {COLUMN(deb_X), climate->deb_X_retreat.values[i]});
-    return row;
+        conditions->deb_X = climate->deb_X_retreat.values[i];
 }
 
 // linear between the profile points, at depth fractions j / (n - 1)
 static f64 water_temperature_C(const Microclimate *climate, u64 i, f64 d)
 {
-    const NodeTable *points = &climate->temperature_water_profile_C;
-    const u64 n = points->node_count;
+    const DepthTable *points = &climate->temperature_water_profile_C;
+    const u64 n = points->depth_count;
     if (n == 1)
-        return node_value(points, 0, i);
+        return depth_value(points, 0, i);
     const f64 position = minimum(maximum(d, 0.0), 1.0) * (f64)(n - 1);
     const u64 j = minimum((u64)position, n - 2);
     const f64 w = position - (f64)j;
-    return (1.0 - w) * node_value(points, j, i) + w * node_value(points, j + 1, i);
+    return (1.0 - w) * depth_value(points, j, i) + w * depth_value(points, j + 1, i);
 }
 
-static EnvironmentRow water_row(const Microclimate *climate, u64 i, f64 depth_fraction, const PondWater *pond)
+// the water at a depth: the air above is the surface at minimum shade; the water is the ground
+static void water_conditions(Conditions *conditions, const Microclimate *climate, u64 i, f64 depth_fraction,
+                             WaterProperties water_properties)
 {
-    if (climate->temperature_water_profile_C.node_count == 0 ||
+    if (climate->temperature_water_profile_C.depth_count == 0 ||
         climate->temperature_water_profile_C.hour_count != climate_hour_count(climate))
     {
         fail("the microclimate has no water temperature for every hour");
-        return {};
+        return;
     }
     const f64 water = water_temperature_C(climate, i, depth_fraction);
-    const f64 water_conductivity = liquid_water(pond->properties, water).conductivity_W_m_K;
-    // above the water: the surface at minimum shade
-    EnvironmentRow row = surface_row(climate, i, climate->shade_min_percent.values[i], 0);
-    for (u64 value_index = 0; value_index < row.count; ++value_index)
-    {
-        RowValue *entry = &row.values[value_index];
-        if (entry->conditions_member == &Conditions::temperature_substrate_C)
-            entry->value = water;
-        if (entry->conditions_member == &Conditions::soil_water_potential_J_kg)
-            entry->value = 0.0; // free water
-        if (entry->conditions_member == &Conditions::substrate_conductivity_W_m_K)
-            entry->value = water_conductivity;
-    }
-    bool has_potential = false, has_conductivity = false;
-    for (u64 value_index = 0; value_index < row.count; ++value_index)
-    {
-        const RowValue *entry = &row.values[value_index];
-        has_potential = has_potential || entry->conditions_member == &Conditions::soil_water_potential_J_kg;
-        has_conductivity = has_conductivity || entry->conditions_member == &Conditions::substrate_conductivity_W_m_K;
-    }
-    if (!has_potential)
-        append_value(&row, {COLUMN(soil_water_potential_J_kg), 0.0});
-    if (!has_conductivity)
-        append_value(&row, {COLUMN(substrate_conductivity_W_m_K), water_conductivity});
-    append_value(&row, {COLUMN(temperature_water_C), water});
-    append_value(&row, {COLUMN(water_depth_fraction), depth_fraction});
+    surface_conditions(conditions, climate, i, climate->shade_min_percent.values[i], 0);
+    conditions->temperature_substrate_C = water;
+    conditions->soil_water_potential_J_kg = 0.0; // free water
+    conditions->substrate_conductivity_W_m_K = liquid_water(water_properties, water).conductivity_W_m_K;
+    conditions->temperature_water_C = water;
+    conditions->water_depth_fraction = depth_fraction;
     // z = d D, D the pond depth of the hour
     if (has(&climate->water_depth_cm))
-        append_value(&row, {COLUMN(submersion_depth_m), depth_fraction * climate->water_depth_cm.values[i] / 100.0});
+        conditions->submersion_depth_m = depth_fraction * climate->water_depth_cm.values[i] / 100.0;
     // the food of the water, not of the surface above
-    for (u64 value_index = 0; value_index < row.count; ++value_index)
-    {
-        RowValue *entry = &row.values[value_index];
-        if (entry->conditions_member == &Conditions::deb_X)
-            entry->value = NAN;
-    }
     if (has(&climate->deb_X_water))
-    {
-        bool replaced = false;
-        for (u64 value_index = 0; value_index < row.count; ++value_index)
-        {
-            RowValue *entry = &row.values[value_index];
-            if (entry->conditions_member == &Conditions::deb_X)
-            {
-                entry->value = climate->deb_X_water.values[i];
-                replaced = true;
-            }
-        }
-        if (!replaced)
-            append_value(&row, {COLUMN(deb_X), climate->deb_X_water.values[i]});
-    }
-    return row;
+        conditions->deb_X = climate->deb_X_water.values[i];
+    else if (has(&climate->deb_X_surface))
+        conditions->deb_X = missing;
 }
 
-static EnvironmentRow place_row(const Microclimate *climate, const Microhabitat *microhabitat, f64 position, u64 i,
-                                const PondWater *water)
+static void microclimate_conditions(Conditions *conditions, const Microclimate *climate,
+                                    WaterProperties water_properties, const Place *place, u64 i)
 {
-    EnvironmentRow row = {};
-    switch (microhabitat->kind)
+    switch (place->microhabitat.kind)
     {
         case MicrohabitatKind_surface:
-            row = surface_row(climate, i, position, microhabitat->soil_node);
+            surface_conditions(conditions, climate, i, place->shade_percent, place->microhabitat.soil_depth_index);
             break;
         case MicrohabitatKind_retreat:
-            row = retreat_row(climate, i, microhabitat->soil_node, microhabitat->shaded_ground);
+            retreat_conditions(conditions, climate, i, place->microhabitat.soil_depth_index,
+                               place->microhabitat.shaded_ground);
             break;
         case MicrohabitatKind_water:
-            row = water_row(climate, i, position, water);
+            water_conditions(conditions, climate, i, place->water_depth_fraction, water_properties);
             break;
         case MicrohabitatKind_count:
             assert(false && "not a microhabitat");
             break;
     }
     if (has(&climate->day_of_year))
-        append_value(&row, {"doy", &Conditions::day_of_year, climate->day_of_year.values[i]});
-    return row;
+        conditions->day_of_year = climate->day_of_year.values[i];
 }
 
-inline NamedColumns microhabitat_environment(const Microclimate *climate, const Microhabitat *microhabitat,
-                                             f64 shade_percent, f64 depth_fraction, const PondWater *water,
-                                             Arena *arena)
+inline EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
+                                            WaterProperties water_properties, Arena *arena)
 {
-    NamedColumns environment = {};
-    if (microhabitat->kind == MicrohabitatKind_surface)
-        check_shade(climate, shade_percent);
-    if (microhabitat->kind == MicrohabitatKind_water && !(depth_fraction >= 0.0 && depth_fraction <= 1.0))
-        fail("water_depth_fraction must be between 0 and 1: %g", depth_fraction);
+    EnvironmentColumns environment = {};
+    if (place->microhabitat.kind == MicrohabitatKind_surface)
+        check_shade(climate, place->shade_percent);
+    if (place->microhabitat.kind == MicrohabitatKind_water &&
+        !(place->water_depth_fraction >= 0.0 && place->water_depth_fraction <= 1.0))
+        fail("water_depth_fraction must be between 0 and 1: %g", place->water_depth_fraction);
     if (failed())
         return {};
-    const f64 position = microhabitat->kind == MicrohabitatKind_water ? depth_fraction : shade_percent;
+    const Conditions unset = unset_conditions();
     for (u64 i = 0; i < climate_hour_count(climate); ++i)
     {
-        const EnvironmentRow row = place_row(climate, microhabitat, position, i, water);
+        Conditions conditions = unset;
+        microclimate_conditions(&conditions, climate, water_properties, place, i);
         if (failed())
             return {};
-        if (i == 0)
-        {
-            for (u64 value_index = 0; value_index < row.count; ++value_index)
-                named_column(&environment, row.values[value_index].name);
-        }
-        for (u64 j = 0; j < row.count; ++j)
-            append(arena, &environment.columns[j].list, row.values[j].value);
+        append_set_columns(&environment, &conditions, arena);
     }
     return environment;
 }
 
-static PlaceConditions make_place_conditions(const Microclimate *climate, const PondWater *water, Arena *arena)
+static Habitat make_habitat(const Microclimate *microclimate, WaterProperties water_properties, Arena *arena)
 {
-    PlaceConditions places = {climate, *water, {}, {}, WetGround_none};
-    const u64 hours = climate_hour_count(climate);
+    Habitat habitat = {microclimate, water_properties, {}, {}, WetGround_none};
+    const u64 hours = climate_hour_count(microclimate);
     f64 *times = push_array(arena, f64, hours);
     for (u64 i = 0; i < hours; ++i)
         times[i] = (f64)i * 3600.0;
-    places.times.values = times;
-    places.times.count = hours;
-    return places;
+    habitat.times.values = times;
+    habitat.times.count = hours;
+    return habitat;
 }
 
-static Conditions conditions_of_hour(const PlaceConditions *places, const Microhabitat *microhabitat, f64 position,
-                                     u64 hour)
+static Conditions conditions_of_place(const Habitat *habitat, const Place *place, u64 hour)
 {
-    const EnvironmentRow row = place_row(places->climate, microhabitat, position, hour, &places->water);
-    Conditions conditions = conditions_from_row(&row);
-    if (places->drinking_surface.count > 0)
+    Conditions conditions = conditions_with_defaults();
+    microclimate_conditions(&conditions, habitat->microclimate, habitat->water_properties, place, hour);
+    fill_defaults(&conditions);
+    if (habitat->drinking_surface.count > 0)
     {
-        conditions.drinking_water_available = microhabitat->kind == MicrohabitatKind_surface
-                                                  ? places->drinking_surface.values[hour]
-                                              : microhabitat->kind == MicrohabitatKind_water ? 1.0
-                                                                                             : 0.0;
-        if (places->wet_ground == WetGround_water_available && microhabitat->kind == MicrohabitatKind_surface &&
+        const MicrohabitatKind kind = place->microhabitat.kind;
+        conditions.drinking_water_available = kind == MicrohabitatKind_surface ? habitat->drinking_surface.values[hour]
+                                              : kind == MicrohabitatKind_water ? 1.0
+                                                                               : 0.0;
+        if (habitat->wet_ground == WetGround_water_available && kind == MicrohabitatKind_surface &&
             conditions.drinking_water_available > 0.0)
         {
             conditions.soil_water_potential_J_kg = 0.0;
@@ -433,58 +384,47 @@ static Conditions conditions_of_hour(const PlaceConditions *places, const Microh
     return conditions;
 }
 
-static bool same_key(const PlaceRowCache::Key *key, const Microhabitat *microhabitat, f64 position, u64 hour)
-{
-    return key->hour == hour && key->microhabitat.kind == microhabitat->kind &&
-           key->microhabitat.soil_node == microhabitat->soil_node &&
-           key->microhabitat.shaded_ground == microhabitat->shaded_ground &&
-           (microhabitat->kind == MicrohabitatKind_retreat || key->position == position);
-}
-
-static const Conditions *cached_row(const PlaceConditions *places, PlaceRowCache *cache,
-                                    const Microhabitat *microhabitat, f64 position, u64 hour)
+static const Conditions *cached_conditions(const Habitat *habitat, ConditionsCache *cache, const Place *place, u64 hour)
 {
     const u64 kept = cache->count;
-    // the row found last first (a key is kept once, so the order does not change the result)
-    if (kept > 0 && same_key(&cache->keys[cache->last], microhabitat, position, hour))
-        return &cache->rows[cache->last];
+    // the conditions found last first (a place-hour is kept once, so the order does not change the result)
+    if (kept > 0 && cache->hours[cache->last] == hour && same_place(&cache->places[cache->last], place))
+        return &cache->conditions[cache->last];
     const u64 *hours = cache->hours;
     for (u64 i = 0; i < kept; ++i)
     {
-        if (hours[i] == hour && same_key(&cache->keys[i], microhabitat, position, hour))
+        if (hours[i] == hour && same_place(&cache->places[i], place))
         {
             cache->last = i;
-            return &cache->rows[i];
+            return &cache->conditions[i];
         }
     }
-    const u64 most_kept = 64;
+    const u64 most_kept = array_count(cache->hours);
+    u64 slot = kept;
     if (kept < most_kept)
     {
-        cache->hours[kept] = hour;
-        cache->keys[kept] = {*microhabitat, position, hour};
-        cache->rows[kept] = conditions_of_hour(places, microhabitat, position, hour);
         cache->count = kept + 1;
-        cache->last = kept;
-        return &cache->rows[kept];
     }
-    const u64 slot = cache->next;
-    cache->next = (cache->next + 1) % most_kept;
+    else
+    {
+        slot = cache->next;
+        cache->next = (cache->next + 1) % most_kept;
+    }
     cache->hours[slot] = hour;
-    cache->keys[slot] = {*microhabitat, position, hour};
-    cache->rows[slot] = conditions_of_hour(places, microhabitat, position, hour);
+    cache->places[slot] = *place;
+    cache->conditions[slot] = conditions_of_place(habitat, place, hour);
     cache->last = slot;
-    return &cache->rows[slot];
+    return &cache->conditions[slot];
 }
 
-static Conditions conditions_at(const PlaceConditions *places, PlaceRowCache *cache, const Microhabitat *microhabitat,
-                                f64 position, f64 time_s)
+static Conditions conditions_at(const Habitat *habitat, ConditionsCache *cache, const Place *place, f64 time_s)
 {
-    const TimeInterval interval = find_time_interval(&places->times, time_s);
+    const TimeInterval interval = find_time_interval(&habitat->times, time_s);
     if (interval.position != TimePosition_between)
-        return *cached_row(places, cache, microhabitat, position, interval.upper);
+        return *cached_conditions(habitat, cache, place, interval.upper);
     // copied: the second lookup can evict it
-    const Conditions start = *cached_row(places, cache, microhabitat, position, interval.upper - 1);
-    return interpolate_conditions(&start, cached_row(places, cache, microhabitat, position, interval.upper), time_s);
+    const Conditions start = *cached_conditions(habitat, cache, place, interval.upper - 1);
+    return interpolate_conditions(&start, cached_conditions(habitat, cache, place, interval.upper), time_s);
 }
 
 static f64 food_density(const Parameters *pars, const Conditions *conditions, MicrohabitatKind kind)

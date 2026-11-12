@@ -21,7 +21,7 @@
 static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *out, Arena *arena)
 {
     const Parameters *pars = &cycle->stages[0];
-    const PlaceConditions *places = environment.places;
+    const Habitat *habitat = environment.habitat;
     const EnvironmentTable *table = environment.table;
     EnergyBudget energy_budget = {};
     EnergyBudget *budget = 0; // &energy_budget with the DEB model
@@ -34,7 +34,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             return;
         deb_state = initial_deb_state(budget);
     }
-    LifeAnimals life = make_life_animals(cycle, places, budget, &deb_state, arena);
+    LifeAnimals life = make_life_animals(cycle, habitat, budget, &deb_state, arena);
     if (failed())
         return;
     Animal *animal = &life.animals[life.current_animal].animal;
@@ -43,10 +43,10 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     const BehaviourRules *behaviour = behaviour_of(&life.animals[life.current_animal]);
     BehaviourMemory memory = {}; // of the run, not the animal
     memory.arena = arena;
-    PlaceRowCache place_row_cache = {};
+    ConditionsCache conditions_cache = {};
     const Parameters *q = life.parameters[life.current_animal];
     s64 animal_changes = 0;
-    const Numbers *times = places ? &places->times : &table->times;
+    const Numbers *times = habitat ? &habitat->times : &table->times;
     if (budget)
     {
         for (u64 k = 1; k < times->count; ++k)
@@ -70,9 +70,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     const DrinkingOutput *with_drinking = drinking ? &drank : 0;
     const NodeColumns nodes = node_columns(cycle);
     result_column_names(out, behaviour != 0, budget ? &deb_output : 0, &first_life, drinking, &nodes);
-    Place place = behaviour ? behaviour->default_place : Place{};
+    Choice choice = behaviour ? behaviour->default_choice : Choice{};
     if (!behaviour)
-        place.posture = animal->default_posture;
+        choice.posture = animal->default_posture;
     f64 temperature_core_C = pars->temperature_initial_C;
     f64 contact_start = times->values[0];
     f64 hours_surface = 0.0, hours_retreat = 0.0, hours_water = 0.0, hours_active = 0.0, hours_dry_bed = 0.0;
@@ -93,8 +93,8 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 const Animal *previous_animal = animal;
                 animal = &life.animals[life.current_animal].animal;
                 behaviour = behaviour_of(&life.animals[life.current_animal]);
-                place.posture =
-                    behaviour ? posture_like(animal, &place.posture, previous_animal) : animal->default_posture;
+                choice.posture =
+                    behaviour ? posture_like(animal, &choice.posture, previous_animal) : animal->default_posture;
                 q = life.parameters[life.current_animal];
                 if (budget)
                     set_standard_mass(animal, body_standard_mass_g(q, budget, &deb_state));
@@ -104,10 +104,8 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             f64 last_core_C = temperature_core_C;
             if (last_core_C <= -998.0)
             {
-                last_core_C =
-                    behaviour ? conditions_at(places, &place_row_cache, &place.microhabitat, shade_or_depth(&place), t)
-                                    .temperature_air_C
-                              : table->rows[k].temperature_air_C;
+                last_core_C = behaviour ? conditions_at(habitat, &conditions_cache, &choice.place, t).temperature_air_C
+                                        : table->rows[k].temperature_air_C;
             }
             bool satiated = false;
             if (budget)
@@ -129,22 +127,20 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             {
                 if (temperature_core_C <= -998.0)
                 {
-                    temperature_core_C =
-                        conditions_at(places, &place_row_cache, &place.microhabitat, shade_or_depth(&place), t)
-                            .temperature_air_C;
+                    temperature_core_C = conditions_at(habitat, &conditions_cache, &choice.place, t).temperature_air_C;
                 }
                 memory.satiated = satiated;
                 if (drinking)
                     inputs.drinking = animal->options.drinking == Drinking_rate &&
                                       drinking_thirsty(q, false, hydration, temperature_core_C);
-                Place chosen = egg_stays_put(budget, &deb_state)
-                                   ? behaviour->default_place
-                                   : choose_place(behaviour, &memory, animal, &inputs, places, &place_row_cache, k, t,
+                Choice chosen = egg_stays_put(budget, &deb_state)
+                                    ? behaviour->default_choice
+                                    : make_choice(behaviour, &memory, animal, &inputs, habitat, &conditions_cache, k, t,
                                                   next, temperature_core_C, hydration * animal->standard_mass_kg,
-                                                  &place, t - contact_start, 0);
-                const bool dry = !climate_water_present(places->climate, k);
-                const Place bed = place_on_dry_pond(animal);
-                if (chosen.microhabitat.kind == MicrohabitatKind_water && dry)
+                                                  &choice, t - contact_start, 0);
+                const bool dry = !climate_water_present(habitat->microclimate, k);
+                const Choice bed = choice_on_dry_pond(animal);
+                if (chosen.place.microhabitat.kind == MicrohabitatKind_water && dry)
                 {
                     if (animal->options.on_dry_pond == OnDryPond_stop)
                     {
@@ -155,25 +151,25 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                     chosen = bed;
                     on_dry_bed = true;
                 }
-                else if (!dry || !same_place(&chosen, &bed))
+                else if (!dry || !same_choice(&chosen, &bed))
                 {
                     on_dry_bed = false;
                 }
                 if (on_dry_bed)
                     hours_dry_bed += (next - t) / 3600.0;
-                if (blocked_by_ice(animal, places->climate, k, &place, &chosen))
-                    chosen = place;
-                if (blocked_by_ice(animal, places->climate, k, &chosen, &behaviour->default_place))
+                if (blocked_by_ice(animal, habitat->microclimate, k, &choice, &chosen))
+                    chosen = choice;
+                if (blocked_by_ice(animal, habitat->microclimate, k, &chosen, &behaviour->default_choice))
                     hours_waiting_ice += (next - t) / 3600.0; // its usual place is the water
-                if (!same_place(&chosen, &place))
+                if (!same_choice(&chosen, &choice))
                 {
-                    if (!same_soil(&chosen, &place))
+                    if (!same_soil(&chosen.place, &choice.place))
                         contact_start = t;
                     if (k > 0)
                         ++place_changes;
-                    place = chosen;
+                    choice = chosen;
                 }
-                conditions = conditions_at(places, &place_row_cache, &place.microhabitat, shade_or_depth(&place), t);
+                conditions = conditions_at(habitat, &conditions_cache, &choice.place, t);
             }
             else
             {
@@ -193,11 +189,11 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             }
             // searched from the previous steady state
             const Fluxes fluxes =
-                fluxes_at_steady_state(animal, &inputs, &conditions, hydration, contact, &place.posture,
+                fluxes_at_steady_state(animal, &inputs, &conditions, hydration, contact, &choice.posture,
                                        temperature_core_C <= -998.0 ? missing : temperature_core_C);
             temperature_core_C = fluxes.temperature_core_C;
             const f64 body_mass_kg = hydration * animal->standard_mass_kg;
-            const bool active = behaviour ? is_active(behaviour, animal, &place, temperature_core_C, body_mass_kg)
+            const bool active = behaviour ? is_active(behaviour, animal, &choice, temperature_core_C, body_mass_kg)
                                           : temperature_core_C >= q->temperature_voluntary_min_C &&
                                                 temperature_core_C <= q->temperature_voluntary_max_C &&
                                                 hydration >= q->hydration_voluntary_min;
@@ -206,10 +202,10 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             if (behaviour)
             {
                 const f64 hours = (next - t) / 3600.0;
-                *hours_by_kind(place.microhabitat.kind, &hours_surface, &hours_retreat, &hours_water) += hours;
+                *hours_by_kind(choice.place.microhabitat.kind, &hours_surface, &hours_retreat, &hours_water) += hours;
                 if (active)
                     hours_active += hours;
-                const BehaviourOutput where = {&place, retreat_depth_cm(places->climate, &place), active};
+                const BehaviourOutput where = {&choice, retreat_depth_cm(habitat->microclimate, &choice), active};
                 append_result_row(out, t, standard_mass_g, &fluxes, &conditions, 0, missing, missing, &where,
                                   budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
             }
@@ -220,7 +216,8 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             }
             if (budget)
             {
-                const MicrohabitatKind kind = behaviour ? place.microhabitat.kind : microhabitat_kind(q->microhabitat);
+                const MicrohabitatKind kind =
+                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(q->microhabitat);
                 foraging = forages(q, &animal->options, deb_stage(budget, &deb_state) >= DebStage_juvenile, kind,
                                    temperature_core_C, hydration, satiated);
                 // f = deb_f X / (X + K)
@@ -231,10 +228,11 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 deb_step = advance_energy_budget(budget, &deb_state,
                                                  fluxes.temperature_correction * deb_seconds / seconds_per_day,
                                                  foraging, fluxes.temperature_correction, food_f, temperature_core_C);
-                const MicrohabitatKind where = behaviour ? place.microhabitat.kind : microhabitat_kind(q->microhabitat);
+                const MicrohabitatKind where =
+                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(q->microhabitat);
                 if (temperature_core_C >= q->temperature_voluntary_min_C &&
                     temperature_core_C <= q->temperature_voluntary_max_C &&
-                    has(&animal->options.spawning_places, place_kind(where)))
+                    has(&animal->options.spawning_places, where))
                 {
                     spawn(budget, &deb_state);
                 }
@@ -268,9 +266,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
         add_info(out, "hours_active", number_text(hours_active).chars);
         add_info(out, "place_changes", integer_text(place_changes).chars);
         add_info(out, "predictions", integer_text(memory.prediction_count).chars);
-        if (climate_has_water(places->climate))
+        if (climate_has_water(habitat->microclimate))
             add_info(out, "hours_dry_bed", number_text(hours_dry_bed).chars);
-        if (!(places->climate->water_ice_m.count == 0))
+        if (!(habitat->microclimate->water_ice_m.count == 0))
             add_info(out, "hours_waiting_ice", number_text(hours_waiting_ice).chars);
     }
     if (budget || stopped)

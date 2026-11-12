@@ -158,12 +158,14 @@ enum ActivePeriod : u32
     ACTIVE_PERIOD_VALUES(OPTION_VALUE) ActivePeriod_count
 };
 const char *const active_period_names[] = {ACTIVE_PERIOD_VALUES(OPTION_NAME)};
-#define PLACE_KIND_VALUES(X) X(PlaceKind, surface) X(PlaceKind, retreat) X(PlaceKind, water)
-enum PlaceKind : u32
+// the kinds of place: the surface, a retreat in the soil, the water (environment/microhabitats.h);
+// the values of foraging_places and spawning_places
+#define MICROHABITAT_KIND_VALUES(X) X(MicrohabitatKind, surface) X(MicrohabitatKind, retreat) X(MicrohabitatKind, water)
+enum MicrohabitatKind : u32
 {
-    PLACE_KIND_VALUES(OPTION_VALUE) PlaceKind_count
-}; // foraging_places, spawning_places
-const char *const place_kind_names[] = {PLACE_KIND_VALUES(OPTION_NAME)};
+    MICROHABITAT_KIND_VALUES(OPTION_VALUE) MicrohabitatKind_count
+};
+const char *const microhabitat_kind_names[] = {MICROHABITAT_KIND_VALUES(OPTION_NAME)};
 #define ACTIVE_PLACE_VALUES(X) X(ActivePlace, surface) X(ActivePlace, water)
 enum ActivePlace : u32
 {
@@ -297,8 +299,8 @@ struct ModelOptions
     BehaviourShelter behaviour_shelter;
     OptionList refuges;         // Refuge, in the order the animal tries them
     OptionList active_periods;  // ActivePeriod
-    OptionList foraging_places; // PlaceKind
-    OptionList spawning_places; // PlaceKind
+    OptionList foraging_places; // MicrohabitatKind
+    OptionList spawning_places; // MicrohabitatKind
     OptionList active_places;   // ActivePlace, in the order tried
     WaterLight water_light;
     WaterProperties water_properties;

@@ -1,5 +1,5 @@
-// Behavioural thermoregulation and hydroregulation: once per hour the animal chooses a place
-// (microhabitat, shade, posture). behaviour_active rules the active periods (stay at the
+// Behavioural thermoregulation and hydroregulation: once per hour the animal chooses where to be
+// and how to hold its body (a Choice: a place and a posture). behaviour_active rules the active periods (stay at the
 // surface, and how, or shelter); behaviour_shelter picks the refuge (refuges: soil retreats,
 // shallowest first, and water, in the order of the parameter).
 //
@@ -36,28 +36,23 @@
 #include "../parameters/parameters.h"
 #include "../environment/microhabitats.h"
 
-struct Place
+// What behaviour chooses for an hour: where the animal is, and how it holds its body there.
+struct Choice
 {
-    Microhabitat microhabitat;
-    f64 shade_percent;        // at the surface
-    f64 water_depth_fraction; // in water: 0 at the surface, 1 at the bottom
-    Posture posture;
+    Place place;     // where: the conditions are those of the place
+    Posture posture; // how: the posture changes the body, not the conditions
 };
-// shade at the surface, depth fraction in water
-static f64 shade_or_depth(const Place *place)
-{
-    return place->microhabitat.kind == MicrohabitatKind_water ? place->water_depth_fraction : place->shade_percent;
-}
-static bool same_place(const Place *a, const Place *b);
+// the same place and posture
+static bool same_choice(const Choice *a, const Choice *b);
 // the same soil: the time since contact goes on
 static bool same_soil(const Place *a, const Place *b);
 // e.g. "the surface at 30% shade, parallel to the sun, water_conserving"
-static LongText describe_place(const Place *place, const Microclimate *climate, const ModelOptions *opts);
+static LongText describe_choice(const Choice *choice, const Microclimate *climate, const ModelOptions *opts);
 
 // What the parameters fix, built once.
 struct BehaviourRules
 {
-    Place default_place;
+    Choice default_choice;
     Microhabitat retreats[64]; // the soil refuges, shallowest first
     u64 retreat_count;
     Microhabitat refuges[64]; // all refuges, in the order of the parameter refuges
@@ -66,12 +61,12 @@ struct BehaviourRules
     f64 water_depth_min, water_depth_max;    // water_depth_range
     bool active_at_surface, active_in_water; // active_places
 };
-static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal *animal, const PlaceConditions *places);
+static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal *animal, const Habitat *habitat);
 
-// An option and its prediction for the end of the hour.
-struct BehaviourOption
+// A choice and what it would do to the body by the end of the hour.
+struct PredictedChoice
 {
-    Place place;
+    Choice choice;
     f64 temperature_predicted_C; // T_c at the end of the hour
     f64 hydration_predicted;     // theta at the end of the hour
     f64 temperature_shortfall_C; // distance of T_c outside the target range, C
@@ -84,7 +79,7 @@ struct BehaviourExplanation
 {
     struct Predicted
     {
-        BehaviourOption option;
+        PredictedChoice option;
         const char *step; // a literal of the code
     };
     Arena *arena;
@@ -111,17 +106,17 @@ struct BehaviourMemory
 
 // The place for the hour from time_s to next_time_s (hour: index of time_s), given the body
 // state at time_s.
-static Place choose_place(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
-                          const BodyInputs *inputs, const PlaceConditions *places, PlaceRowCache *cache, u64 hour,
-                          f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Place *current,
+static Choice make_choice(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
+                          const BodyInputs *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
+                          f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Choice *current,
                           f64 time_since_contact_s, const NodeTemperatures *node_temperatures);
 // on_dry_pond = surface: the surface at the shade of the parameters.
-static Place place_on_dry_pond(const Animal *animal);
+static Choice choice_on_dry_pond(const Animal *animal);
 // `to` is water under ice, `from` is not, and enters_water_under_ice is off: it stays put.
-static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Place *from,
-                           const Place *to);
+static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
+                           const Choice *to);
 // In an active place, within the voluntary temperatures and above the voluntary minimum hydration.
-static bool is_active(const BehaviourRules *rules, const Animal *animal, const Place *place, f64 temperature_core_C,
+static bool is_active(const BehaviourRules *rules, const Animal *animal, const Choice *choice, f64 temperature_core_C,
                       f64 body_mass_kg);
 // Whether the animal forages in the coming hour: born, in a place of foraging_places, not
 // satiated, and within the same limits as is_active (hydration: m / W).

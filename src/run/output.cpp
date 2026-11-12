@@ -8,10 +8,10 @@
 #include "../parameters/options.h"
 #include "../physics/constants.h"
 
-static f64 retreat_depth_cm(const Microclimate *climate, const Place *place)
+static f64 retreat_depth_cm(const Microclimate *climate, const Choice *choice)
 {
-    return place->microhabitat.kind == MicrohabitatKind_retreat
-               ? climate->depths_cm.values[place->microhabitat.soil_node]
+    return choice->place.microhabitat.kind == MicrohabitatKind_retreat
+               ? climate->depths_cm.values[choice->place.microhabitat.soil_depth_index]
                : NAN;
 }
 
@@ -199,31 +199,31 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
         add_column(out, "period", life->period);
     if (!behaviour)
         return;
-    const Place *place = behaviour->place;
-    const bool retreat = place->microhabitat.kind == MicrohabitatKind_retreat;
-    const bool in_water = place->microhabitat.kind == MicrohabitatKind_water;
-    add_column(out, "shade_percent", retreat || in_water ? missing : place->shade_percent);
+    const Choice *choice = behaviour->choice;
+    const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
+    const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
+    add_column(out, "shade_percent", retreat || in_water ? missing : choice->place.shade_percent);
     add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : missing);
-    add_column(out, "retreat_shaded", retreat ? (place->microhabitat.shaded_ground ? 1.0 : 0.0) : missing);
+    add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : missing);
     // 1 normal to the sun, 2 parallel, 0 in between
-    const Orientation orientation = place->posture.orientation;
+    const Orientation orientation = choice->posture.orientation;
     add_column(out, "orientation",
                orientation == Orientation_normal_to_sun     ? 1.0
                : orientation == Orientation_parallel_to_sun ? 2.0
                                                             : 0.0);
     // index in body_states, 0 the usual body
-    add_column(out, "body_state", (f64)place->posture.body_state);
+    add_column(out, "body_state", (f64)choice->posture.body_state);
     add_column(out, "active", behaviour->active ? 1.0 : 0.0);
     add_column(out, "in_water", in_water ? 1.0 : 0.0);
-    add_column(out, "water_depth_fraction", in_water ? place->water_depth_fraction : missing);
+    add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : missing);
     add_column(out, "temperature_water_C", in_water ? conditions->temperature_water_C : missing);
 }
 
 static void result_column_names(SimulationResult *result, bool with_behaviour, const DebOutput *deb,
                                 const LifeOutput *life, bool with_drinking, const NodeColumns *nodes)
 {
-    const Place place = {};
-    const BehaviourOutput behaviour = {&place, 0.0, false};
+    const Choice choice = {};
+    const BehaviourOutput behaviour = {&choice, 0.0, false};
     const DrinkingOutput drinking = {0.0};
     const Fluxes no_fluxes = {};
     const Conditions no_conditions = {};

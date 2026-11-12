@@ -49,8 +49,8 @@ with devtools: it is read from its folder every time, with nothing to install, a
 - The site's soil hydraulic properties are taken from `micro` unless given in
   `model_environment()`.
 - The parameter `microhabitat` places the animal: `"surface"` (default), `"water"` (below), or a retreat (burrow) at a soil
-  node, `"retreat_open_10cm"` under open ground or `"retreat_shade_10cm"` under shaded
-  ground (any depth of `micro$DEP`): air and substrate at the soil temperature of the node,
+  depth, `"retreat_open_10cm"` under open ground or `"retreat_shade_10cm"` under shaded
+  ground (any depth of `micro$DEP`): air and substrate at the soil temperature of that depth,
   the humidity of the soil air, still air, the thermal radiation of the soil, no sun.
 - `environment_at(environment, animal, settings)` gives the table of the conditions at the
   usual place of an animal, the environment of a run without behaviour with those settings
@@ -177,7 +177,7 @@ model (from which the microhabitats are built), the animal chooses
 every hour where to be:
 its posture, the shade at the surface (any value between the micro run's minimum and
 maximum shade), or a refuge: a retreat at one of `retreat_depths_cm` (empty, the default:
-every soil node of the micro run below the surface, whatever its `DEP`; under open or shaded
+every soil depth of the micro run below the surface, whatever its `DEP`; under open or shaded
 ground, `retreat_ground = c("open", "shaded")`) or the water. The refuges it can use are
 the parameter `refuges`, in the order it tries them: `"soil"` (the default), `"water"`, e.g.
 `c("water", "soil")`.
@@ -273,7 +273,7 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
 - Small animals in water have time constants of seconds to a minute; the integrator then
   takes implicit steps (`solver = "automatic"`, below), and a year of a 0.5 g tadpole in
   a pond takes about 0.4 s.
-- `refuges = character(0)`: no refuges (an empty `retreat_depths_cm` is every soil node, not none);
+- `refuges = character(0)`: no refuges (an empty `retreat_depths_cm` is every soil depth, not none);
   the animal stays at the surface and regulates by posture and shade only.
 - `behaviour_active = "thresholds"` and `behaviour_shelter = "thresholds"` use instead the
   thermoregulation of NicheMapR's

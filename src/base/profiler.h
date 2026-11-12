@@ -27,6 +27,8 @@
 #endif
 #endif
 
+#include "numbers.h"
+
 // the monotonic clock of the system, in nanoseconds
 static u64 read_clock_ns()
 {
@@ -116,7 +118,7 @@ inline void print_profile()
         const ProfileAnchor &anchor = profile_anchors[anchor_index];
         if (!anchor.elapsed_inclusive)
             continue;
-        fprintf(stderr, "  %-28s %10llu hits %9.2f ms %6.2f%%", anchor.label, (unsigned long long)anchor.hit_count,
+        fprintf(stderr, "  %-28s %10s hits %9.2f ms %6.2f%%", anchor.label, count_text(anchor.hit_count).chars,
                 1000.0 * (f64)anchor.elapsed_exclusive / frequency, 100.0 * (f64)anchor.elapsed_exclusive / (f64)total);
         if (anchor.elapsed_inclusive != anchor.elapsed_exclusive)
             fprintf(stderr, "  (%6.2f%% with the blocks inside)", 100.0 * (f64)anchor.elapsed_inclusive / (f64)total);

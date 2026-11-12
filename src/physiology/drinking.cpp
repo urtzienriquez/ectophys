@@ -172,8 +172,8 @@ static Numbers surface_drinking_water(const Parameters *pars, const Microclimate
     w.time_s.count = hours;
     w.rainfall_mm = climate->rainfall_mm;
     w.dew_mm_h = climate->dew_mm_h;
-    const NodeTable *ground = &climate->open_soil.temperature_C;
-    if (ground->node_count > 0) // its first node is the surface
+    const DepthTable *ground = &climate->open_soil.temperature_C;
+    if (ground->depth_count > 0) // its first node is the surface
     {
         w.temperature_ground_C.values = ground->values;
         w.temperature_ground_C.count = ground->hour_count;

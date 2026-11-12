@@ -55,11 +55,12 @@ static u64 result_rows(const SimulationResult *result)
     return result->column_count == 0 ? 0 : result->cells.count / result->column_count;
 }
 
-// a table, or the places of a microclimate
+// The environment of a run: one place given as a table, or a habitat whose places behaviour chooses
+// (one of them is set).
 struct RunEnvironment
 {
     const EnvironmentTable *table;
-    const PlaceConditions *places;
+    const Habitat *habitat;
 };
 
 // For the run modes (run/transient.cpp, run/given.cpp, run/steady_state.cpp):

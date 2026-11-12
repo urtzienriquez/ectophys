@@ -651,7 +651,7 @@ run_model <- function(environment, parameters, settings) {
   places <- regulating || (cycle && .is_micro(environment))
   if (places && !.is_micro(environment)) stop("run_model: behaviour needs a NicheMapR micro output, from which the places are built", call. = FALSE)
   if (places && .condition(environment, "substrate_soil_node") != 1) {
-    stop("run_model: with behaviour the substrate at the surface is the surface node (substrate_soil_node = 1)", call. = FALSE)
+    stop("run_model: with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)", call. = FALSE)
   }
   climate <- NULL
   if (.is_micro(environment)) {
@@ -1002,7 +1002,7 @@ environment_at <- function(environment, parameters, settings = model_settings())
 
 # The environment conditions of a run: those of the soil of the micro output (`soil`, a
 # list from .soil_parameters_from_micro()), then those given; without those used to build
-# the environment from a micro output (the pond, the soil node, the diffuse fraction).
+# the environment from a micro output (the pond, the soil depth, the diffuse fraction).
 .run_conditions <- function(environment, soil = NULL) {
   conditions <- soil
   conditions[names(environment$conditions)] <- environment$conditions
@@ -1230,7 +1230,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   table
 }
 
-# The Campbell soil hydraulic parameters of a soil node (1 = surface) of a micro output,
+# The Campbell soil hydraulic parameters of a soil depth (1 = surface) of a micro output,
 # as environment conditions (NULL if the micro run has none).
 .soil_parameters_from_micro <- function(micro, node) {
   if (is.null(micro$KS)) return(NULL)

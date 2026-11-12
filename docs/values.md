@@ -104,7 +104,7 @@ The animal: its body, skin, physiology, limits, behaviour and energy budget (`mo
 | `drinking_rate` | drinking | number | `0.5` | rate: maximum drinking rate, as a fraction of the standard mass per hour (times the water available; falls to 0 over the last 1% of hydration) |
 | `drinking_hydration_start` | drinking | number | `0.95` | thirst: the animal drinks when its hydration is below this, until full (with its body temperature at or above CT_min) |
 | `refuges` | behaviour | texts | `soil` | refuges the animal can use, in the order it tries them: soil (the retreats) and water (needs the water temperature in the microclimate); none given = no refuges |
-| `retreat_depths_cm` | behaviour | numbers |  | soil depths of the retreats the animal can use (cm), each a soil node of the microclimate (DEP of the micro output); empty (the default) = every node below the surface; no retreats: refuges without soil |
+| `retreat_depths_cm` | behaviour | numbers |  | soil depths of the retreats the animal can use (cm), each a depth of the microclimate (DEP of the micro output); empty (the default) = every depth below the surface; no retreats: refuges without soil |
 | `retreat_ground` | behaviour | texts | `open` | the ground over the retreats: open and/or shaded, in the order tried at each depth |
 | `submerged_fraction` | behaviour | number | `1` | in water at the surface: fraction of the total area under water (the rest is in air); deeper, all of it |
 | `behaviour_active` | behaviour | text | `target_range` | rules in the active periods, which say whether the animal stays at the surface (and how) or shelters: target_range (predicted options kept in a target range) or thresholds (thresholds on the steady state, NicheMapR's thermoregulation) |
@@ -231,7 +231,7 @@ What a microclimate or a table does not give: soil, substrate, the pond, food, w
 |---|---|---|---|---|
 | `substrate_conductivity_W_m_K` | conduction | number | `0.5` | uniform_heat_generation: substrate thermal conductivity (W/(m K)); environment column overrides; in water from a microclimate, that of the water at its temperature (water_properties) |
 | `substrate_depth_m` | conduction | number | `0.025` | uniform_heat_generation: depth of substrate conduction (m) |
-| `substrate_soil_node` | conduction | number | `1` | with a NicheMapR micro output and no behaviour: the soil node of the substrate at the surface (1 = the surface) |
+| `substrate_soil_node` | conduction | number | `1` | with a NicheMapR micro output and no behaviour: the soil depth of the ground at the surface, as an index into the micro output's depths (1 = the surface) |
 | `solar_diffuse_fraction` | radiation | number | `0.15` | with a NicheMapR micro output: the fraction of the global solar radiation that is diffuse |
 | `latitude_deg` | deb | number | `-999` | latitude of the site (degrees, negative south; -999 = not given): the hemisphere of the breeding season (deb_breeding_start); from a NicheMapR micro output |
 | `ground_emissivity` | radiation | number | `1` | emissivity of the ground where its long-wave radiation is computed from the substrate temperature (1 = black body; Tracy 1982 D7: 1 - ground reflectivity) |

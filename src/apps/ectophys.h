@@ -84,11 +84,12 @@ ECTOPHYS_API int ectophys_body_geometry(EctophysCall *call, const double *standa
 /* T_c from Eq. 7 at steady state with the temperature_skin_C of every row of the environment */
 ECTOPHYS_API int ectophys_core_from_skin(EctophysCall *call);
 /* The environment table of a microhabitat ("surface", "water", "retreat_open_<d>cm",
- * "retreat_shade_<d>cm") of the microclimate; surface_node: the soil node of the substrate at
- * the surface (0 = surface). soil_node: the node of the substrate (0-based). */
+ * "retreat_shade_<d>cm") of the microclimate; substrate_depth_index: the soil depth of the
+ * substrate at the surface, an index into the microclimate's depths (0 = surface).
+ * soil_depth_index: the soil depth of the place's substrate (0-based). */
 ECTOPHYS_API int ectophys_microhabitat_environment(EctophysCall *call, const char *microhabitat, double shade_percent,
-                                                   uint64_t surface_node, double water_depth_fraction,
-                                                   const char *water_properties, uint64_t *soil_node);
+                                                   uint64_t substrate_depth_index, double water_depth_fraction,
+                                                   const char *water_properties, uint64_t *soil_depth_index);
 /* One decision of behaviour at an hour (0-based) of the microclimate, for the animal of the
  * parameters with a core temperature and body mass, in a place. The result: every option
  * predicted, a row each; the steps of the rules in words (ectophys_explanation_*). */

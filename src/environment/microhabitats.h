@@ -8,7 +8,15 @@
 //                        between evenly spaced fractions; the part above water has the surface
 //                        at minimum shade; the water is also the substrate (potential 0); with
 //                        an hourly pond depth, present only when the depth is above 0
-// Each function returns one hour (one row of the environment table).
+//
+// Space:  the Habitat of a run (its microclimate, every hour)
+//           > a Microhabitat (the surface, a retreat at a soil depth, the water)
+//             > a Place (+ the shade at the surface, the depth fraction in water)
+//         Behaviour chooses a place and a posture each hour (Choice, behaviour/behaviour.h): the
+//         conditions are those of the place, the posture changes only the body.
+// Time:   the microclimate of the hours -> the Conditions of a place at an hour
+//         (conditions_of_place, kept in a ConditionsCache) -> at any time (conditions_at,
+//         interpolated). A run without a microclimate has one place, given as an EnvironmentTable.
 
 #ifndef ECTOPHYS_ENVIRONMENT_MICROHABITATS_H
 #define ECTOPHYS_ENVIRONMENT_MICROHABITATS_H
@@ -27,25 +35,26 @@ struct SurfaceWeather
     Numbers temperature_sky_C;    // TSKYC
 };
 
-// Node j at hour i is values[j * hours + i] (the layout of an R hour x node matrix). No nodes:
-// not given.
-struct NodeTable
+// Values by depth and hour: the soil at the microclimate's depths, or the pond at evenly spaced
+// depth fractions. Depth j at hour i is values[j * hours + i] (the layout of an R hour x depth
+// matrix). No depths: not given.
+struct DepthTable
 {
     const f64 *values;
-    u64 node_count, hour_count;
+    u64 depth_count, hour_count;
 };
-static f64 node_value(const NodeTable *table, u64 node, u64 hour)
+static f64 depth_value(const DepthTable *table, u64 depth_index, u64 hour)
 {
-    return table->values[node * table->hour_count + hour];
+    return table->values[depth_index * table->hour_count + hour];
 }
 
 // Water potential and conductivity may be empty.
 struct SoilProfile
 {
-    NodeTable temperature_C;
-    NodeTable humidity_air_percent;
-    NodeTable water_potential_J_kg;
-    NodeTable thermal_conductivity_W_m_K;
+    DepthTable temperature_C;
+    DepthTable humidity_air_percent;
+    DepthTable water_potential_J_kg;
+    DepthTable thermal_conductivity_W_m_K;
 };
 
 struct Microclimate
@@ -57,11 +66,11 @@ struct Microclimate
     f64 elevation_m;
     f64 ground_reflectivity;
     f64 diffuse_fraction;        // of the global solar radiation
-    Numbers depths_cm;           // of the soil nodes
+    Numbers depths_cm;           // of the soil (the microclimate model's soil nodes)
     SurfaceWeather open, shaded; // shaded is empty without a shade run
     SoilProfile open_soil, shaded_soil;
     // empty without water; evenly spaced depth fractions (one point: uniform water)
-    NodeTable temperature_water_profile_C;
+    DepthTable temperature_water_profile_C;
     Numbers water_depth_cm; // empty: always water; 0: dry
     Numbers water_ice_m;    // empty: none
     // food density per hour (DEB); empty: the scalar environment conditions
@@ -78,7 +87,7 @@ static u64 climate_hour_count(const Microclimate *climate)
 }
 static bool climate_has_water(const Microclimate *climate)
 {
-    return climate->temperature_water_profile_C.node_count > 0;
+    return climate->temperature_water_profile_C.depth_count > 0;
 }
 static bool climate_water_present(const Microclimate *climate, u64 hour)
 {
@@ -90,94 +99,84 @@ static bool climate_water_iced(const Microclimate *climate, u64 hour)
     return climate->water_ice_m.count > 0 && climate->water_ice_m.values[hour] > 0.0;
 }
 
-enum MicrohabitatKind : u32
-{
-    MicrohabitatKind_surface,
-    MicrohabitatKind_retreat,
-    MicrohabitatKind_water,
-    MicrohabitatKind_count
-};
-
 struct Microhabitat
 {
     MicrohabitatKind kind;
-    u64 soil_node;      // soil node: of the substrate at the surface, or of the retreat
-    bool shaded_ground; // retreats: under the maximum shade
+    u64 soil_depth_index; // into the microclimate's depths_cm: of the ground at the surface, or of the retreat
+    bool shaded_ground;   // retreats: under the maximum shade
 };
+// A point of a microhabitat: at the surface how much shade, in water how deep (in a retreat
+// neither counts). The conditions of an hour are those of a place.
+struct Place
+{
+    Microhabitat microhabitat;
+    f64 shade_percent;        // at the surface
+    f64 water_depth_fraction; // in water: 0 at the surface, 1 at the bottom
+};
+// the same place: the same microhabitat and, at the surface, the same shade, in water the same depth
+static bool same_place(const Place *a, const Place *b)
+{
+    const MicrohabitatKind kind = a->microhabitat.kind;
+    if (kind != b->microhabitat.kind || a->microhabitat.soil_depth_index != b->microhabitat.soil_depth_index ||
+        a->microhabitat.shaded_ground != b->microhabitat.shaded_ground)
+        return false;
+    return kind == MicrohabitatKind_surface ? a->shade_percent == b->shade_percent
+           : kind == MicrohabitatKind_water ? a->water_depth_fraction == b->water_depth_fraction
+                                            : true;
+}
 // Fails when the microclimate has no shaded soil (a run with shade).
 static bool shaded_ground_available(const Microclimate *climate);
-// Fails, naming `what` and the node depths, when no node is at depth_cm.
-static u64 soil_node_at(const Microclimate *climate, f64 depth_cm, const char *what);
+// The index of the soil depth depth_cm in depths_cm; fails, naming `what` and the depths, when there is none.
+static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, const char *what);
 // At most `most` depths into depths; returns how many.
 static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u64 most);
 
-// "surface" (substrate at soil node surface_node, 0: the surface), "water", or
+// "surface" (its ground at soil depth substrate_depth_index, 0: the surface), "water", or
 // "retreat_open_<d>cm" / "retreat_shade_<d>cm".
-static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 surface_node);
+static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 substrate_depth_index);
 
 // Without a microclimate; fails on an unknown name.
 static MicrohabitatKind microhabitat_kind(const char *name);
-// the kind of place of the options (foraging_places, spawning_places, ...)
-static PlaceKind place_kind(MicrohabitatKind kind)
-{
-    return kind == MicrohabitatKind_surface   ? PlaceKind_surface
-           : kind == MicrohabitatKind_retreat ? PlaceKind_retreat
-                                              : PlaceKind_water;
-}
 // The food density: of the conditions, else of the kind of place, else deb_X.
 static f64 food_density(const Parameters *pars, const Conditions *conditions, MicrohabitatKind kind);
 
 // Fails if the shade is outside the range of every hour (each hour clamps to its own limits).
 static void check_shade(const Microclimate *climate, f64 shade_percent);
-static EnvironmentRow surface_row(const Microclimate *climate, u64 hour, f64 shade_percent, u64 substrate_node);
-static EnvironmentRow retreat_row(const Microclimate *climate, u64 hour, u64 node, bool shaded_ground);
-struct PondWater
-{
-    WaterProperties properties;
-};
-static EnvironmentRow water_row(const Microclimate *climate, u64 hour, f64 depth_fraction, const PondWater *water);
 static f64 water_temperature_C(const Microclimate *climate, u64 hour, f64 depth_fraction);
 
-// The whole environment table of a place; shade_percent at the surface only, depth_fraction in
-// water only.
-inline NamedColumns microhabitat_environment(const Microclimate *climate, const Microhabitat *microhabitat,
-                                             f64 shade_percent, f64 depth_fraction, const PondWater *water,
-                                             Arena *arena);
+// The environment of a place, every hour of the microclimate, as columns: those the microclimate
+// gives that kind of place (for R).
+inline EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
+                                            WaterProperties water_properties, Arena *arena);
 
-// Read-only once made, so that several runs can share it.
-struct PlaceConditions
+// The habitat of a run with a microclimate: the microclimate, and what turns it into the
+// conditions of any place at any hour. Read-only once made, so that several runs can share it.
+struct Habitat
 {
-    const Microclimate *climate;
-    PondWater water;
-    Numbers times;            // of the hours, s
-    Numbers drinking_surface; // water available at the surface per hour (water 1, retreat 0), or none
-    WetGround wet_ground;     // water_available: surface soil water potential 0 while it is > 0
+    const Microclimate *microclimate;
+    WaterProperties water_properties; // of the pond (its conductivity)
+    Numbers times;                    // of the hours, s
+    Numbers drinking_surface;         // water available at the surface per hour (water 1, retreat 0), or none
+    WetGround wet_ground;             // water_available: surface soil water potential 0 while it is > 0
 };
-static PlaceConditions make_place_conditions(const Microclimate *climate, const PondWater *water, Arena *arena);
+static Habitat make_habitat(const Microclimate *microclimate, WaterProperties water_properties, Arena *arena);
 
-// The 64 rows built last, the oldest replaced first: the integrator and behaviour ask for the
-// same rows repeatedly. Hours, keys and rows are separate arrays so the search scans hours only.
-struct PlaceRowCache
+// The conditions of the 64 place-hours computed last, the oldest replaced first: the integrator
+// and behaviour ask for the same ones repeatedly. Hours, places and conditions are separate arrays
+// so that the search scans the hours only. One per run.
+struct ConditionsCache
 {
-    struct Key
-    {
-        Microhabitat microhabitat;
-        f64 position;
-        u64 hour;
-    };
-    u64 hours[64]; // [i] = keys[i].hour
-    Key keys[64];
-    Conditions rows[64];
+    u64 hours[64];
+    Place places[64];
+    Conditions conditions[64];
     u64 count;
     u64 next; // the slot replaced next, once 64 are kept
-    u64 last; // the slot found or built last
+    u64 last; // the slot found or computed last
 };
 
-// Interpolated between hourly rows as the environment table is. position: shade (percent) at
-// the surface, depth fraction in water, unused in a retreat.
-static Conditions conditions_at(const PlaceConditions *places, PlaceRowCache *cache, const Microhabitat *microhabitat,
-                                f64 position, f64 time_s);
-static Conditions conditions_of_hour(const PlaceConditions *places, const Microhabitat *microhabitat, f64 position,
-                                     u64 hour);
+// The conditions of a place at an hour of the habitat.
+static Conditions conditions_of_place(const Habitat *habitat, const Place *place, u64 hour);
+// ... at any time: interpolated between the hours, as in an environment table.
+static Conditions conditions_at(const Habitat *habitat, ConditionsCache *cache, const Place *place, f64 time_s);
 
 #endif

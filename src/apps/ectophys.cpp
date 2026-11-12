@@ -15,7 +15,7 @@
 #include "../model.cpp" // the whole model (a unity build)
 
 // A value of the microclimate as given: a number, one value per hour, or a table of hours x
-// nodes (column after column).
+// depths (column after column).
 struct ClimateValue
 {
     const char *name;
@@ -42,7 +42,7 @@ struct EctophysCall
     bool is_life_cycle;
     LifeCycle cycle;
     bool environment_given;
-    NamedColumns environment;
+    EnvironmentColumns environment;
     bool microclimate_given;
     ClimateValue climate[64];
     u64 climate_count;
@@ -222,14 +222,14 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
     if (!enter_call(call))
         return 1;
     call->environment_given = true;
-    if (!known_column(name))
+    if (!is_known_column(name))
         return 0;
     if (given_column(&call->environment, name))
     {
         fail("environment column given twice: %s", name);
         return leave_call(call);
     }
-    NamedColumn *column = named_column(&call->environment, copy_text(&call->arena, name));
+    EnvironmentColumn *column = named_column(&call->environment, copy_text(&call->arena, name));
     if (column)
     {
         const Numbers copy = copy_numbers(&call->arena, values, count);
@@ -321,14 +321,14 @@ static Numbers climate_numbers(const EctophysCall *call, const char *name)
 }
 
 // a table with one row per hour and one column per node (none when it was not given)
-static NodeTable climate_nodes(const EctophysCall *call, const char *name)
+static DepthTable climate_depth_table(const EctophysCall *call, const char *name)
 {
     const ClimateValue *value = climate_value(call, name);
     if (!value)
         return {};
-    NodeTable table = {};
+    DepthTable table = {};
     table.values = value->values;
-    table.node_count = value->columns;
+    table.depth_count = value->columns;
     table.hour_count = value->rows;
     return table;
 }
@@ -356,19 +356,19 @@ static bool check_hourly(const Numbers *values, const char *name, u64 hours, boo
 {
     if (values->count == hours || (!needed && values->count == 0))
         return true;
-    fail("microclimate: %s needs one value per hour (%llu), not %llu", name, (unsigned long long)hours,
-         (unsigned long long)values->count);
+    fail("microclimate: %s needs one value per hour (%s), not %s", name, count_text(hours).chars,
+         count_text(values->count).chars);
     return false;
 }
 
 // a soil table of the microclimate with one row per hour and one column per depth (or none)
-static bool check_soil_table(const NodeTable *table, const char *name, u64 hours, u64 depths, bool needed)
+static bool check_soil_table(const DepthTable *table, const char *name, u64 hours, u64 depths, bool needed)
 {
-    if ((table->hour_count == hours && table->node_count == depths) || (!needed && table->node_count == 0))
+    if ((table->hour_count == hours && table->depth_count == depths) || (!needed && table->depth_count == 0))
         return true;
-    fail("microclimate: %s needs one row per hour (%llu) and one column per depth of depths_cm (%llu), not %llu x %llu",
-         name, (unsigned long long)hours, (unsigned long long)depths, (unsigned long long)table->hour_count,
-         (unsigned long long)table->node_count);
+    fail("microclimate: %s needs one row per hour (%s) and one column per depth of depths_cm (%s), not %s x %s", name,
+         count_text(hours).chars, count_text(depths).chars, count_text(table->hour_count).chars,
+         count_text(table->depth_count).chars);
     return false;
 }
 
@@ -388,17 +388,17 @@ static Microclimate microclimate_from_values(const EctophysCall *call)
         return {};
     climate.depths_cm = climate_numbers(call, "depths_cm");
     // the pond (optional): water temperature at evenly spaced depth fractions (hour x point) and depth
-    climate.temperature_water_profile_C = climate_nodes(call, "temperature_water_profile_C");
+    climate.temperature_water_profile_C = climate_depth_table(call, "temperature_water_profile_C");
     climate.water_depth_cm = climate_numbers(call, "water_depth_cm");
     climate.water_ice_m = climate_numbers(call, "water_ice_m");
-    if (climate.temperature_water_profile_C.node_count > 0 &&
+    if (climate.temperature_water_profile_C.depth_count > 0 &&
         climate.temperature_water_profile_C.hour_count != climate.solar_global_W_m2.count)
     {
         fail("temperature_water_profile_C needs one row per hour of the microclimate");
         return {};
     }
     if ((!(climate.water_depth_cm.count == 0) || !(climate.water_ice_m.count == 0)) &&
-        climate.temperature_water_profile_C.node_count == 0)
+        climate.temperature_water_profile_C.depth_count == 0)
     {
         fail("water_depth_cm and water_ice_m need the water temperatures of the pond (temperature_water_profile_C)");
         return {};
@@ -473,13 +473,13 @@ static Microclimate microclimate_from_values(const EctophysCall *call)
         weather->temperature_sky_C =
             climate_numbers(call, microclimate_element_name(name, sizeof(name), side, "temperature_sky_C"));
         soil->temperature_C =
-            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_temperature_C"));
+            climate_depth_table(call, microclimate_element_name(name, sizeof(name), side, "soil_temperature_C"));
         soil->humidity_air_percent =
-            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_air_humidity_percent"));
+            climate_depth_table(call, microclimate_element_name(name, sizeof(name), side, "soil_air_humidity_percent"));
         soil->water_potential_J_kg =
-            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_water_potential_J_kg"));
-        soil->thermal_conductivity_W_m_K =
-            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_thermal_conductivity_W_m_K"));
+            climate_depth_table(call, microclimate_element_name(name, sizeof(name), side, "soil_water_potential_J_kg"));
+        soil->thermal_conductivity_W_m_K = climate_depth_table(
+            call, microclimate_element_name(name, sizeof(name), side, "soil_thermal_conductivity_W_m_K"));
         // the open side is needed, the shaded one optional
         const bool needed = side_index == 0;
         const Numbers *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
@@ -492,8 +492,8 @@ static Microclimate microclimate_from_values(const EctophysCall *call)
                               hours, needed))
                 return {};
         }
-        const NodeTable *const soil_tables[] = {&soil->temperature_C, &soil->humidity_air_percent,
-                                                &soil->water_potential_J_kg, &soil->thermal_conductivity_W_m_K};
+        const DepthTable *const soil_tables[] = {&soil->temperature_C, &soil->humidity_air_percent,
+                                                 &soil->water_potential_J_kg, &soil->thermal_conductivity_W_m_K};
         const char *const soil_names[] = {"soil_temperature_C", "soil_air_humidity_percent",
                                           "soil_water_potential_J_kg", "soil_thermal_conductivity_W_m_K"};
         for (u64 i = 0; i < array_count(soil_tables); ++i)
@@ -622,8 +622,8 @@ extern "C" int ectophys_core_from_skin(EctophysCall *call)
 }
 
 extern "C" int ectophys_microhabitat_environment(EctophysCall *call, const char *microhabitat, double shade_percent,
-                                                 uint64_t surface_node, double water_depth_fraction,
-                                                 const char *water_properties, uint64_t *soil_node)
+                                                 uint64_t substrate_depth_index, double water_depth_fraction,
+                                                 const char *water_properties, uint64_t *soil_depth_index)
 {
     if (!enter_call(call))
         return 1;
@@ -631,22 +631,23 @@ extern "C" int ectophys_microhabitat_environment(EctophysCall *call, const char 
     const Microclimate climate = microclimate_from_values(call);
     if (failed())
         return leave_call(call);
-    const Microhabitat place = parse_microhabitat(microhabitat, &climate, surface_node);
+    Place place = {};
+    place.microhabitat = parse_microhabitat(microhabitat, &climate, substrate_depth_index);
+    place.shade_percent = shade_percent;
+    place.water_depth_fraction = water_depth_fraction;
     Parameters pars = default_parameters();
     pars.water_properties = copy_text(&call->arena, water_properties);
     const ModelOptions opts = resolve_options(&pars);
     if (failed())
         return leave_call(call);
-    const PondWater water = {opts.water_properties};
-    const NamedColumns environment =
-        microhabitat_environment(&climate, &place, shade_percent, water_depth_fraction, &water, &call->arena);
+    const EnvironmentColumns environment = place_environment(&climate, &place, opts.water_properties, &call->arena);
     if (failed())
         return leave_call(call);
     for (u64 j = 0; j < environment.count; ++j)
         add_numbers(call, environment.columns[j].name, environment.columns[j].list.values);
     call->row_count = environment.count > 0 ? environment.columns[0].list.count : 0;
-    if (soil_node)
-        *soil_node = place.soil_node;
+    if (soil_depth_index)
+        *soil_depth_index = place.microhabitat.soil_depth_index;
     return leave_call(call);
 }
 
@@ -662,22 +663,21 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
     if (failed())
         return;
     const ModelOptions model_options = resolve_options(pars);
-    const PondWater water = {model_options.water_properties};
-    const PlaceConditions places = make_place_conditions(&climate, &water, arena);
-    PlaceRowCache cache = {};
+    const Habitat habitat = make_habitat(&climate, model_options.water_properties, arena);
+    ConditionsCache cache = {};
     const Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
         return;
     const BodyInputs inputs = default_body_inputs();
-    const BehaviourRules rules = make_behaviour_rules(pars, &animal, &places);
+    const BehaviourRules rules = make_behaviour_rules(pars, &animal, &habitat);
     if (failed())
         return;
-    Place current = {};
-    current.microhabitat = parse_microhabitat(microhabitat, &climate, 0);
+    Choice current = {};
+    current.place.microhabitat = parse_microhabitat(microhabitat, &climate, 0);
     if (failed())
         return;
-    current.shade_percent = shade_percent;
-    current.water_depth_fraction = water_depth_fraction;
+    current.place.shade_percent = shade_percent;
+    current.place.water_depth_fraction = water_depth_fraction;
     current.posture = animal.default_posture;
     BehaviourExplanation *explanation = push_array(arena, BehaviourExplanation, 1);
     *explanation = {};
@@ -685,15 +685,15 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
     BehaviourMemory memory = {};
     memory.arena = decision;
     memory.explanation = explanation;
-    const Numbers *times = &places.times;
+    const Numbers *times = &habitat.times;
     if (hour < 0 || hour + 1 >= (s64)times->count)
     {
         fail("hour outside the microclimate");
         return;
     }
-    const Place chosen =
-        choose_place(&rules, &memory, &animal, &inputs, &places, &cache, (s32)hour, times->values[hour],
-                     times->values[hour + 1], temperature_core_C, body_mass_kg, &current, time_since_contact_s, 0);
+    const Choice chosen =
+        make_choice(&rules, &memory, &animal, &inputs, &habitat, &cache, (s32)hour, times->values[hour],
+                    times->values[hour + 1], temperature_core_C, body_mass_kg, &current, time_since_contact_s, 0);
     if (failed())
         return;
     // the options as columns
@@ -706,34 +706,34 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
     f64 *steady = numbers + 4 * n, *hydration = numbers + 5 * n, *thermal = numbers + 6 * n, *hydric = numbers + 7 * n;
     for (u64 i = 0; i < n; ++i)
     {
-        const BehaviourOption *o = &explanation->options[i].option;
+        const PredictedChoice *o = &explanation->options[i].option;
         step[i] = explanation->options[i].step;
-        const bool retreat = o->place.microhabitat.kind == MicrohabitatKind_retreat;
-        const bool in_water = o->place.microhabitat.kind == MicrohabitatKind_water;
+        const bool retreat = o->choice.place.microhabitat.kind == MicrohabitatKind_retreat;
+        const bool in_water = o->choice.place.microhabitat.kind == MicrohabitatKind_water;
         TextBuilder label = make_text_builder(arena);
         if (retreat)
         {
-            append_format(&label, "retreat_%s%gcm", o->place.microhabitat.shaded_ground ? "shade_" : "open_",
-                          climate.depths_cm.values[o->place.microhabitat.soil_node]);
+            append_format(&label, "retreat_%s%gcm", o->choice.place.microhabitat.shaded_ground ? "shade_" : "open_",
+                          climate.depths_cm.values[o->choice.place.microhabitat.soil_depth_index]);
         }
         else
         {
             append_text(&label, in_water ? "water" : "surface");
         }
         place_name[i] = label.chars;
-        shade[i] = retreat || in_water ? NAN : o->place.shade_percent;
-        depth[i] = in_water ? o->place.water_depth_fraction : NAN;
-        const Orientation s = o->place.posture.orientation;
+        shade[i] = retreat || in_water ? NAN : o->choice.place.shade_percent;
+        depth[i] = in_water ? o->choice.place.water_depth_fraction : NAN;
+        const Orientation s = o->choice.posture.orientation;
         orientation[i] = s == Orientation_normal_to_sun ? 1 : s == Orientation_parallel_to_sun ? 2 : 0;
-        assert(o->place.posture.body_state < animal.options.body_state_count);
-        state_name[i] = copy_text(arena, animal.options.body_states[o->place.posture.body_state].name);
+        assert(o->choice.posture.body_state < animal.options.body_state_count);
+        state_name[i] = copy_text(arena, animal.options.body_states[o->choice.posture.body_state].name);
         temperature[i] = o->temperature_predicted_C;
         steady[i] = o->temperature_steady_C;
         hydration[i] = o->hydration_predicted;
         thermal[i] = o->temperature_shortfall_C;
         hydric[i] = o->hydration_shortfall;
         // the last prediction of the chosen place (a place can be predicted twice)
-        if (same_place(&o->place, &chosen))
+        if (same_choice(&o->choice, &chosen))
             call->chosen = i + 1;
     }
     add_texts(call, "step", step);
@@ -750,7 +750,7 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
     call->row_count = n;
     call->steps = explanation->steps;
     call->step_count = explanation->step_count;
-    call->place = copy_text(arena, describe_place(&chosen, &climate, &animal.options).chars);
+    call->place = copy_text(arena, describe_choice(&chosen, &climate, &animal.options).chars);
 }
 
 extern "C" int ectophys_explain_behaviour(EctophysCall *call, int64_t hour, double temperature_core_C,

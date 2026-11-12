@@ -105,7 +105,7 @@ static const BehaviourRules *behaviour_of(const LifeAnimal *animal);
 static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budget, const DebState *state);
 // The animals of the life cycle (with their behaviour rules when places is given), and the
 // animal of hour 0.
-static LifeAnimals make_life_animals(const LifeCycle *cycle, const PlaceConditions *places, const EnergyBudget *budget,
+static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habitat, const EnergyBudget *budget,
                                      const DebState *state, Arena *arena);
 
 #endif

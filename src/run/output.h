@@ -20,8 +20,8 @@
 // For the outputs of runs with behaviour.
 struct BehaviourOutput
 {
-    const Place *place;
-    f64 retreat_depth_cm; // of the soil node, in a retreat (NaN elsewhere)
+    const Choice *choice;
+    f64 retreat_depth_cm; // of the soil, in a retreat (NaN elsewhere)
     bool active;
 };
 
@@ -63,8 +63,8 @@ struct NodeColumns
     bool shell, blood, limbs;
 };
 
-// the depth of the soil node of a retreat (NaN elsewhere)
-static f64 retreat_depth_cm(const Microclimate *climate, const Place *place);
+// the soil depth of a retreat (NaN elsewhere)
+static f64 retreat_depth_cm(const Microclimate *climate, const Choice *choice);
 // the other body nodes of the parameters, added to n
 static void add_node_columns(const Parameters *pars, NodeColumns *columns);
 // the other body nodes of any stage of the cycle

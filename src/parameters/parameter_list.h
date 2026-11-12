@@ -136,8 +136,8 @@ NUMBER(substrate_conductivity_W_m_K, "environment", "conduction",
 NUMBER(substrate_depth_m, "environment", "conduction", "uniform_heat_generation: depth of substrate conduction (m)",
        0.025)
 NUMBER(substrate_soil_node, "environment", "conduction",
-       "with a NicheMapR micro output and no behaviour: the soil node of the substrate at the surface (1 = the "
-       "surface)",
+       "with a NicheMapR micro output and no behaviour: the soil depth of the ground at the surface, as an index "
+       "into the micro output's depths (1 = the surface)",
        1.0)
 NUMBER(solar_diffuse_fraction, "environment", "radiation",
        "with a NicheMapR micro output: the fraction of the global solar radiation that is diffuse", 0.15)
@@ -397,10 +397,10 @@ TEXTS(refuges, "parameters", "behaviour",
       "refuges the animal can use, in the order it tries them: soil (the retreats) and water (needs the water "
       "temperature in the microclimate); none given = no refuges",
       "soil")
-// NicheMapR's default nodes: 2.5 to 200 cm
+// NicheMapR's default soil depths: 2.5 to 200 cm
 NUMBERS(retreat_depths_cm, "parameters", "behaviour",
-        "soil depths of the retreats the animal can use (cm), each a soil node of the microclimate (DEP of the "
-        "micro output); empty (the default) = every node below the surface; no retreats: refuges without soil",
+        "soil depths of the retreats the animal can use (cm), each a depth of the microclimate (DEP of the micro "
+        "output); empty (the default) = every depth below the surface; no retreats: refuges without soil",
         "")
 TEXTS(retreat_ground, "parameters", "behaviour",
       "the ground over the retreats: open and/or shaded, in the order tried at each depth", "open")

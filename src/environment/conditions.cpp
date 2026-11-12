@@ -98,10 +98,11 @@ static f64 parse_field(const char *begin, const char *end)
     return parse_value(text);
 }
 
-// name, member, default when the column is absent, and whether a run with the weather needs it;
+// The definition of a column ectophys knows (no data): its name, the member of Conditions it
+// fills, its default when the column is absent, and whether a run with the weather needs it;
 // made from CONDITIONS_COLUMNS (conditions.h), in the order of the members (the order of the
 // checks, so the first missing column is named)
-struct ConditionsColumn
+struct ColumnDefinition
 {
     const char *name;
     f64 Conditions::*conditions_member;
@@ -110,15 +111,15 @@ struct ConditionsColumn
 };
 #define COLUMN_OF_MEMBER(member, default_value, required) {#member, &Conditions::member, default_value, required},
 #define COLUMN_OF_NAME(name, member, default_value, required) {name, &Conditions::member, default_value, required},
-const ConditionsColumn column_table[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER, COLUMN_OF_NAME)};
+const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER, COLUMN_OF_NAME)};
 #undef COLUMN_OF_MEMBER
 #undef COLUMN_OF_NAME
 
-// whether the name is one of the columns of the table
-static bool known_column(const char *name)
+// whether the name is a column ectophys knows
+static bool is_known_column(const char *name)
 {
-    for (u64 c = 0; c < array_count(column_table); ++c)
-        if (same_text(column_table[c].name, name))
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
+        if (same_text(column_definitions[c].name, name))
             return true;
     return false;
 }
@@ -142,20 +143,20 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
     const char *header_end = end_of_line(at, text_end, &at);
     const TextList header = split(copy_part(arena, text, (u64)(header_end - text)), arena);
     // the known columns of the header; the fields of the others are not read
-    NamedColumns data = {};
+    EnvironmentColumns data = {};
     F64List **column_of_field = push_array(arena, F64List *, header.count); // the column of each field, or 0
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
         const char *name = header.texts[name_index];
         column_of_field[name_index] = 0;
-        if (!known_column(name))
+        if (!is_known_column(name))
             continue;
         if (given_column(&data, name))
         {
             fail("environment column given twice: %s", name);
             return {};
         }
-        NamedColumn *column = named_column(&data, name);
+        EnvironmentColumn *column = named_column(&data, name);
         if (!column)
             return {};
         column_of_field[name_index] = &column->list;
@@ -196,21 +197,22 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
     return environment_table(&data, needs_time, needs_weather, arena);
 }
 
-static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena)
+static EnvironmentTable environment_table(const EnvironmentColumns *data, bool needs_time, bool needs_weather,
+                                          Arena *arena)
 {
     EnvironmentTable table = {};
     // the number of rows is that of the known columns given; unknown columns are ignored
     u64 n = 0;
     bool first = true;
-    for (u64 c = 0; c < array_count(column_table); ++c)
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
-        const ConditionsColumn *column = &column_table[c];
-        const NamedColumn *found = given_column(data, column->name);
+        const ColumnDefinition *definition = &column_definitions[c];
+        const EnvironmentColumn *found = given_column(data, definition->name);
         if (!found)
         {
-            if ((column->required && needs_weather) || (needs_time && same_text(column->name, "time_s")))
+            if ((definition->required && needs_weather) || (needs_time && same_text(definition->name, "time_s")))
             {
-                fail("environment is missing column: %s", column->name);
+                fail("environment is missing column: %s", definition->name);
                 return {};
             }
             continue;
@@ -222,7 +224,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
         }
         else if (found->list.count != n)
         {
-            fail("environment columns differ in length: %s", column->name);
+            fail("environment columns differ in length: %s", definition->name);
             return {};
         }
     }
@@ -236,30 +238,30 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
         rows[i] = {};
     table.rows = rows;
     table.row_count = n;
-    for (u64 c = 0; c < array_count(column_table); ++c)
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
-        const ConditionsColumn *column = &column_table[c];
-        const NamedColumn *found = given_column(data, column->name);
+        const ColumnDefinition *definition = &column_definitions[c];
+        const EnvironmentColumn *found = given_column(data, definition->name);
         for (u64 i = 0; i < n; ++i)
         {
-            f64 value = column->default_value;
+            f64 value = definition->default_value;
             if (found)
             {
                 value = found->list.values[i];
-                if (isnan(value) && column->required && needs_weather)
+                if (isnan(value) && definition->required && needs_weather)
                 {
-                    fail("missing value in required column %s", column->name);
+                    fail("missing value in required column %s", definition->name);
                     return {};
                 }
-                if (!isfinite(value) && needs_time && same_text(column->name, "time_s"))
+                if (!isfinite(value) && needs_time && same_text(definition->name, "time_s"))
                 {
                     fail("time_s must be a finite number in every row");
                     return {};
                 }
                 if (isnan(value))
-                    value = column->default_value;
+                    value = definition->default_value;
             }
-            rows[i].*(column->conditions_member) = value;
+            rows[i].*(definition->conditions_member) = value;
         }
     }
     for (u64 conditions_index = 0; conditions_index < n; ++conditions_index)
@@ -267,14 +269,14 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
         Conditions *conditions = &rows[conditions_index];
         if (conditions->humidity_air_percent < 0.0 || conditions->humidity_air_percent > 100.0)
         {
-            fail("humidity_air_percent must be between 0 and 100: %g in row %llu", conditions->humidity_air_percent,
-                 (unsigned long long)conditions_index + 1);
+            fail("humidity_air_percent must be between 0 and 100: %g in row %s", conditions->humidity_air_percent,
+                 count_text(conditions_index + 1).chars);
             return {};
         }
         if (!(conditions->pressure_Pa > 0.0))
         {
-            fail("pressure_Pa must be positive: %g in row %llu", conditions->pressure_Pa,
-                 (unsigned long long)conditions_index + 1);
+            fail("pressure_Pa must be positive: %g in row %s", conditions->pressure_Pa,
+                 count_text(conditions_index + 1).chars);
             return {};
         }
         if (isnan(conditions->temperature_substrate_C))
@@ -321,9 +323,9 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
     const f64 weight = (time_s - a->time_s) / (b->time_s - a->time_s);
     assert(weight >= 0.0 && weight <= 1.0);
     Conditions result = {};
-    for (u64 column_index = 0; column_index < array_count(column_table); ++column_index)
+    for (u64 column_index = 0; column_index < array_count(column_definitions); ++column_index)
     {
-        f64 Conditions::*conditions_member = column_table[column_index].conditions_member;
+        f64 Conditions::*conditions_member = column_definitions[column_index].conditions_member;
         const f64 va = a->*conditions_member;
         const f64 vb = b->*conditions_member;
         f64 value;
@@ -348,26 +350,55 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
 static Conditions default_conditions_of_columns()
 {
     Conditions conditions = {};
-    for (u64 c = 0; c < array_count(column_table); ++c)
-        conditions.*(column_table[c].conditions_member) = column_table[c].default_value;
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
+        conditions.*(column_definitions[c].conditions_member) = column_definitions[c].default_value;
     return conditions;
 }
 const Conditions default_conditions = default_conditions_of_columns();
 
-static Conditions conditions_from_row(const EnvironmentRow *row)
+static Conditions conditions_with_defaults()
 {
-    Conditions conditions = default_conditions;
-    for (u64 value_index = 0; value_index < row->count; ++value_index)
+    return default_conditions;
+}
+
+static void fill_defaults(Conditions *conditions)
+{
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
-        const RowValue *entry = &row->values[value_index];
-        if (!isnan(entry->value))
-            conditions.*(entry->conditions_member) = entry->value;
+        f64 *value = &(conditions->*(column_definitions[c].conditions_member));
+        if (isnan(*value))
+            *value = column_definitions[c].default_value;
     }
-    if (isnan(conditions.temperature_substrate_C))
-    {
-        conditions.temperature_substrate_C = conditions.temperature_air_C;
-    }
+    if (isnan(conditions->temperature_substrate_C))
+        conditions->temperature_substrate_C = conditions->temperature_air_C;
+}
+
+// a quiet NaN with a payload (the bytes of "unset"): arithmetic makes NaNs without one
+const u64 unset_bits = 0x7ff8756e73657400;
+static Conditions unset_conditions()
+{
+    f64 unset = 0.0;
+    memcpy(&unset, &unset_bits, sizeof(unset));
+    Conditions conditions = {};
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
+        conditions.*(column_definitions[c].conditions_member) = unset;
     return conditions;
+}
+
+static void append_set_columns(EnvironmentColumns *columns, const Conditions *row, Arena *arena)
+{
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
+    {
+        const f64 value = row->*(column_definitions[c].conditions_member);
+        u64 bits = 0;
+        memcpy(&bits, &value, sizeof(bits));
+        if (bits == unset_bits)
+            continue;
+        EnvironmentColumn *column = named_column(columns, column_definitions[c].name);
+        if (!column)
+            return;
+        append(arena, &column->list, value);
+    }
 }
 
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s)
