@@ -328,13 +328,9 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
         const f64 va = a->*conditions_member;
         const f64 vb = b->*conditions_member;
         f64 value;
-        if (isnan(va) || isnan(vb))
+        if (!isfinite(va) || !isfinite(vb))
         {
-            value = weight < 0.5 ? va : vb; // missing values are not interpolated
-        }
-        else if (isinf(va) || isinf(vb))
-        {
-            value = weight < 0.5 ? va : vb;
+            value = weight < 0.5 ? va : vb; // missing and infinite values are not interpolated (the nearer row)
         }
         else
         {
