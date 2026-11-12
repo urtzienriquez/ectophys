@@ -44,7 +44,7 @@ struct Place
     Posture posture;
 };
 // shade at the surface, depth fraction in water
-static f64 position(const Place *place)
+static f64 shade_or_depth(const Place *place)
 {
     return place->microhabitat.kind == MicrohabitatKind_water ? place->water_depth_fraction : place->shade_percent;
 }
@@ -52,7 +52,7 @@ static bool same_place(const Place *a, const Place *b);
 // the same soil: the time since contact goes on
 static bool same_soil(const Place *a, const Place *b);
 // e.g. "the surface at 30% shade, parallel to the sun, water_conserving"
-static LongText describe_place(const Place *place, const Microclimate *climate, const ModelOptions *options);
+static LongText describe_place(const Place *place, const Microclimate *climate, const ModelOptions *opts);
 
 // What the parameters fix, built once.
 struct BehaviourRules
@@ -66,8 +66,7 @@ struct BehaviourRules
     f64 water_depth_min, water_depth_max;    // water_depth_range
     bool active_at_surface, active_in_water; // active_places
 };
-static BehaviourRules make_behaviour_rules(const Parameters *parameters, const Animal *animal,
-                                           const PlaceConditions *places);
+static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal *animal, const PlaceConditions *places);
 
 // An option and its prediction for the end of the hour.
 struct BehaviourOption
@@ -103,7 +102,7 @@ struct BehaviourMemory
     // deb_stomach_satiation reached: no foraging; with the threshold rules, to the burrow
     // unless T_b has reached T_pref and T_RB_min
     bool satiated;
-    s64 predictions;
+    s64 prediction_count;
     // 0: no record, no cost
     BehaviourExplanation *explanation;
     // for a decision's temporary arrays, released at its end
@@ -113,11 +112,11 @@ struct BehaviourMemory
 // The place for the hour from time_s to next_time_s (hour: index of time_s), given the body
 // state at time_s.
 static Place choose_place(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
-                          const BodyInputs *inputs, const PlaceConditions *places, PlaceRows *rows, u64 hour,
+                          const BodyInputs *inputs, const PlaceConditions *places, PlaceRowCache *cache, u64 hour,
                           f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Place *current,
-                          f64 time_since_contact_s, const BodyNodes *nodes);
+                          f64 time_since_contact_s, const NodeTemperatures *node_temperatures);
 // on_dry_pond = surface: the surface at the shade of the parameters.
-static Place dry_bed(const Animal *animal);
+static Place place_on_dry_pond(const Animal *animal);
 // `to` is water under ice, `from` is not, and enters_water_under_ice is off: it stays put.
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Place *from,
                            const Place *to);
@@ -126,7 +125,7 @@ static bool is_active(const BehaviourRules *rules, const Animal *animal, const P
                       f64 body_mass_kg);
 // Whether the animal forages in the coming hour: born, in a place of foraging_places, not
 // satiated, and within the same limits as is_active (hydration: m / W).
-static bool forages(const Parameters *p, const ModelOptions *o, bool born, MicrohabitatKind kind,
+static bool forages(const Parameters *pars, const ModelOptions *opts, bool born, MicrohabitatKind kind,
                     f64 temperature_core_C, f64 hydration, bool satiated);
 
 #endif

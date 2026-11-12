@@ -32,13 +32,13 @@
 #include "../parameters/parameters.h"
 
 // NaN: taken at the core temperature.
-struct BodyNodes
+struct NodeTemperatures
 {
     f64 shell_C;
     f64 limbs_C;
 };
 
-const BodyNodes no_body_nodes = {NAN, NAN};
+const NodeTemperatures no_node_temperatures = {NAN, NAN};
 
 // Everything at one moment; the output columns (water there in g/min).
 struct Fluxes
@@ -78,7 +78,7 @@ struct Fluxes
     f64 temperature_limbs_rate_K_s; // dT_l/dt
     f64 core_to_limbs_W;            // (K_t + K_bl) (T_c - T_l)
     f64 blood_to_limbs_W;           // K_bl (T_c - T_l)
-    SkinBalance limbs;              // the energy balance of the limbs' surface, at T_l
+    SkinBalance limbs_surface;      // the energy balance of the limbs' surface, at T_l
 };
 
 // What the body brings to an evaluation besides T_c and m; changes hour to hour.
@@ -93,7 +93,7 @@ struct BodyInputs
     f64 respiratory_quotient; // mol CO2 / mol O2
     bool drinking;            // in the coming hour
     // mother of a viviparous embryo: her allometric metabolism, no food water; c_T of the budget
-    bool carried;
+    bool carrying_embryo;
 };
 
 static BodyInputs default_body_inputs()
@@ -106,8 +106,8 @@ static BodyInputs default_body_inputs()
 // heat (20.1 J/ml O2) and the water of food processed, metabolism, faeces and urine. Food
 // water becomes body water when processed (as NicheMapR's DEB model); until then it is in
 // the stomach, part of the standard mass.
-static void use_energy_budget_rates(const Parameters *p, const EnergyBudget *budget, const DebStep *rates,
-                                    BodyInputs *inputs);
+static void set_body_inputs_from_budget(const Parameters *pars, const EnergyBudget *budget, const DebFlows *rates,
+                                        BodyInputs *inputs);
 
 // Index of each state in the integration vector (-1: not in this run). T_c, shell, limbs in C;
 // mass and water totals in kg; deb_time: d tau / dt = c_T(T_c), days at T_ref.
@@ -119,26 +119,27 @@ struct StateLayout
     u64 size;
 };
 static StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, bool limbs);
-static BodyNodes nodes_in(const Animal *animal, const StateLayout *layout, const f64 *state);
+static NodeTemperatures node_temperatures_in_state(const Animal *animal, const StateLayout *layout, const f64 *state);
 
 // skin_guess: start of the Eq. 6 solve for T_s (none: from the inner node).
 static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
                      f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg, const Posture *posture,
-                     bool with_time_constant, const SkinGuess *skin_guess, const BodyNodes *nodes);
+                     bool with_time_constant, const SkinGuess *skin_guess, const NodeTemperatures *node_temperatures);
 // The shell and limbs at their steady state for this T_c.
 static Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
                                   f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg,
                                   const Posture *posture, bool with_time_constant);
 // The right-hand side of the integration. skin_guess: in, the start of the Eq. 6 solve; out,
 // the T_s found, for the next evaluation.
-static void derivatives(const Animal *animal, const BodyInputs *inputs, const StateLayout *layout,
-                        const Conditions *conditions, f64 time_since_contact_s, const f64 *state,
-                        const Posture *posture, f64 *rates, SkinGuess *skin_guess);
+static void body_derivatives(const Animal *animal, const BodyInputs *inputs, const StateLayout *layout,
+                             const Conditions *conditions, f64 time_since_contact_s, const f64 *state,
+                             const Posture *posture, f64 *rates, SkinGuess *skin_guess);
 
 // T_c at which dT_c/dt = 0 for fixed hydration, from a guess (NaN: the air temperature).
 // Soil uptake at the given time since contact (infinite: equilibrium).
-static Fluxes steady_state(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions, f64 hydration,
-                           f64 time_since_contact_s, const Posture *posture, f64 temperature_core_guess_C);
+static Fluxes fluxes_at_steady_state(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
+                                     f64 hydration, f64 time_since_contact_s, const Posture *posture,
+                                     f64 temperature_core_guess_C);
 // T_c from Eq. 7 at steady state with a measured T_s (Tracy's Table 3).
 static f64 core_from_skin(const Animal *animal, const Conditions *conditions, f64 temperature_skin_C, f64 hydration,
                           const Posture *posture);

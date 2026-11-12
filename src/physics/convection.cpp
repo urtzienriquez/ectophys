@@ -53,24 +53,24 @@ static f64 forced_convection_nusselt(Shape shape, f64 reynolds)
     return 0.35 * pow(reynolds, 0.6);
 }
 
-static f64 turbulence_factor(const Parameters *p, const ModelOptions *o, f64 length_m)
+static f64 turbulence_factor(const Parameters *pars, const ModelOptions *opts, f64 length_m)
 {
-    if (o->turbulence != Turbulence_kowalski_mitchell)
+    if (opts->turbulence != Turbulence_kowalski_mitchell)
         return 1.0;
     // natural turbulence (Kowalski and Mitchell 1976; Tracy 1982, Eq. 5, p. 282):
     //   h_c = h_c* [1.64 - 0.134 ln(z / L)],  z / L held in its valid range 0.5 to 100
-    const f64 ratio = minimum(maximum(p->height_above_ground_m / length_m, 0.5), 100.0);
+    const f64 ratio = minimum(maximum(pars->height_above_ground_m / length_m, 0.5), 100.0);
     return 1.64 - 0.134 * log(ratio);
 }
 
-static void air_groups(ConvectionInputs *in, f64 length, const Conditions *c, const AirState *air_now)
+static void air_groups(ConvectionInputs *in, f64 length, const Conditions *conditions, const AirState *air_now)
 {
-    in->temperature_air_C = c->temperature_air_C;
+    in->temperature_air_C = conditions->temperature_air_C;
     const DryAirProperties *air = &air_now->dry;
-    in->length = length;
-    const f64 speed = maximum(c->wind_speed_m_s, 1.0e-4);
+    in->length_m = length;
+    const f64 speed = maximum(conditions->wind_speed_m_s, 1.0e-4);
     // Re = v L / nu
-    in->reynolds = speed * in->length / air->kinematic_viscosity;
+    in->reynolds = speed * in->length_m / air->kinematic_viscosity;
     // Pr = c_p mu / k_a
     in->prandtl = dry_air_specific_heat * air->dynamic_viscosity / air->thermal_conductivity;
     in->cube_root_prandtl = cbrt(in->prandtl);
@@ -78,70 +78,71 @@ static void air_groups(ConvectionInputs *in, f64 length, const Conditions *c, co
     const f64 schmidt = air->kinematic_viscosity / air->water_vapour_diffusivity;
     in->colburn = cbrt(schmidt / in->prandtl);
     // Gr / |T_s - T_a| = g beta L^3 / nu^2
-    in->grashof_per_kelvin = gravitational_acceleration * air->thermal_expansion_coefficient * cube(in->length) /
+    in->grashof_per_kelvin = gravitational_acceleration * air->thermal_expansion_coefficient * cube(in->length_m) /
                              (air->kinematic_viscosity * air->kinematic_viscosity);
     in->thermal_conductivity = air->thermal_conductivity;
     in->water_vapour_diffusivity = air->water_vapour_diffusivity;
 }
 
-static ConvectionInputs prepare_convection(const Parameters *p, const ModelOptions *o, const BodyGeometry *g,
-                                           const Conditions *c, const AirState *air_now)
+static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOptions *opts,
+                                           const BodyGeometry *geometry, const Conditions *conditions,
+                                           const AirState *air_now)
 {
     ConvectionInputs in = {};
-    air_groups(&in, g->characteristic_length, c, air_now);
+    air_groups(&in, geometry->characteristic_length_m, conditions, air_now);
 
-    if (o->convection == Convection_tracy_frog)
+    if (opts->convection == Convection_tracy_frog)
     {
         // Tracy Eqs. 14-15 (pp. 302-303; wet plaster models), Fig. 10: Sh = a Re^b, Nu = c Re^d,
         // a, b, c, d = 0.760, 0.500, 0.880, 0.500 (Re < 2000), 0.216, 0.667, 0.258, 0.667 (above);
         // times convection_enhancement, floored by free convection (still air gives zero)
         in.mixed = false;
-        if (in.reynolds < p->reynolds_transition)
+        if (in.reynolds < pars->reynolds_transition)
         {
-            in.forced_sherwood = p->sherwood_a_low * pow(in.reynolds, p->sherwood_b_low);
-            in.forced_nusselt = p->nusselt_c_low * pow(in.reynolds, p->nusselt_d_low);
+            in.forced_sherwood = pars->sherwood_a_low * pow(in.reynolds, pars->sherwood_b_low);
+            in.forced_nusselt = pars->nusselt_c_low * pow(in.reynolds, pars->nusselt_d_low);
         }
         else
         {
-            in.forced_sherwood = p->sherwood_a_high * pow(in.reynolds, p->sherwood_b_high);
-            in.forced_nusselt = p->nusselt_c_high * pow(in.reynolds, p->nusselt_d_high);
+            in.forced_sherwood = pars->sherwood_a_high * pow(in.reynolds, pars->sherwood_b_high);
+            in.forced_nusselt = pars->nusselt_c_high * pow(in.reynolds, pars->nusselt_d_high);
         }
-        in.forced_nusselt *= p->convection_enhancement;
-        in.forced_sherwood *= p->convection_enhancement;
-        if (o->turbulence != Turbulence_none)
+        in.forced_nusselt *= pars->convection_enhancement;
+        in.forced_sherwood *= pars->convection_enhancement;
+        if (opts->turbulence != Turbulence_none)
         {
-            const f64 turbulence = turbulence_factor(p, o, in.length);
+            const f64 turbulence = turbulence_factor(pars, opts, in.length_m);
             in.forced_nusselt *= turbulence;
             in.forced_sherwood *= turbulence;
         }
-        in.convection_floor = p->convection_floor;
+        in.convection_floor = pars->convection_floor;
         in.free_convection_sphere = true;
     }
     else
     {
         // Bird, Stewart and Lightfoot (2002) p. 445
         in.mixed = true;
-        in.forced_nusselt = p->convection_enhancement * forced_convection_nusselt(o->shape, in.reynolds);
-        if (o->turbulence != Turbulence_none)
-            in.forced_nusselt *= turbulence_factor(p, o, in.length);
+        in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(opts->shape, in.reynolds);
+        if (opts->turbulence != Turbulence_none)
+            in.forced_nusselt *= turbulence_factor(pars, opts, in.length_m);
         in.forced_sherwood = 0.0; // from the mixed Nusselt number
         in.convection_floor = false;
-        in.free_convection_sphere =
-            o->shape == Shape_ellipsoid || (o->shape == Shape_allometric && o->shape_solid == ShapeSolid_sphere);
+        in.free_convection_sphere = opts->shape == Shape_ellipsoid ||
+                                    (opts->shape == Shape_allometric && opts->shape_solid == ShapeSolid_sphere);
     }
     return in;
 }
 
-static ConvectionInputs prepare_limb_convection(const Parameters *p, const ModelOptions *o, f64 diameter_m,
-                                                const Conditions *c, const AirState *air_now)
+static ConvectionInputs prepare_limb_convection(const Parameters *pars, const ModelOptions *opts, f64 diameter_m,
+                                                const Conditions *conditions, const AirState *air_now)
 {
     // a limb: a horizontal cylinder in cross flow (McAdams 1954), mixed, whatever the body's convection
     ConvectionInputs in = {};
-    air_groups(&in, diameter_m, c, air_now);
+    air_groups(&in, diameter_m, conditions, air_now);
     in.mixed = true;
-    in.forced_nusselt = p->convection_enhancement * forced_convection_nusselt(Shape_cylinder, in.reynolds);
-    if (o->turbulence != Turbulence_none)
-        in.forced_nusselt *= turbulence_factor(p, o, in.length);
+    in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(Shape_cylinder, in.reynolds);
+    if (opts->turbulence != Turbulence_none)
+        in.forced_nusselt *= turbulence_factor(pars, opts, in.length_m);
     in.forced_sherwood = 0.0; // from the mixed Nusselt number
     in.convection_floor = false;
     in.free_convection_sphere = false;
@@ -180,8 +181,8 @@ static ConvectionCoefficients convection_coefficients(const ConvectionInputs *in
     result.nusselt = nusselt;
     result.sherwood = sherwood;
     // h_c = Nu k_a / L  (Eq. 15),  h_D = Sh D_a / L  (Eq. 14)
-    result.heat_transfer_coefficient = nusselt * in->thermal_conductivity / in->length;
-    result.mass_transfer_coefficient = sherwood * in->water_vapour_diffusivity / in->length;
+    result.heat_transfer_coefficient = nusselt * in->thermal_conductivity / in->length_m;
+    result.mass_transfer_coefficient = sherwood * in->water_vapour_diffusivity / in->length_m;
     return result;
 }
 

@@ -13,7 +13,7 @@
 
 // M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C,
 // 1e-4 W below 0 C.
-static f64 metabolic_heat(const Parameters *parameters, f64 temperature_core_C, f64 body_mass_g);
+static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g);
 
 // Oxygen demand -> air flow; inhaled at ambient humidity, exhaled saturated. Heat: latent heat
 // minus the sensible warming of inhaled air. respiratory_quotient: mol CO2 / mol O2. None
@@ -23,7 +23,7 @@ struct Respiration
     f64 water_kg_s; // m_o
     f64 heat_W;     // L V (rho_l - rho_a)
 };
-static Respiration respiration(const Parameters *parameters, f64 metabolism_W, f64 respiratory_quotient,
+static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 respiratory_quotient,
                                f64 temperature_core_C, const Conditions *conditions, const AirState *air);
 
 #endif

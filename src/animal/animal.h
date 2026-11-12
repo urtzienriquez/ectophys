@@ -24,7 +24,7 @@ struct Animal
     bool has_limbs;                                  // appendages = limbs
 };
 
-static Animal make_animal(const Parameters *parameters, f64 standard_mass_g);
+static Animal make_animal(const Parameters *pars, f64 standard_mass_g);
 static void set_standard_mass(Animal *animal, f64 standard_mass_g);
 static const BodyGeometry *geometry(const Animal *animal, const Posture *posture);
 static const Parameters *parameters_in(const Animal *animal, const Posture *posture);

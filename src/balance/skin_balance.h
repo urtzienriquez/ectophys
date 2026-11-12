@@ -77,10 +77,10 @@ struct SkinBalanceInputs
     // share of the absorbed sunlight on the submerged part (0 unless water_light = attenuated)
     f64 submerged_solar_share;
 };
-static SkinBalanceInputs prepare_skin_balance(const Parameters *parameters, const ModelOptions *options,
+static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,
                                               const BodyGeometry *geometry, const Conditions *conditions,
                                               const AirState *air, f64 temperature_core_C,
-                                              f64 body_water_potential_J_kg);
+                                              f64 water_potential_body_J_kg);
 static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
 // Solves Eq. 6 for T_s from a guess or, without one, from the inner node's temperature.
 static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const SkinGuess *guess);

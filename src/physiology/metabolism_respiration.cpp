@@ -8,14 +8,14 @@
 #include "../physics/constants.h"
 #include "../physics/powers.h"
 
-static f64 metabolic_heat(const Parameters *p, f64 temperature_core_C, f64 body_mass_g)
+static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g)
 {
     if (temperature_core_C < 0.0)
         return 0.0001; // too cold: minimal metabolism
     const f64 temperature = minimum(maximum(temperature_core_C, 1.0), 50.0);
     // Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W)
-    return (20.1 / 3600.0) * power_of_ten(p->metabolic_temperature_coefficient * temperature) *
-           p->metabolic_coefficient * pow(body_mass_g, p->metabolic_mass_exponent);
+    return (20.1 / 3600.0) * power_of_ten(pars->metabolic_temperature_coefficient * temperature) *
+           pars->metabolic_coefficient * pow(body_mass_g, pars->metabolic_mass_exponent);
 }
 
 // vapour pressure at or above the air pressure: the air would be all vapour (cold)
@@ -24,19 +24,19 @@ __attribute__((cold, noinline)) static void fail_vapour_pressure(f64 vapour_pres
     fail("respiration: vapour pressure %g Pa is not below the air pressure %g Pa", vapour_pressure, pressure);
 }
 
-static Respiration respiration(const Parameters *p, f64 metabolism_W, f64 respiratory_quotient, f64 temperature_core_C,
-                               const Conditions *c, const AirState *air)
+static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 respiratory_quotient,
+                               f64 temperature_core_C, const Conditions *conditions, const AirState *air)
 {
     Respiration result = {0.0, 0.0};
-    if (!p->respiration || metabolism_W <= 0.0)
+    if (!pars->respiration || metabolism_W <= 0.0)
         return result;
     // under water: no air, no respiratory exchange
-    if (!isnan(c->temperature_water_C) && c->water_depth_fraction > 0.0)
+    if (!isnan(conditions->temperature_water_C) && conditions->water_depth_fraction > 0.0)
         return result;
 
     const f64 gas_constant_litres = 8314.46; // R, Pa L / (mol K)
     const f64 oxygen_fraction = 0.2095, nitrogen_fraction = 0.7902, carbon_dioxide_fraction = 0.0003;
-    const f64 pressure = c->pressure_Pa;
+    const f64 pressure = conditions->pressure_Pa;
     f64 lung_temperature = minimum(maximum(temperature_core_C, 0.01), 50.0);
     const f64 lung_kelvin = celsius_to_kelvin(lung_temperature);
 
@@ -49,7 +49,7 @@ static Respiration respiration(const Parameters *p, f64 metabolism_W, f64 respir
     const f64 oxygen_consumed = pressure * oxygen_volume / (gas_constant_litres * lung_kelvin);
     // inhaled: n_O2,in = n_O2 / extraction; n_N2,in, n_CO2,in = n_O2,in x / x_O2 (NicheMapR RESP.f
     // omits the extraction for CO2)
-    const f64 oxygen_in = oxygen_consumed / (p->oxygen_extraction_percent / 100.0);
+    const f64 oxygen_in = oxygen_consumed / (pars->oxygen_extraction_percent / 100.0);
     const f64 nitrogen_in = oxygen_in * nitrogen_fraction / oxygen_fraction;
     const f64 carbon_dioxide_in = oxygen_in * carbon_dioxide_fraction / oxygen_fraction;
     const f64 air_in = oxygen_in + nitrogen_in + carbon_dioxide_in; // n_air, mol / s
@@ -64,9 +64,10 @@ static Respiration respiration(const Parameters *p, f64 metabolism_W, f64 respir
     // p. 291), saturated: n_w,out = n_out e_sat(T_ex) / (P - e_sat(T_ex)). Tracy's Eq. 14,
     // m_r = V (rho_i - rho_e) (sign as printed), is this balance.
     const f64 exhaled_temperature =
-        p->exhaled_temperature_fraction == 1.0
+        pars->exhaled_temperature_fraction == 1.0
             ? lung_temperature
-            : c->temperature_air_C + p->exhaled_temperature_fraction * (lung_temperature - c->temperature_air_C);
+            : conditions->temperature_air_C +
+                  pars->exhaled_temperature_fraction * (lung_temperature - conditions->temperature_air_C);
     const f64 exhaled_vapour_pressure = saturation_vapour_pressure(exhaled_temperature);
     const f64 water_out = air_out * exhaled_vapour_pressure / (pressure - exhaled_vapour_pressure);
     if (!(exhaled_vapour_pressure < pressure && ambient_vapour_pressure < pressure))
@@ -77,7 +78,7 @@ static Respiration respiration(const Parameters *p, f64 metabolism_W, f64 respir
     // q_resp = L(T_ex) m_o - c_p,air n_air M_air (T_a - T_ex), M_air = 0.0289647 kg/mol
     const f64 air_specific_heat = air->moist_specific_heat;
     const f64 inhaled_air_warming =
-        air_specific_heat * air_in * 0.0289647 * (c->temperature_air_C - exhaled_temperature);
+        air_specific_heat * air_in * 0.0289647 * (conditions->temperature_air_C - exhaled_temperature);
     result.heat_W = latent_heat_of_vaporisation(exhaled_temperature) * result.water_kg_s - inhaled_air_warming;
     return result;
 }

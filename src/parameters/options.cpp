@@ -11,7 +11,7 @@
 #include "../base/text.h"
 #include "../deb/energy_budget.h"
 
-static u32 choose(const char *parameter, const char *text, const char *const *names, u64 count, const char *also)
+static u32 choose_option(const char *parameter, const char *text, const char *const *names, u64 count, const char *also)
 {
     for (u64 i = 0; i < count; ++i)
     {
@@ -25,7 +25,7 @@ static u32 choose(const char *parameter, const char *text, const char *const *na
 // fails on an unknown name or one given twice
 static OptionList choose_list(const char *parameter, const TextList *given, const char *const *names, u64 count)
 {
-    assert(count <= option_list_most);
+    assert(count <= max_option_values);
     OptionList list = {};
     for (u64 text_index = 0; text_index < given->count; ++text_index)
     {
@@ -210,134 +210,145 @@ static void cue_name(const char *parameter, const char *name, const CueKind *all
     fail("%s must be %s", parameter, names_text(names, count, "or").chars);
 }
 
-static ModelOptions resolve_options(const Parameters *p)
+static ModelOptions resolve_options(const Parameters *pars)
 {
-    ModelOptions o = {};
-    o.shape = (Shape)choose("shape", p->shape, shape_names, Shape_count, "");
-    o.shape_solid = (ShapeSolid)choose("shape_solid", p->shape_solid, shape_solid_names, ShapeSolid_count, "");
-    o.conduction = (Conduction)choose("conduction", p->conduction, conduction_names, Conduction_count, "");
-    o.convection = (Convection)choose("convection", p->convection, convection_names, Convection_count, "");
-    o.thermal_layers =
-        (ThermalLayers)choose("thermal_layers", p->thermal_layers, thermal_layers_names, ThermalLayers_count, "");
-    o.appendages = (Appendages)choose("appendages", p->appendages, appendages_names, Appendages_count, "");
-    o.skin_regions = (SkinRegions)choose("skin_regions", p->skin_regions, skin_regions_names, SkinRegions_count, "");
-    o.turbulence = (Turbulence)choose("turbulence", p->turbulence, turbulence_names, Turbulence_count, "");
-    o.sky_radiation =
-        (SkyRadiation)choose("sky_radiation", p->sky_radiation, sky_radiation_names, SkyRadiation_count, "");
-    if (o.thermal_layers == ThermalLayers_core_shell &&
-        !(p->shell_mass_fraction > 0.0 && p->shell_position > 0.0 && p->shell_position < 1.0))
+    ModelOptions opts = {};
+    opts.shape = (Shape)choose_option("shape", pars->shape, shape_names, Shape_count, "");
+    opts.shape_solid =
+        (ShapeSolid)choose_option("shape_solid", pars->shape_solid, shape_solid_names, ShapeSolid_count, "");
+    opts.conduction = (Conduction)choose_option("conduction", pars->conduction, conduction_names, Conduction_count, "");
+    opts.convection = (Convection)choose_option("convection", pars->convection, convection_names, Convection_count, "");
+    opts.thermal_layers = (ThermalLayers)choose_option("thermal_layers", pars->thermal_layers, thermal_layers_names,
+                                                       ThermalLayers_count, "");
+    opts.appendages = (Appendages)choose_option("appendages", pars->appendages, appendages_names, Appendages_count, "");
+    opts.skin_regions =
+        (SkinRegions)choose_option("skin_regions", pars->skin_regions, skin_regions_names, SkinRegions_count, "");
+    opts.turbulence = (Turbulence)choose_option("turbulence", pars->turbulence, turbulence_names, Turbulence_count, "");
+    opts.sky_radiation =
+        (SkyRadiation)choose_option("sky_radiation", pars->sky_radiation, sky_radiation_names, SkyRadiation_count, "");
+    if (opts.thermal_layers == ThermalLayers_core_shell &&
+        !(pars->shell_mass_fraction > 0.0 && pars->shell_position > 0.0 && pars->shell_position < 1.0))
     {
         fail("thermal_layers = core_shell needs shell_mass_fraction > 0 and 0 < shell_position < 1");
         return {};
     }
-    if (o.appendages == Appendages_limbs && !(p->appendage_area_fraction > 0.0 && p->appendage_area_fraction < 1.0 &&
-                                              p->appendage_mass_fraction > 0.0 && p->appendage_diameter_m > 0.0))
+    if (opts.appendages == Appendages_limbs &&
+        !(pars->appendage_area_fraction > 0.0 && pars->appendage_area_fraction < 1.0 &&
+          pars->appendage_mass_fraction > 0.0 && pars->appendage_diameter_m > 0.0))
     {
         fail("appendages = limbs needs 0 < appendage_area_fraction < 1, appendage_mass_fraction > 0 and "
              "appendage_diameter_m > 0");
         return {};
     }
-    const f64 inner_fraction = (o.thermal_layers == ThermalLayers_core_shell ? p->shell_mass_fraction : 0.0) +
-                               (o.appendages == Appendages_limbs ? p->appendage_mass_fraction : 0.0);
+    const f64 inner_fraction = (opts.thermal_layers == ThermalLayers_core_shell ? pars->shell_mass_fraction : 0.0) +
+                               (opts.appendages == Appendages_limbs ? pars->appendage_mass_fraction : 0.0);
     if (!(inner_fraction < 1.0))
     {
         fail("shell_mass_fraction and appendage_mass_fraction must leave mass to the core (sum < 1)");
         return {};
     }
-    if (p->blood_flow_heating_g_kg_s < 0.0 || p->blood_flow_cooling_g_kg_s < 0.0 ||
-        p->blood_flow_appendage_heating_g_kg_s < 0.0 || p->blood_flow_appendage_cooling_g_kg_s < 0.0 ||
-        p->appendage_tissue_conductance_W_K < 0.0)
+    if (pars->blood_flow_heating_g_kg_s < 0.0 || pars->blood_flow_cooling_g_kg_s < 0.0 ||
+        pars->blood_flow_appendage_heating_g_kg_s < 0.0 || pars->blood_flow_appendage_cooling_g_kg_s < 0.0 ||
+        pars->appendage_tissue_conductance_W_K < 0.0)
     {
         fail("blood flows and appendage_tissue_conductance_W_K must not be negative");
         return {};
     }
-    if (o.turbulence == Turbulence_kowalski_mitchell && !(p->height_above_ground_m > 0.0))
+    if (opts.turbulence == Turbulence_kowalski_mitchell && !(pars->height_above_ground_m > 0.0))
     {
         fail("turbulence = kowalski_mitchell needs height_above_ground_m > 0");
         return {};
     }
-    if (!(p->exhaled_temperature_fraction >= 0.0 && p->exhaled_temperature_fraction <= 1.0))
+    if (!(pars->exhaled_temperature_fraction >= 0.0 && pars->exhaled_temperature_fraction <= 1.0))
     {
         fail("exhaled_temperature_fraction must be between 0 and 1");
         return {};
     }
-    o.orientation = (Orientation)choose("orientation", p->orientation, orientation_names, Orientation_count, "");
-    o.silhouette = (Silhouette)choose("silhouette", p->silhouette, silhouette_names, Silhouette_count, "");
-    o.skin_humidity =
-        (SkinHumidity)choose("skin_humidity", p->skin_humidity, skin_humidity_names, SkinHumidity_count, "");
-    o.skin_below_zero =
-        (SkinBelowZero)choose("skin_below_zero", p->skin_below_zero, skin_below_zero_names, SkinBelowZero_count, "");
-    o.water_potential =
-        (WaterPotential)choose("water_potential", p->water_potential, water_potential_names, WaterPotential_count, "");
-    o.soil_hydraulics =
-        (SoilHydraulics)choose("soil_hydraulics", p->soil_hydraulics, soil_hydraulics_names, SoilHydraulics_count, "");
-    o.uptake_radius =
-        (UptakeRadius)choose("uptake_radius", p->uptake_radius, uptake_radius_names, UptakeRadius_count, "");
-    o.regulation_priority = (RegulationPriority)choose("regulation_priority", p->regulation_priority,
-                                                       regulation_priority_names, RegulationPriority_count, "");
-    o.retreat_ground = choose_list("retreat_ground", &p->retreat_ground, retreat_ground_names, RetreatGround_count);
-    if (o.retreat_ground.count == 0)
+    opts.orientation =
+        (Orientation)choose_option("orientation", pars->orientation, orientation_names, Orientation_count, "");
+    opts.silhouette = (Silhouette)choose_option("silhouette", pars->silhouette, silhouette_names, Silhouette_count, "");
+    opts.skin_humidity =
+        (SkinHumidity)choose_option("skin_humidity", pars->skin_humidity, skin_humidity_names, SkinHumidity_count, "");
+    opts.skin_below_zero = (SkinBelowZero)choose_option("skin_below_zero", pars->skin_below_zero, skin_below_zero_names,
+                                                        SkinBelowZero_count, "");
+    opts.water_potential = (WaterPotential)choose_option("water_potential", pars->water_potential,
+                                                         water_potential_names, WaterPotential_count, "");
+    opts.soil_hydraulics = (SoilHydraulics)choose_option("soil_hydraulics", pars->soil_hydraulics,
+                                                         soil_hydraulics_names, SoilHydraulics_count, "");
+    opts.uptake_radius =
+        (UptakeRadius)choose_option("uptake_radius", pars->uptake_radius, uptake_radius_names, UptakeRadius_count, "");
+    opts.regulation_priority = (RegulationPriority)choose_option(
+        "regulation_priority", pars->regulation_priority, regulation_priority_names, RegulationPriority_count, "");
+    opts.retreat_ground =
+        choose_list("retreat_ground", &pars->retreat_ground, retreat_ground_names, RetreatGround_count);
+    if (opts.retreat_ground.count == 0)
     {
         fail("retreat_ground must name a ground: open and/or shaded");
         return {};
     }
     // "auto": deb with the energy budget, else allometric
-    o.metabolism = same_text(p->metabolism, "auto")
-                       ? (p->deb ? Metabolism_deb : Metabolism_allometric)
-                       : (Metabolism)choose("metabolism", p->metabolism, metabolism_names, Metabolism_count, "auto, ");
-    if (o.metabolism == Metabolism_deb && !p->deb)
+    opts.metabolism =
+        same_text(pars->metabolism, "auto")
+            ? (pars->deb ? Metabolism_deb : Metabolism_allometric)
+            : (Metabolism)choose_option("metabolism", pars->metabolism, metabolism_names, Metabolism_count, "auto, ");
+    if (opts.metabolism == Metabolism_deb && !pars->deb)
     {
         fail("metabolism = deb needs the energy budget (deb = std or romoli)");
         return {};
     }
-    if (o.metabolism == Metabolism_allometric && p->deb)
+    if (opts.metabolism == Metabolism_allometric && pars->deb)
     {
         fail("with the energy budget the metabolic heat is that of the budget: metabolism = auto, deb or none");
         return {};
     }
-    if (!p->deb) // the budget's choices are checked without it too: a misspelling is not ignored
+    if (!pars->deb) // the budget's choices are checked without it too: a misspelling is not ignored
     {
-        choose("deb_start", p->deb_start, deb_start_names, DebStart_count, "");
-        choose("deb_ageing_death", p->deb_ageing_death, ageing_death_names, AgeingDeath_count, "");
-        choose("deb_c_T", p->deb_c_T, temperature_correction_names, TemperatureCorrection_count, "");
-        choose("deb_batch", p->deb_batch, batch_rule_names, BatchRule_count, "");
-        choose("deb_batch_size", p->deb_batch_size, batch_size_names, BatchSize_count, "");
-        choose("deb_lambda_change", p->deb_lambda_change, lambda_change_names, LambdaChange_count, "");
-        choose("deb_reproduction_mode", p->deb_reproduction_mode, reproduction_mode_names, ReproductionMode_count, "");
-        choose("deb_reproduction", p->deb_reproduction, deb_release_names, DebRelease_count, "");
-        cue_name("deb_breeding_start", p->deb_breeding_start, start_cues, array_count(start_cues));
-        cue_name("deb_breeding_end", p->deb_breeding_end, end_cues, array_count(end_cues));
+        choose_option("deb_start", pars->deb_start, deb_start_names, DebStart_count, "");
+        choose_option("deb_ageing_death", pars->deb_ageing_death, ageing_death_names, AgeingDeath_count, "");
+        choose_option("deb_c_T", pars->deb_c_T, temperature_correction_names, TemperatureCorrection_count, "");
+        choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
+        choose_option("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
+        choose_option("deb_lambda_change", pars->deb_lambda_change, lambda_change_names, LambdaChange_count, "");
+        choose_option("deb_reproduction_mode", pars->deb_reproduction_mode, reproduction_mode_names,
+                      ReproductionMode_count, "");
+        choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names, DebReproduction_count, "");
+        cue_name("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
+        cue_name("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
         if (failed())
             return {};
     }
-    o.behaviour_active = (BehaviourActive)choose("behaviour_active", p->behaviour_active, behaviour_active_names,
-                                                 BehaviourActive_count, "");
-    o.behaviour_shelter = (BehaviourShelter)choose("behaviour_shelter", p->behaviour_shelter, behaviour_shelter_names,
-                                                   BehaviourShelter_count, "");
-    o.refuges = choose_list("refuges", &p->refuges, refuge_names, Refuge_count);
-    o.active_periods = choose_list("active_periods", &p->active_periods, active_period_names, ActivePeriod_count);
-    o.foraging_places = choose_list("foraging_places", &p->foraging_places, place_kind_names, PlaceKind_count);
-    o.spawning_places = choose_list("spawning_places", &p->spawning_places, place_kind_names, PlaceKind_count);
-    o.active_places = choose_list("active_places", &p->active_places, active_place_names, ActivePlace_count);
-    o.water_light = (WaterLight)choose("water_light", p->water_light, water_light_names, WaterLight_count, "");
-    if (o.water_light == WaterLight_attenuated &&
-        !(p->water_light_attenuation_per_m >= 0.0 && isfinite(p->water_light_attenuation_per_m)))
+    opts.behaviour_active = (BehaviourActive)choose_option("behaviour_active", pars->behaviour_active,
+                                                           behaviour_active_names, BehaviourActive_count, "");
+    opts.behaviour_shelter = (BehaviourShelter)choose_option("behaviour_shelter", pars->behaviour_shelter,
+                                                             behaviour_shelter_names, BehaviourShelter_count, "");
+    opts.refuges = choose_list("refuges", &pars->refuges, refuge_names, Refuge_count);
+    opts.active_periods = choose_list("active_periods", &pars->active_periods, active_period_names, ActivePeriod_count);
+    opts.foraging_places = choose_list("foraging_places", &pars->foraging_places, place_kind_names, PlaceKind_count);
+    opts.spawning_places = choose_list("spawning_places", &pars->spawning_places, place_kind_names, PlaceKind_count);
+    opts.active_places = choose_list("active_places", &pars->active_places, active_place_names, ActivePlace_count);
+    opts.water_light =
+        (WaterLight)choose_option("water_light", pars->water_light, water_light_names, WaterLight_count, "");
+    if (opts.water_light == WaterLight_attenuated &&
+        !(pars->water_light_attenuation_per_m >= 0.0 && isfinite(pars->water_light_attenuation_per_m)))
     {
         fail("water_light = attenuated needs water_light_attenuation_per_m (K_d, 1/m, at least 0)");
         return {};
     }
-    o.water_properties = (WaterProperties)choose("water_properties", p->water_properties, water_properties_names,
-                                                 WaterProperties_count, "");
-    o.solver = (IntegrationMethod)choose("solver", p->solver, integration_method_names, IntegrationMethod_count, "");
-    o.on_dry_pond = (OnDryPond)choose("on_dry_pond", p->on_dry_pond, on_dry_pond_names, OnDryPond_count, "");
-    o.drinking = (Drinking)choose("drinking", p->drinking, drinking_names, Drinking_count, "");
-    o.wet_ground = (WetGround)choose("wet_ground", p->wet_ground, wet_ground_names, WetGround_count, "");
-    o.drinking_water = choose_list("drinking_water", &p->drinking_water, drinking_water_names, DrinkingWater_count);
+    opts.water_properties = (WaterProperties)choose_option("water_properties", pars->water_properties,
+                                                           water_properties_names, WaterProperties_count, "");
+    opts.solver =
+        (IntegrationMethod)choose_option("solver", pars->solver, integration_method_names, IntegrationMethod_count, "");
+    opts.on_dry_pond =
+        (OnDryPond)choose_option("on_dry_pond", pars->on_dry_pond, on_dry_pond_names, OnDryPond_count, "");
+    opts.drinking = (Drinking)choose_option("drinking", pars->drinking, drinking_names, Drinking_count, "");
+    opts.wet_ground = (WetGround)choose_option("wet_ground", pars->wet_ground, wet_ground_names, WetGround_count, "");
+    opts.drinking_water =
+        choose_list("drinking_water", &pars->drinking_water, drinking_water_names, DrinkingWater_count);
     // the parameters that must be positive, each written once: its value and its name come from
     // the one list, so they cannot get out of step
 #define POSITIVE_PARAMETERS(X)                                                                                         \
     X(standard_mass_g) X(specific_heat_J_kg_K) X(substrate_depth_m) X(oxygen_extraction_percent)
-#define POSITIVE_VALUE(name) p->name,
+#define POSITIVE_VALUE(name) pars->name,
 #define POSITIVE_NAME(name) #name,
     const f64 positive_values[] = {POSITIVE_PARAMETERS(POSITIVE_VALUE)};
     const char *const positive_names[] = {POSITIVE_PARAMETERS(POSITIVE_NAME)};
@@ -352,12 +363,12 @@ static ModelOptions resolve_options(const Parameters *p)
             return {};
         }
     }
-    if (!(p->hydration_lethal >= 0.0 && p->hydration_lethal < 1.0))
+    if (!(pars->hydration_lethal >= 0.0 && pars->hydration_lethal < 1.0))
     {
         fail("hydration_lethal must be at least 0 and below 1");
         return {};
     }
-    if (o.drinking != Drinking_none && !(p->drinking_rate > 0.0))
+    if (opts.drinking != Drinking_none && !(pars->drinking_rate > 0.0))
     {
         fail("drinking_rate must be positive");
         return {};
@@ -366,19 +377,19 @@ static ModelOptions resolve_options(const Parameters *p)
     // usual, those of body_states, and pressed (contact x 1.2, NicheMapR) unless defined
     BodyState usual = default_body_state();
     copy_name(usual.name, name_size, "usual");
-    o.body_states[o.body_state_count++] = usual;
-    for (u64 text_index = 0; text_index < p->body_states.count; ++text_index)
+    opts.body_states[opts.body_state_count++] = usual;
+    for (u64 text_index = 0; text_index < pars->body_states.count; ++text_index)
     {
-        const char *text = p->body_states.texts[text_index];
+        const char *text = pars->body_states.texts[text_index];
         const BodyState state = parse_body_state(text);
         if (same_text(state.name, "usual"))
         {
             fail("body_states: usual is the body without changes, and cannot be defined");
             return {};
         }
-        for (u64 other_index = 0; other_index < o.body_state_count; ++other_index)
+        for (u64 other_index = 0; other_index < opts.body_state_count; ++other_index)
         {
-            const BodyState *other = &o.body_states[other_index];
+            const BodyState *other = &opts.body_states[other_index];
             if (same_text(other->name, state.name))
             {
                 fail("body_states: %s is defined twice", state.name);
@@ -386,45 +397,45 @@ static ModelOptions resolve_options(const Parameters *p)
             }
         }
         // room for usual, the states given and pressed
-        if (o.body_state_count + 1 >= array_count(o.body_states))
+        if (opts.body_state_count + 1 >= array_count(opts.body_states))
         {
-            fail("body_states: at most %d states", (s32)array_count(o.body_states) - 2);
+            fail("body_states: at most %d states", (s32)array_count(opts.body_states) - 2);
             return {};
         }
-        o.body_states[o.body_state_count++] = state;
+        opts.body_states[opts.body_state_count++] = state;
     }
-    o.pressed_state = o.body_state_count;
-    for (u64 i = 0; i < o.body_state_count; ++i)
+    opts.pressed_body_state = opts.body_state_count;
+    for (u64 i = 0; i < opts.body_state_count; ++i)
     {
-        if (same_text(o.body_states[i].name, "pressed"))
-            o.pressed_state = i;
+        if (same_text(opts.body_states[i].name, "pressed"))
+            opts.pressed_body_state = i;
     }
-    if (o.pressed_state == o.body_state_count)
+    if (opts.pressed_body_state == opts.body_state_count)
     {
         BodyState pressed = default_body_state();
         copy_name(pressed.name, name_size, "pressed");
         pressed.contact = 1.2;
-        o.body_states[o.body_state_count++] = pressed;
+        opts.body_states[opts.body_state_count++] = pressed;
     }
-    o.body_state = o.body_state_count;
+    opts.body_state = opts.body_state_count;
     LongText names = {};
     u64 used = 0;
-    for (u64 i = 0; i < o.body_state_count; ++i)
+    for (u64 i = 0; i < opts.body_state_count; ++i)
     {
-        if (same_text(o.body_states[i].name, p->body_state))
-            o.body_state = i;
+        if (same_text(opts.body_states[i].name, pars->body_state))
+            opts.body_state = i;
         if (used < sizeof(names.chars))
-            used += (u64)maximum(
-                snprintf(names.chars + used, sizeof(names.chars) - used, "%s%s", i ? ", " : "", o.body_states[i].name),
-                0);
+            used += (u64)maximum(snprintf(names.chars + used, sizeof(names.chars) - used, "%s%s", i ? ", " : "",
+                                          opts.body_states[i].name),
+                                 0);
     }
-    if (o.body_state == o.body_state_count)
+    if (opts.body_state == opts.body_state_count)
     {
-        fail("body_state: %s is not one of the body states (%s)", p->body_state, names.chars);
+        fail("body_state: %s is not one of the body states (%s)", pars->body_state, names.chars);
         return {};
     }
     // a failed choice above left a zero value: return the zero stub
     if (failed())
         return {};
-    return o;
+    return opts;
 }

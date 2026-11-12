@@ -20,12 +20,12 @@ struct LuFactors
     u64 n;
 };
 
-static void lu_factorise(LuFactors *f, const f64 *a, u64 n)
+static void lu_factorise(LuFactors *factors, const f64 *a, u64 n)
 {
     assert(n <= lu_rows_most);
-    memcpy(f->lu, a, n * n * sizeof(f64));
-    f->n = n;
-    f64 *lu = f->lu; // row i, column j at lu[i * n + j]
+    memcpy(factors->lu, a, n * n * sizeof(f64));
+    factors->n = n;
+    f64 *lu = factors->lu; // row i, column j at lu[i * n + j]
     for (u64 k = 0; k < n; ++k)
     {
         u64 largest = k;
@@ -39,7 +39,7 @@ static void lu_factorise(LuFactors *f, const f64 *a, u64 n)
             fail("singular matrix in the implicit stages");
             return;
         }
-        f->pivot[k] = largest;
+        factors->pivot[k] = largest;
         if (largest != k)
         {
             for (u64 j = 0; j < n; ++j)
@@ -54,14 +54,14 @@ static void lu_factorise(LuFactors *f, const f64 *a, u64 n)
     }
 }
 
-static void lu_solve(const LuFactors *f, f64 *b)
+static void lu_solve(const LuFactors *factors, f64 *b)
 {
-    const u64 n = f->n;
-    const f64 *lu = f->lu;
+    const u64 n = factors->n;
+    const f64 *lu = factors->lu;
     for (u64 k = 0; k < n; ++k)
     {
-        if (f->pivot[k] != k)
-            swap(&b[k], &b[f->pivot[k]]);
+        if (factors->pivot[k] != k)
+            swap(&b[k], &b[factors->pivot[k]]);
     }
     for (u64 i = 1; i < n; ++i)
     {

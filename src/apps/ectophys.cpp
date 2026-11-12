@@ -61,7 +61,7 @@ struct EctophysCall
 
 // at the start of a function of the call: false when the call has already failed; the error
 // state of the thread is cleared (an error left by another call is not this call's)
-static bool start(EctophysCall *call)
+static bool enter_call(EctophysCall *call)
 {
     if (call->failed)
         return false;
@@ -71,7 +71,7 @@ static bool start(EctophysCall *call)
 
 // at the end of a function of the call: the error of the thread, if any, becomes the call's;
 // 0, or 1 on an error
-static s32 finish(EctophysCall *call)
+static s32 leave_call(EctophysCall *call)
 {
     if (!failed())
         return 0;
@@ -119,10 +119,10 @@ extern "C" const char *ectophys_error(const EctophysCall *call)
 
 extern "C" int ectophys_parameter(EctophysCall *call, const char *key, const char *value)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     set_parameter(&call->animal, key, value, &call->arena);
-    return finish(call);
+    return leave_call(call);
 }
 
 // the first parameter of a stage or period makes the run a life cycle, its stages at the defaults
@@ -137,39 +137,39 @@ static void begin_life_cycle(EctophysCall *call)
 
 extern "C" int ectophys_life_cycle(EctophysCall *call)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     begin_life_cycle(call);
-    return finish(call);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_stage_parameter(EctophysCall *call, const char *stage, const char *key, const char *value)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     begin_life_cycle(call);
     const Stage s = parse_stage(stage);
     if (!failed())
         set_parameter(&call->cycle.stages[s], key, value, &call->arena);
-    return finish(call);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_period(EctophysCall *call, const char *name, const double *hours, uint64_t hour_count)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     begin_life_cycle(call);
     LifeCycle *cycle = &call->cycle;
     if (cycle->period_count == array_count(cycle->periods))
     {
         fail("life cycle: at most %d periods", (s32)array_count(cycle->periods));
-        return finish(call);
+        return leave_call(call);
     }
     Period *period = &cycle->periods[cycle->period_count++];
     if (!copy_name(period->name, name_size, name))
     {
         fail("life cycle: the name of a period is longer than %d characters", (s32)name_size - 1);
-        return finish(call);
+        return leave_call(call);
     }
     period->parameters = default_parameters();
     u8 *in_period = push_array(&call->arena, u8, hour_count);
@@ -177,7 +177,7 @@ extern "C" int ectophys_period(EctophysCall *call, const char *name, const doubl
         in_period[h] = hours[h] != 0.0;
     period->hours = in_period;
     period->hour_count = hour_count;
-    return finish(call);
+    return leave_call(call);
 }
 
 // the period given last (0: none yet, an error)
@@ -193,33 +193,33 @@ static Period *last_period(EctophysCall *call)
 
 extern "C" int ectophys_period_stage(EctophysCall *call, const char *stage)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     Period *period = last_period(call);
     if (!period)
-        return finish(call);
+        return leave_call(call);
     if (period->stage_count == Stage_count)
     {
         fail("period %s: at most %d stages", period->name, (s32)Stage_count);
-        return finish(call);
+        return leave_call(call);
     }
     period->stages[period->stage_count++] = parse_stage(stage);
-    return finish(call);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_period_parameter(EctophysCall *call, const char *key, const char *value)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     Period *period = last_period(call);
     if (period)
         set_parameter(&period->parameters, key, value, &call->arena);
-    return finish(call);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_environment_column(EctophysCall *call, const char *name, const double *values, uint64_t count)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     call->environment_given = true;
     if (!known_column(name))
@@ -227,7 +227,7 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
     if (given_column(&call->environment, name))
     {
         fail("environment column given twice: %s", name);
-        return finish(call);
+        return leave_call(call);
     }
     NamedColumn *column = named_column(&call->environment, copy_text(&call->arena, name));
     if (column)
@@ -236,7 +236,7 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
         column->list.values = (f64 *)copy.values;
         column->list.count = column->list.capacity = copy.count;
     }
-    return finish(call);
+    return leave_call(call);
 }
 
 // the names of the values of a microclimate (struct Microclimate), the sides' after their side
@@ -274,7 +274,7 @@ static bool known_climate_value(const char *name)
 extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const double *values, uint64_t rows,
                                      uint64_t columns)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     call->microclimate_given = true;
     if (!known_climate_value(name))
@@ -284,20 +284,20 @@ extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const
         if (same_text(call->climate[i].name, name))
         {
             fail("microclimate: %s given twice", name);
-            return finish(call);
+            return leave_call(call);
         }
     }
     if (call->climate_count == array_count(call->climate))
     {
         fail("microclimate: at most %d values", (s32)array_count(call->climate));
-        return finish(call);
+        return leave_call(call);
     }
     ClimateValue *value = &call->climate[call->climate_count++];
     value->name = copy_text(&call->arena, name);
     value->values = copy_numbers(&call->arena, values, rows * columns).values;
     value->rows = rows;
     value->columns = columns;
-    return finish(call);
+    return leave_call(call);
 }
 
 // ---- the microclimate, from its values ----
@@ -328,8 +328,8 @@ static NodeTable climate_nodes(const EctophysCall *call, const char *name)
         return {};
     NodeTable table = {};
     table.values = value->values;
-    table.nodes = value->columns;
-    table.hours = value->rows;
+    table.node_count = value->columns;
+    table.hour_count = value->rows;
     return table;
 }
 
@@ -345,7 +345,7 @@ static f64 climate_number(const EctophysCall *call, const char *name)
 }
 
 // the name of an element of one side of the microclimate (open or shaded), in text
-static const char *side_element(char *text, u64 size, const char *side, const char *element)
+static const char *microclimate_element_name(char *text, u64 size, const char *side, const char *element)
 {
     snprintf(text, size, "%s_%s", side, element);
     return text;
@@ -364,11 +364,11 @@ static bool check_hourly(const Numbers *values, const char *name, u64 hours, boo
 // a soil table of the microclimate with one row per hour and one column per depth (or none)
 static bool check_soil_table(const NodeTable *table, const char *name, u64 hours, u64 depths, bool needed)
 {
-    if ((table->hours == hours && table->nodes == depths) || (!needed && table->nodes == 0))
+    if ((table->hour_count == hours && table->node_count == depths) || (!needed && table->node_count == 0))
         return true;
     fail("microclimate: %s needs one row per hour (%llu) and one column per depth of depths_cm (%llu), not %llu x %llu",
-         name, (unsigned long long)hours, (unsigned long long)depths, (unsigned long long)table->hours,
-         (unsigned long long)table->nodes);
+         name, (unsigned long long)hours, (unsigned long long)depths, (unsigned long long)table->hour_count,
+         (unsigned long long)table->node_count);
     return false;
 }
 
@@ -376,104 +376,110 @@ static bool check_soil_table(const NodeTable *table, const char *name, u64 hours
 // solar_global_W_m2, every soil table the depths of depths_cm.
 static Microclimate microclimate_from_values(const EctophysCall *call)
 {
-    Microclimate m = {};
-    m.shade_min_percent = climate_numbers(call, "shade_min_percent");
-    m.shade_max_percent = climate_numbers(call, "shade_max_percent");
-    m.solar_global_W_m2 = climate_numbers(call, "solar_global_W_m2");
-    m.zenith_deg = climate_numbers(call, "zenith_deg");
-    m.elevation_m = climate_number(call, "elevation_m");
-    m.ground_reflectivity = climate_number(call, "ground_reflectivity");
-    m.diffuse_fraction = climate_number(call, "diffuse_fraction");
+    Microclimate climate = {};
+    climate.shade_min_percent = climate_numbers(call, "shade_min_percent");
+    climate.shade_max_percent = climate_numbers(call, "shade_max_percent");
+    climate.solar_global_W_m2 = climate_numbers(call, "solar_global_W_m2");
+    climate.zenith_deg = climate_numbers(call, "zenith_deg");
+    climate.elevation_m = climate_number(call, "elevation_m");
+    climate.ground_reflectivity = climate_number(call, "ground_reflectivity");
+    climate.diffuse_fraction = climate_number(call, "diffuse_fraction");
     if (failed())
         return {};
-    m.depths_cm = climate_numbers(call, "depths_cm");
+    climate.depths_cm = climate_numbers(call, "depths_cm");
     // the pond (optional): water temperature at evenly spaced depth fractions (hour x point) and depth
-    m.temperature_water_profile_C = climate_nodes(call, "temperature_water_profile_C");
-    m.water_depth_cm = climate_numbers(call, "water_depth_cm");
-    m.water_ice_m = climate_numbers(call, "water_ice_m");
-    if (m.temperature_water_profile_C.nodes > 0 && m.temperature_water_profile_C.hours != m.solar_global_W_m2.count)
+    climate.temperature_water_profile_C = climate_nodes(call, "temperature_water_profile_C");
+    climate.water_depth_cm = climate_numbers(call, "water_depth_cm");
+    climate.water_ice_m = climate_numbers(call, "water_ice_m");
+    if (climate.temperature_water_profile_C.node_count > 0 &&
+        climate.temperature_water_profile_C.hour_count != climate.solar_global_W_m2.count)
     {
         fail("temperature_water_profile_C needs one row per hour of the microclimate");
         return {};
     }
-    if ((!(m.water_depth_cm.count == 0) || !(m.water_ice_m.count == 0)) && m.temperature_water_profile_C.nodes == 0)
+    if ((!(climate.water_depth_cm.count == 0) || !(climate.water_ice_m.count == 0)) &&
+        climate.temperature_water_profile_C.node_count == 0)
     {
         fail("water_depth_cm and water_ice_m need the water temperatures of the pond (temperature_water_profile_C)");
         return {};
     }
-    const Numbers *const pond_columns[] = {&m.water_depth_cm, &m.water_ice_m};
+    const Numbers *const pond_columns[] = {&climate.water_depth_cm, &climate.water_ice_m};
     for (u64 i = 0; i < array_count(pond_columns); ++i)
     {
         const Numbers *hourly = pond_columns[i];
-        if (hourly->count > 0 && hourly->count != m.solar_global_W_m2.count)
+        if (hourly->count > 0 && hourly->count != climate.solar_global_W_m2.count)
         {
             fail("water_depth_cm and water_ice_m need one value per hour of the microclimate");
             return {};
         }
     }
     // the food density per hour of each kind of place (optional)
-    m.deb_X_surface = climate_numbers(call, "deb_X_surface");
-    m.deb_X_retreat = climate_numbers(call, "deb_X_retreat");
-    m.deb_X_water = climate_numbers(call, "deb_X_water");
-    const Numbers *const food_columns[] = {&m.deb_X_surface, &m.deb_X_retreat, &m.deb_X_water};
+    climate.deb_X_surface = climate_numbers(call, "deb_X_surface");
+    climate.deb_X_retreat = climate_numbers(call, "deb_X_retreat");
+    climate.deb_X_water = climate_numbers(call, "deb_X_water");
+    const Numbers *const food_columns[] = {&climate.deb_X_surface, &climate.deb_X_retreat, &climate.deb_X_water};
     for (u64 i = 0; i < array_count(food_columns); ++i)
     {
         const Numbers *food = food_columns[i];
-        if (food->count > 0 && food->count != m.solar_global_W_m2.count)
+        if (food->count > 0 && food->count != climate.solar_global_W_m2.count)
         {
             fail("an hourly food density needs one value per hour of the microclimate");
             return {};
         }
     }
     // drinking (optional): the rain of the hour, the dew fall and the water to drink given
-    m.rainfall_mm = climate_numbers(call, "rainfall_mm");
-    m.dew_mm_h = climate_numbers(call, "dew_mm_h");
-    m.drinking_water_available = climate_numbers(call, "drinking_water_available");
-    const Numbers *const water_columns[] = {&m.rainfall_mm, &m.dew_mm_h, &m.drinking_water_available};
+    climate.rainfall_mm = climate_numbers(call, "rainfall_mm");
+    climate.dew_mm_h = climate_numbers(call, "dew_mm_h");
+    climate.drinking_water_available = climate_numbers(call, "drinking_water_available");
+    const Numbers *const water_columns[] = {&climate.rainfall_mm, &climate.dew_mm_h, &climate.drinking_water_available};
     for (u64 i = 0; i < array_count(water_columns); ++i)
     {
         const Numbers *hourly = water_columns[i];
-        if (hourly->count > 0 && hourly->count != m.solar_global_W_m2.count)
+        if (hourly->count > 0 && hourly->count != climate.solar_global_W_m2.count)
         {
             fail("the rain, the dew and the water to drink need one value per hour of the microclimate");
             return {};
         }
     }
-    m.day_of_year = climate_numbers(call, "day_of_year");
-    if (!(m.day_of_year.count == 0) && m.day_of_year.count != m.solar_global_W_m2.count)
+    climate.day_of_year = climate_numbers(call, "day_of_year");
+    if (!(climate.day_of_year.count == 0) && climate.day_of_year.count != climate.solar_global_W_m2.count)
     {
         fail("the day of the year needs one value per hour of the microclimate");
         return {};
     }
-    const u64 hours = m.solar_global_W_m2.count, depths = m.depths_cm.count;
+    const u64 hours = climate.solar_global_W_m2.count, depths = climate.depths_cm.count;
     if (hours == 0 || depths == 0)
     {
         fail("microclimate: solar_global_W_m2 and depths_cm need at least one value");
         return {};
     }
-    if (!check_hourly(&m.zenith_deg, "zenith_deg", hours, true) ||
-        !check_hourly(&m.shade_min_percent, "shade_min_percent", hours, true) ||
-        !check_hourly(&m.shade_max_percent, "shade_max_percent", hours, true))
+    if (!check_hourly(&climate.zenith_deg, "zenith_deg", hours, true) ||
+        !check_hourly(&climate.shade_min_percent, "shade_min_percent", hours, true) ||
+        !check_hourly(&climate.shade_max_percent, "shade_max_percent", hours, true))
         return {};
     const char *const sides[] = {"open", "shaded"};
     for (u64 side_index = 0; side_index < array_count(sides); ++side_index)
     {
         const char *side = sides[side_index];
-        SurfaceWeather *weather = &(side_index == 0 ? m.open : m.shaded);
-        SoilProfile *soil = &(side_index == 0 ? m.open_soil : m.shaded_soil);
+        SurfaceWeather *weather = &(side_index == 0 ? climate.open : climate.shaded);
+        SoilProfile *soil = &(side_index == 0 ? climate.open_soil : climate.shaded_soil);
         char name[64]; // the element of the side, as open_temperature_air_C
-        weather->temperature_air_C = climate_numbers(call, side_element(name, sizeof(name), side, "temperature_air_C"));
+        weather->temperature_air_C =
+            climate_numbers(call, microclimate_element_name(name, sizeof(name), side, "temperature_air_C"));
         weather->humidity_air_percent =
-            climate_numbers(call, side_element(name, sizeof(name), side, "humidity_air_percent"));
-        weather->wind_speed_m_s = climate_numbers(call, side_element(name, sizeof(name), side, "wind_speed_m_s"));
-        weather->temperature_sky_C = climate_numbers(call, side_element(name, sizeof(name), side, "temperature_sky_C"));
-        soil->temperature_C = climate_nodes(call, side_element(name, sizeof(name), side, "soil_temperature_C"));
-        soil->air_humidity_percent =
-            climate_nodes(call, side_element(name, sizeof(name), side, "soil_air_humidity_percent"));
+            climate_numbers(call, microclimate_element_name(name, sizeof(name), side, "humidity_air_percent"));
+        weather->wind_speed_m_s =
+            climate_numbers(call, microclimate_element_name(name, sizeof(name), side, "wind_speed_m_s"));
+        weather->temperature_sky_C =
+            climate_numbers(call, microclimate_element_name(name, sizeof(name), side, "temperature_sky_C"));
+        soil->temperature_C =
+            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_temperature_C"));
+        soil->humidity_air_percent =
+            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_air_humidity_percent"));
         soil->water_potential_J_kg =
-            climate_nodes(call, side_element(name, sizeof(name), side, "soil_water_potential_J_kg"));
+            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_water_potential_J_kg"));
         soil->thermal_conductivity_W_m_K =
-            climate_nodes(call, side_element(name, sizeof(name), side, "soil_thermal_conductivity_W_m_K"));
+            climate_nodes(call, microclimate_element_name(name, sizeof(name), side, "soil_thermal_conductivity_W_m_K"));
         // the open side is needed, the shaded one optional
         const bool needed = side_index == 0;
         const Numbers *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
@@ -482,28 +488,28 @@ static Microclimate microclimate_from_values(const EctophysCall *call)
                                              "temperature_sky_C"};
         for (u64 i = 0; i < array_count(weather_columns); ++i)
         {
-            if (!check_hourly(weather_columns[i], side_element(name, sizeof(name), side, weather_names[i]), hours,
-                              needed))
+            if (!check_hourly(weather_columns[i], microclimate_element_name(name, sizeof(name), side, weather_names[i]),
+                              hours, needed))
                 return {};
         }
-        const NodeTable *const soil_tables[] = {&soil->temperature_C, &soil->air_humidity_percent,
+        const NodeTable *const soil_tables[] = {&soil->temperature_C, &soil->humidity_air_percent,
                                                 &soil->water_potential_J_kg, &soil->thermal_conductivity_W_m_K};
         const char *const soil_names[] = {"soil_temperature_C", "soil_air_humidity_percent",
                                           "soil_water_potential_J_kg", "soil_thermal_conductivity_W_m_K"};
         for (u64 i = 0; i < array_count(soil_tables); ++i)
         {
-            if (!check_soil_table(soil_tables[i], side_element(name, sizeof(name), side, soil_names[i]), hours, depths,
-                                  needed && i == 0))
+            if (!check_soil_table(soil_tables[i], microclimate_element_name(name, sizeof(name), side, soil_names[i]),
+                                  hours, depths, needed && i == 0))
                 return {};
         }
     }
-    return m;
+    return climate;
 }
 
 // ---- the calculations ----
 
 // the result of a run or calculation: its columns, row after row, and its reports
-static void keep_result(EctophysCall *call, const SimulationResult *result)
+static void store_result(EctophysCall *call, const SimulationResult *result)
 {
     const u64 columns = result->column_count;
     for (u64 j = 0; j < columns; ++j)
@@ -549,98 +555,99 @@ static const Parameters *run_parameters(const EctophysCall *call)
 
 extern "C" int ectophys_run(EctophysCall *call)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     clear_result(call);
-    const Parameters *p = run_parameters(call);
+    const Parameters *pars = run_parameters(call);
     LifeCycle single = {};
     const LifeCycle *cycle = &call->cycle;
     if (!call->is_life_cycle)
     {
-        single = single_animal(&call->animal);
+        single = single_set_cycle(&call->animal);
         cycle = &single;
     }
     if (call->microclimate_given)
     {
         const Microclimate climate = microclimate_from_values(call);
         if (failed())
-            return finish(call);
+            return leave_call(call);
         const SimulationResult result = run_simulation(cycle, &climate, &call->arena);
         if (!failed())
-            keep_result(call, &result);
-        return finish(call);
+            store_result(call, &result);
+        return leave_call(call);
     }
     if (!call->environment_given)
     {
         fail("a run needs an environment or a microclimate");
-        return finish(call);
+        return leave_call(call);
     }
     // time is needed by a transient run and mode given; the weather is optional in mode given
-    const EnvironmentTable table = environment_table(&call->environment,
-                                                     same_text(p->mode, run_mode_names[RunMode_transient]) ||
-                                                         same_text(p->mode, run_mode_names[RunMode_given]),
-                                                     !same_text(p->mode, run_mode_names[RunMode_given]), &call->arena);
+    const EnvironmentTable table =
+        environment_table(&call->environment,
+                          same_text(pars->mode, run_mode_names[RunMode_transient]) ||
+                              same_text(pars->mode, run_mode_names[RunMode_given]),
+                          !same_text(pars->mode, run_mode_names[RunMode_given]), &call->arena);
     if (failed())
-        return finish(call);
+        return leave_call(call);
     const SimulationResult result = run_simulation(cycle, &table, &call->arena);
     if (!failed())
-        keep_result(call, &result);
-    return finish(call);
+        store_result(call, &result);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_body_geometry(EctophysCall *call, const double *standard_masses_g, uint64_t count)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     clear_result(call);
     const Numbers masses = copy_numbers(&call->arena, standard_masses_g, count);
-    const SimulationResult result = body_geometry(&call->animal, &masses, &call->arena);
+    const SimulationResult result = run_body_geometry(&call->animal, &masses, &call->arena);
     if (!failed())
-        keep_result(call, &result);
-    return finish(call);
+        store_result(call, &result);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_core_from_skin(EctophysCall *call)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     clear_result(call);
     const EnvironmentTable table = environment_table(&call->environment, false, true, &call->arena);
     if (failed())
-        return finish(call);
-    const SimulationResult result = core_from_skin(&call->animal, &table, &call->arena);
+        return leave_call(call);
+    const SimulationResult result = run_core_from_skin(&call->animal, &table, &call->arena);
     if (!failed())
-        keep_result(call, &result);
-    return finish(call);
+        store_result(call, &result);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_microhabitat_environment(EctophysCall *call, const char *microhabitat, double shade_percent,
                                                  uint64_t surface_node, double water_depth_fraction,
                                                  const char *water_properties, uint64_t *soil_node)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     clear_result(call);
     const Microclimate climate = microclimate_from_values(call);
     if (failed())
-        return finish(call);
+        return leave_call(call);
     const Microhabitat place = parse_microhabitat(microhabitat, &climate, surface_node);
-    Parameters p = default_parameters();
-    p.water_properties = copy_text(&call->arena, water_properties);
-    const ModelOptions options = resolve_options(&p);
+    Parameters pars = default_parameters();
+    pars.water_properties = copy_text(&call->arena, water_properties);
+    const ModelOptions opts = resolve_options(&pars);
     if (failed())
-        return finish(call);
-    const PondWater water = {options.water_properties};
+        return leave_call(call);
+    const PondWater water = {opts.water_properties};
     const NamedColumns environment =
         microhabitat_environment(&climate, &place, shade_percent, water_depth_fraction, &water, &call->arena);
     if (failed())
-        return finish(call);
+        return leave_call(call);
     for (u64 j = 0; j < environment.count; ++j)
         add_numbers(call, environment.columns[j].name, environment.columns[j].list.values);
     call->row_count = environment.count > 0 ? environment.columns[0].list.count : 0;
     if (soil_node)
-        *soil_node = place.node;
-    return finish(call);
+        *soil_node = place.soil_node;
+    return leave_call(call);
 }
 
 // a decision with its temporary memory in an arena of its own (its steps, in the call's arena,
@@ -650,19 +657,19 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
                               f64 time_since_contact_s, Arena *decision)
 {
     Arena *arena = &call->arena;
-    const Parameters *p = &call->animal;
+    const Parameters *pars = &call->animal;
     const Microclimate climate = microclimate_from_values(call);
     if (failed())
         return;
-    const ModelOptions model_options = resolve_options(p);
+    const ModelOptions model_options = resolve_options(pars);
     const PondWater water = {model_options.water_properties};
     const PlaceConditions places = make_place_conditions(&climate, &water, arena);
-    PlaceRows rows = {};
-    const Animal animal = make_animal(p, p->standard_mass_g);
+    PlaceRowCache cache = {};
+    const Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
         return;
     const BodyInputs inputs = default_body_inputs();
-    const BehaviourRules rules = make_behaviour_rules(p, &animal, &places);
+    const BehaviourRules rules = make_behaviour_rules(pars, &animal, &places);
     if (failed())
         return;
     Place current = {};
@@ -685,7 +692,7 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
         return;
     }
     const Place chosen =
-        choose_place(&rules, &memory, &animal, &inputs, &places, &rows, (s32)hour, times->values[hour],
+        choose_place(&rules, &memory, &animal, &inputs, &places, &cache, (s32)hour, times->values[hour],
                      times->values[hour + 1], temperature_core_C, body_mass_kg, &current, time_since_contact_s, 0);
     if (failed())
         return;
@@ -707,7 +714,7 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
         if (retreat)
         {
             append_format(&label, "retreat_%s%gcm", o->place.microhabitat.shaded_ground ? "shade_" : "open_",
-                          climate.depths_cm.values[o->place.microhabitat.node]);
+                          climate.depths_cm.values[o->place.microhabitat.soil_node]);
         }
         else
         {
@@ -750,7 +757,7 @@ extern "C" int ectophys_explain_behaviour(EctophysCall *call, int64_t hour, doub
                                           double body_mass_kg, const char *microhabitat, double shade_percent,
                                           double water_depth_fraction, double time_since_contact_s)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     clear_result(call);
     Arena decision = {}; // the decision's temporary memory: the steps, in the call's arena, outlive it
@@ -759,12 +766,12 @@ extern "C" int ectophys_explain_behaviour(EctophysCall *call, int64_t hour, doub
     free_arena(&decision);
     if (failed())
         clear_result(call);
-    return finish(call);
+    return leave_call(call);
 }
 
 extern "C" int ectophys_parameter_table(EctophysCall *call)
 {
-    if (!start(call))
+    if (!enter_call(call))
         return 1;
     clear_result(call);
     Arena *arena = &call->arena;
@@ -786,7 +793,7 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     for (u64 j = 0; j < array_count(names); ++j)
         add_texts(call, names[j], fields[j]);
     call->row_count = rows;
-    return finish(call);
+    return leave_call(call);
 }
 
 // ---- the result ----

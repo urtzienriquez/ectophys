@@ -5,17 +5,17 @@
 
 #include "constants.h"
 
-static f64 uptake_conductance(const Parameters *p, f64 temperature_core_C)
+static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)
 {
     // Tracy Fig. 13: K_cold at T_c <= T_cold, K_warm at T_c >= T_warm, linear in between
-    const f64 cold = p->uptake_cold_C;
-    const f64 warm = p->uptake_warm_C;
+    const f64 cold = pars->uptake_cold_C;
+    const f64 warm = pars->uptake_warm_C;
     if (temperature_core_C <= cold)
-        return p->uptake_conductance_cold;
+        return pars->uptake_conductance_cold;
     if (temperature_core_C >= warm)
-        return p->uptake_conductance_warm;
+        return pars->uptake_conductance_warm;
     const f64 weight = (temperature_core_C - cold) / (warm - cold);
-    return p->uptake_conductance_cold + weight * (p->uptake_conductance_warm - p->uptake_conductance_cold);
+    return pars->uptake_conductance_cold + weight * (pars->uptake_conductance_warm - pars->uptake_conductance_cold);
 }
 
 static f64 scaled_erfc(f64 x)
@@ -34,29 +34,29 @@ static f64 scaled_erfc(f64 x)
     return sum / (x * sqrt(pi));
 }
 
-static SoilProperties campbell_soil_hydraulics(const Parameters *p, f64 soil_water_potential_J_kg)
+static SoilProperties campbell_soil_hydraulics(const Parameters *pars, f64 soil_water_potential_J_kg)
 {
     SoilProperties soil = {};
     // theta_sat = 1 - rho_bulk / rho_mineral
-    const f64 saturated_water_content = 1.0 - p->soil_bulk_density_Mg_m3 / p->soil_mineral_density_Mg_m3;
-    const f64 air_entry = -fabs(p->soil_air_entry_J_kg); // psi_e
-    const f64 b = p->soil_campbell_b;
+    const f64 saturated_water_content = 1.0 - pars->soil_bulk_density_Mg_m3 / pars->soil_mineral_density_Mg_m3;
+    const f64 air_entry = -fabs(pars->soil_air_entry_J_kg); // psi_e
+    const f64 b = pars->soil_campbell_b;
     // saturated above the air-entry potential: psi = min(Psi_soil, psi_e)
     const f64 potential = minimum(soil_water_potential_J_kg, air_entry);
     const f64 ratio = air_entry / potential; // psi_e / psi <= 1
     // Campbell (1985); Campbell and Norman (1998):
     //   theta_soil = theta_sat (psi_e / psi)^(1/b),  k_soil = K_sat (psi_e / psi)^(2 + 3/b)
     soil.water_content = saturated_water_content * pow(ratio, 1.0 / b);
-    soil.conductivity = p->soil_saturated_conductivity_kg_s_m3 * pow(ratio, 2.0 + 3.0 / b);
+    soil.conductivity = pars->soil_saturated_conductivity_kg_s_m3 * pow(ratio, 2.0 + 3.0 / b);
     // Tracy Eq. I-9 (p. 326): D = k_soil d Psi / d theta (theta in g/cm3); evaluated with theta in
     // m3/m3 and Campbell's d psi / d theta = b |psi| / theta:  D = k_soil b |psi| / (rho_w theta_soil)
     soil.diffusivity = soil.conductivity * b * fabs(potential) / (1000.0 * soil.water_content);
     return soil;
 }
 
-static SoilUptake soil_water_uptake(const Parameters *p, const ModelOptions *o, const BodyGeometry *geometry,
+static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
                                     const Conditions *conditions, f64 time_since_contact_s,
-                                    f64 body_water_potential_J_kg, f64 temperature_core_C)
+                                    f64 water_potential_body_J_kg, f64 temperature_core_C)
 {
     SoilUptake result = {0.0, 0.0, 0.0, 0.0, 0.0};
     if (isnan(conditions->soil_water_potential_J_kg))
@@ -66,9 +66,9 @@ static SoilUptake soil_water_uptake(const Parameters *p, const ModelOptions *o, 
     f64 diffusivity = conditions->soil_diffusivity_m2_s;
     if (isnan(k_soil) || isnan(diffusivity))
     {
-        if (o->soil_hydraulics == SoilHydraulics_campbell)
+        if (opts->soil_hydraulics == SoilHydraulics_campbell)
         {
-            const SoilProperties soil = campbell_soil_hydraulics(p, conditions->soil_water_potential_J_kg);
+            const SoilProperties soil = campbell_soil_hydraulics(pars, conditions->soil_water_potential_J_kg);
             if (isnan(k_soil))
                 k_soil = soil.conductivity;
             if (isnan(diffusivity))
@@ -87,19 +87,19 @@ static SoilUptake soil_water_uptake(const Parameters *p, const ModelOptions *o, 
 
     // r0, "the effective radius of the frog surface" (App. I); Eq. 2 uses r0 = (A_v / (2 pi))^(1/2);
     // disk (default, reproduces Table 6): pi r0^2 = A_v
-    if (o->uptake_radius == UptakeRadius_disk)
+    if (opts->uptake_radius == UptakeRadius_disk)
     {
-        result.contact_radius_m = sqrt(geometry->contact_area / pi);
+        result.contact_radius_m = sqrt(geometry->contact_area_m2 / pi);
     }
     else
     {
-        result.contact_radius_m = sqrt(geometry->contact_area / (2.0 * pi));
+        result.contact_radius_m = sqrt(geometry->contact_area_m2 / (2.0 * pi));
     }
     const f64 r0 = result.contact_radius_m;
     if (!(r0 > 0.0))
         return result; // no contact: no uptake
-    const f64 k_frog = uptake_conductance(p, temperature_core_C);
-    const f64 potential_difference = conditions->soil_water_potential_J_kg - body_water_potential_J_kg;
+    const f64 k_frog = uptake_conductance(pars, temperature_core_C);
+    const f64 potential_difference = conditions->soil_water_potential_J_kg - water_potential_body_J_kg;
     // skin resistance 1 / (2 pi r0^2 K_frog)
     const f64 skin_resistance = 1.0 / (2.0 * pi * r0 * r0 * k_frog);
 

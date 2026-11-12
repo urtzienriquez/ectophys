@@ -70,7 +70,7 @@ static SimulationResult run_simulation(const LifeCycle *cycle, const Environment
     }
     SimulationResult result = {};
     result.arena = arena;
-    const RunMode mode = (RunMode)choose("mode", cycle->stages[0].mode, run_mode_names, RunMode_count, "");
+    const RunMode mode = (RunMode)choose_option("mode", cycle->stages[0].mode, run_mode_names, RunMode_count, "");
     if (failed())
         return {};
     RunEnvironment from_table = {};
@@ -85,7 +85,7 @@ static SimulationResult run_simulation(const LifeCycle *cycle, const Environment
     }
     else
     {
-        if (changes(cycle))
+        if (cycle_changes(cycle))
         {
             fail("mode given runs one animal: no stages or periods");
             return {};
@@ -99,8 +99,8 @@ static SimulationResult run_simulation(const LifeCycle *cycle, const Environment
 
 inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimate *microclimate, Arena *arena)
 {
-    const Parameters *parameters = &cycle->stages[0];
-    const RunMode mode = (RunMode)choose("mode", parameters->mode, run_mode_names, RunMode_count, "");
+    const Parameters *pars = &cycle->stages[0];
+    const RunMode mode = (RunMode)choose_option("mode", pars->mode, run_mode_names, RunMode_count, "");
     if (failed())
         return {};
     if (mode == RunMode_given)
@@ -108,18 +108,18 @@ inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimat
         fail("a run from a microclimate must be in mode transient or steady_state");
         return {};
     }
-    check_life_cycle(cycle, climate_hours(microclimate));
+    check_life_cycle(cycle, climate_hour_count(microclimate));
     if (failed())
         return {};
     SimulationResult result = {};
     result.arena = arena;
-    const ModelOptions options = resolve_options(parameters);
-    const PondWater water = {options.water_properties};
+    const ModelOptions opts = resolve_options(pars);
+    const PondWater water = {opts.water_properties};
     PlaceConditions places = make_place_conditions(microclimate, &water, arena);
-    places.wet_ground = options.wet_ground;
-    if (drinks(cycle, false) || options.wet_ground == WetGround_water_available)
+    places.wet_ground = opts.wet_ground;
+    if (drinks(cycle, false) || opts.wet_ground == WetGround_water_available)
     {
-        places.drinking_surface = surface_drinking_water(parameters, microclimate, arena);
+        places.drinking_surface = surface_drinking_water(pars, microclimate, arena);
         if (failed())
             return {};
     }
@@ -138,13 +138,13 @@ inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimat
     return result;
 }
 
-inline SimulationResult run_simulation(const Parameters *parameters, const EnvironmentTable *environment, Arena *arena)
+inline SimulationResult run_simulation(const Parameters *pars, const EnvironmentTable *environment, Arena *arena)
 {
-    const LifeCycle cycle = single_animal(parameters);
+    const LifeCycle cycle = single_set_cycle(pars);
     return run_simulation(&cycle, environment, arena);
 }
 
-static SimulationResult body_geometry(const Parameters *p, const Numbers *standard_masses_g, Arena *arena)
+static SimulationResult run_body_geometry(const Parameters *pars, const Numbers *standard_masses_g, Arena *arena)
 {
     SimulationResult out = {};
     out.arena = arena;
@@ -154,24 +154,24 @@ static SimulationResult body_geometry(const Parameters *p, const Numbers *standa
         "silhouette_parallel_cm2", "volume_cm3",           "core_to_skin_W_K",       "substrate_to_core_W_K"};
     for (u64 i = 0; i < array_count(names); ++i)
         out.columns[out.column_count++] = names[i];
-    const ModelOptions o = resolve_options(p);
+    const ModelOptions opts = resolve_options(pars);
     const f64 cm2 = 1.0 / square_metres_per_square_centimetre;
     for (u64 mass_index = 0; mass_index < standard_masses_g->count; ++mass_index)
     {
         f64 mass = standard_masses_g->values[mass_index];
-        const BodyGeometry g = compute_body_geometry(p, &o, mass);
+        const BodyGeometry geometry = compute_body_geometry(pars, &opts, mass);
         const f64 row[] = {mass,
-                           g.total_area * cm2,
-                           g.contact_area * cm2,
-                           g.exposed_area * cm2,
-                           g.core_area * cm2,
-                           g.characteristic_length / metres_per_centimetre,
-                           silhouette_area(p, &o, &g, 0.0) * cm2,
-                           g.silhouette_normal * cm2,
-                           g.silhouette_parallel * cm2,
-                           g.volume * 1e6,
-                           g.core_to_skin_conductance,
-                           substrate_to_core_conductance(p, &o, &g, p->substrate_conductivity_W_m_K)};
+                           geometry.total_area_m2 * cm2,
+                           geometry.contact_area_m2 * cm2,
+                           geometry.exposed_area_m2 * cm2,
+                           geometry.core_area_m2 * cm2,
+                           geometry.characteristic_length_m / metres_per_centimetre,
+                           silhouette_area(pars, &opts, &geometry, 0.0) * cm2,
+                           geometry.silhouette_normal_m2 * cm2,
+                           geometry.silhouette_parallel_m2 * cm2,
+                           geometry.volume_m3 * 1e6,
+                           geometry.core_to_skin_conductance_W_K,
+                           substrate_to_core_conductance(pars, &opts, &geometry, pars->substrate_conductivity_W_m_K)};
         for (u64 j = 0; j < array_count(row); ++j)
             append(arena, &out.cells, row[j]);
     }
@@ -181,7 +181,7 @@ static SimulationResult body_geometry(const Parameters *p, const Numbers *standa
     return out;
 }
 
-static SimulationResult core_from_skin(const Parameters *p, const EnvironmentTable *environment, Arena *arena)
+static SimulationResult run_core_from_skin(const Parameters *pars, const EnvironmentTable *environment, Arena *arena)
 {
     SimulationResult out = {};
     out.arena = arena;
@@ -191,17 +191,18 @@ static SimulationResult core_from_skin(const Parameters *p, const EnvironmentTab
         out.columns[out.column_count++] = names[i];
     for (u64 i = 0; i < environment->row_count; ++i)
     {
-        const Conditions *c = &environment->rows[i];
-        if (isnan(c->temperature_skin_C))
+        const Conditions *conditions = &environment->rows[i];
+        if (isnan(conditions->temperature_skin_C))
         {
             fail("core_from_skin needs temperature_skin_C in every row");
             return {};
         }
-        const f64 mass = row_or_default(c->standard_mass_g, p->standard_mass_g);
-        const f64 hydration = row_or_default(c->hydration, p->hydration_initial);
-        const Animal animal = make_animal(p, mass);
-        const f64 row[] = {c->time_s, mass, c->temperature_skin_C, c->temperature_substrate_C,
-                           core_from_skin(&animal, c, c->temperature_skin_C, hydration, &animal.default_posture)};
+        const f64 mass = row_or_default(conditions->standard_mass_g, pars->standard_mass_g);
+        const f64 hydration = row_or_default(conditions->hydration, pars->hydration_initial);
+        const Animal animal = make_animal(pars, mass);
+        const f64 row[] = {
+            conditions->time_s, mass, conditions->temperature_skin_C, conditions->temperature_substrate_C,
+            core_from_skin(&animal, conditions, conditions->temperature_skin_C, hydration, &animal.default_posture)};
         for (u64 j = 0; j < array_count(row); ++j)
             append(arena, &out.cells, row[j]);
     }

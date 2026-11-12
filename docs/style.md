@@ -23,6 +23,23 @@ Performance gives the rules that keep the model fast.
   (`NamedColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
   `conditions_member`, and a pointer to a container is named for what it is (`given`, `cache`,
   `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
+- Parameters and locals are named for what they are, the same in the declaration and the
+  definition, not by one letter: `budget`, `decision`, `hour_state`, and `pars` and `opts` for
+  the parameters and the options, which are everywhere. A symmetric pair stays `a` and `b`, and
+  the state of an integration `y`.
+- A quantity is named as the columns are, quantity then place then unit (`temperature_air_C`,
+  `humidity_skin_percent`, `vapour_density_air`), and a field with a unit carries it
+  (`total_area_m2`, `initial_step_s`, `start_time_s`).
+- A count is `..._count` (`node_count`, `refill_count`), a bound `max_...` (`max_ode_states`).
+- A function that answers yes or no reads as a question: `is_`, `has_`, `can_`, or a verb in
+  the third person (`is_better`, `meets_targets`, `forages`, `cycle_changes`).
+- A name at file scope is seen by the whole program (the unity build), so it names its topic
+  (`DebVariable`, `OptionSearch`, `advance_energy_budget`, `deb_masses`), and one name does not
+  serve two meanings: `run_core_from_skin` is the calculation, `core_from_skin` the equation; a
+  `Microhabitat` is called `microhabitat`, a `Place` `place`.
+- A field keeps the name of the input it holds even where another word would be clearer
+  (`water_depth_cm` of the microclimate, `body_state`, the fields of `BodyState`), so that it
+  can be traced to what the user wrote.
 
 ## Types and the C library
 
@@ -106,7 +123,7 @@ Performance gives the rules that keep the model fast.
   Where another value is the default, the code that makes the struct gives it
   (`default_parameters()`, `default_solver_options()`, `no_skin_guess`); structs have no default
   member initialisers. The parameters' defaults are in their one list (`parameters/parameter_list.h`).
-- Six locals of the inner loop are not zeroed, each with a comment saying so: `Fluxes f` and
+- Six locals of the inner loop are not zeroed, each with a comment saying so: `Fluxes result` and
   `limb_inputs` and `water_inputs` in `fluxes()` (`balance/heat_water_balance.cpp`), and `s`,
   `recent[3]` and `result` in the skin balance (`balance/skin_balance.cpp`). Zeroing them cost
   about 6% of a lizard's year (measured, by file). Every field they hold is set before it is
@@ -119,7 +136,7 @@ Performance gives the rules that keep the model fast.
   a microclimate, the rows and times of an environment table, a list parameter), or the
   struct that holds it when it has a natural bound: then it is a fixed array and its count
   (`Parameters stages[Stage_count]`, `BodyState body_states[16]`, the states of the
-  integrator, `ode_states_most = 16`). A bound is checked where the array is filled, with an
+  integrator, `max_ode_states = 16`). A bound is checked where the array is filled, with an
   error that names it (`body_states: at most 14 states`). No `std::vector`, no `std::array`.
 - An array that grows while it is filled is an `F64List` (values, count, capacity): when full,
   its values move to an array twice as long in the same arena (the rows of a result, a column
@@ -158,8 +175,8 @@ Performance gives the rules that keep the model fast.
   `ModelOptions` (`soil_hydraulics`: `SoilHydraulics`, `soil_hydraulics_names`; a list in the
   singular, `refuges`: `Refuge`). Where that name is taken, a comment says why it differs
   (`IntegrationMethod`, the integrator's word for the setting `solver`).
-- A text is resolved once, before the run, by `choose()`, which also writes the error that lists
-  the allowed values; the run switches on enums, never on text. A new value is one entry and a case.
+- A text is resolved once, before the run, by `choose_option()`, which also writes the error that
+  lists the allowed values; the run switches on enums, not text. A new value is an entry and a case.
 - A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value
   that has no case. A case that cannot happen (`MicrohabitatKind_count`, a value the callers
   exclude) is listed too, with `assert(false && "...")` and the same result as before, so that
@@ -175,8 +192,8 @@ Performance gives the rules that keep the model fast.
   the object itself, not a copy, and a pointer can say "not given" (`0`, as in C; no
   `nullptr`). The machine code is the same as with references.
 - No references anywhere else either: a name for a part of something is a pointer to it
-  (`const Parameters *p = parameters_in(animal, posture);`, `f64 *h = &s->step;`), so that `->`
-  and `*` show at every use that the value lives elsewhere.
+  (`const Parameters *pars = parameters_in(animal, posture);`, `f64 *h = &integrator->step;`),
+  so that `->` and `*` show at every use that the value lives elsewhere.
 - Loops count: `for (u64 i = 0; i < count; ++i)`, with the element named at the top of the body
   where it helps (`const BodyState *state = &states[i];`), never `for (x : xs)`. A list written
   in place is a local array (`const s64 nodes[] = {...}`) counted with `array_count()`

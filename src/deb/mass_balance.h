@@ -42,7 +42,7 @@ struct MassBalance
     f64 enthalpy_organic[4];        // h of X, V, E, P
     f64 enthalpy_nitrogen_waste;
 };
-static MassBalance make_mass_balance(const Parameters *parameters);
+static MassBalance make_mass_balance(const Parameters *pars);
 // Fluxes over an interval (or rates, with all inputs per unit time).
 static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64 reserve_change_J,
                               f64 structure_change_cm3);

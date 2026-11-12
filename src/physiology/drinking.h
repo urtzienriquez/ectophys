@@ -38,20 +38,20 @@ struct DrinkingWeather
 };
 
 // Water available at the surface each hour (0-1), in the arena.
-static Numbers drinking_water_by_hour(const Parameters *parameters, const ModelOptions *options,
-                                      const DrinkingWeather *weather, Arena *arena);
+static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions *opts, const DrinkingWeather *weather,
+                                      Arena *arena);
 
 // The water to drink of every row of a table at the usual place: at the surface by
 // drinking_water, in the water 1, in a retreat 0.
-static Numbers table_drinking_water(const Parameters *parameters, const EnvironmentTable *table, Arena *arena);
+static Numbers table_drinking_water(const Parameters *pars, const EnvironmentTable *table, Arena *arena);
 // The water to drink at the surface of a microclimate every hour (the ground: the open soil
 // surface).
-static Numbers surface_drinking_water(const Parameters *parameters, const Microclimate *climate, Arena *arena);
+static Numbers surface_drinking_water(const Parameters *pars, const Microclimate *climate, Arena *arena);
 
 // Whether the animal drinks in the coming hour.
-static bool drinking_thirsty(const Parameters *parameters, bool was_thirsty, f64 hydration, f64 temperature_core_C);
+static bool drinking_thirsty(const Parameters *pars, bool was_thirsty, f64 hydration, f64 temperature_core_C);
 
 // m_d (kg/s), drinking = "rate".
-static f64 drinking_kg_s(const Parameters *parameters, f64 available, f64 hydration, f64 standard_mass_kg);
+static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f64 standard_mass_kg);
 
 #endif

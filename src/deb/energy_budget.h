@@ -68,18 +68,18 @@ struct DebState
     f64 ageing_acceleration; // q (1/d2)
     f64 hazard_per_d;        // h (1/d)
     f64 survival;            // S
-    f64 eggs;                // laid since the start
-    f64 clutches;
+    f64 eggs_laid;           // laid since the start
+    f64 clutches_laid;
     f64 reproduction_released_J; // released since the start (deb_reproduction continuous)
     bool starved;                // e fell below 0.1
     // reproduction.h: season (season_opened_day: the day a calendar start opened it, else 0),
     // mean body temperature of the cues, batch buffer E_B, pregnancy (litter energy, number of
     // young, and one young's E, L, E_H)
-    bool in_season, season_set;
+    bool in_season, season_initialised;
     s32 season_opened_day;
     f64 temperature_mean_C;
     f64 batch_J;
-    f64 lambda;
+    f64 season_fraction; // lambda, the fraction of the year in the breeding season (deb_lambda)
     bool buffer_exhausted;
     bool pregnant;
     f64 litter_J;
@@ -89,16 +89,17 @@ struct DebState
 
 static DebState default_deb_state()
 {
-    DebState s = {};
-    s.survival = 1.0;
-    s.in_season = true;
-    s.temperature_mean_C = NAN;
-    s.lambda = 1.0;
-    return s;
+    DebState state = {};
+    state.survival = 1.0;
+    state.in_season = true;
+    state.temperature_mean_C = NAN;
+    state.season_fraction = 1.0;
+    return state;
 }
 
-// What happened over a step (totals), or the rates at a moment (per physiological day).
-struct DebStep
+// The flows of the energy budget: in J over a step (advance_energy_budget), or in J per physiological day at a
+// moment (deb_flows_per_day).
+struct DebFlows
 {
     f64 assimilation_J;         // p_A
     f64 food_eaten_J;           // into the stomach (or processed, without one)
@@ -119,9 +120,9 @@ struct DebMasses
 };
 
 // f = deb_f X / (X + deb_K) (Holling type II)
-static f64 functional_response(const Parameters *p, f64 food_density)
+static f64 functional_response(const Parameters *pars, f64 food_density)
 {
-    return isinf(food_density) ? p->deb_f : p->deb_f * food_density / (food_density + p->deb_K);
+    return isinf(food_density) ? pars->deb_f : pars->deb_f * food_density / (food_density + pars->deb_K);
 }
 
 #define DEB_MODEL_VALUES(X) X(DebModel, std) X(DebModel, romoli) // deb_model (the setting deb)
@@ -153,7 +154,7 @@ const char *const deb_start_names[] = {DEB_START_VALUES(OPTION_NAME)};
 struct BatchFilling
 {
     bool on;
-    f64 lambda, step_d;
+    f64 season_fraction, step_d;
 };
 
 const BatchFilling no_batch_filling = {false, 1.0, 0.0};
@@ -184,45 +185,53 @@ struct EnergyBudget
     ReproductionRules reproduction;
 };
 
-static EnergyBudget make_energy_budget(const Parameters *parameters);
+static EnergyBudget make_energy_budget(const Parameters *pars);
 
 static f64 temperature_correction(const EnergyBudget *budget, f64 temperature_C); // c_T
 // the initial state of deb_start
-static DebState initial_state(const EnergyBudget *budget);
+static DebState initial_deb_state(const EnergyBudget *budget);
 // Advances by tau physiological days; correction is the step's mean c_T (for ageing),
 // temperature_C for romoli's kappa(T). Returns the step's totals.
-static DebStep advance(const EnergyBudget *budget, DebState *state, f64 tau_d, bool foraging, f64 correction,
-                       f64 food_f, f64 temperature_C);
+static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *state, f64 tau_d, bool foraging,
+                                      f64 correction, f64 food_f, f64 temperature_C);
 // Rates per physiological day.
-static DebStep rates_at(const EnergyBudget *budget, const DebState *state, bool foraging, f64 food_f,
-                        f64 temperature_C);
+static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *state, bool foraging, f64 food_f,
+                                  f64 temperature_C);
 // A clutch, a birth or the males' release (reproduction.h). Returns whether it happened.
 static bool spawn(const EnergyBudget *budget, DebState *state);
-static s32 life_stage_index(const EnergyBudget *budget, const DebState *state); // 0 embryo, 1 juvenile, 2 adult
-static DebMasses masses(const EnergyBudget *budget, const DebState *state);
+// the stage of the energy budget by maturity (Stage, animal/life_cycle.h, adds the larva)
+enum DebStage : u32
+{
+    DebStage_embryo,
+    DebStage_juvenile,
+    DebStage_adult,
+    DebStage_count
+};
+static DebStage deb_stage(const EnergyBudget *budget, const DebState *state);
+static DebMasses deb_masses(const EnergyBudget *budget, const DebState *state);
 
-static bool has_batch(const EnergyBudget *b)
+static bool has_batch(const EnergyBudget *budget)
 {
-    return b->reproduction.batch == BatchRule_pecquerie;
+    return budget->reproduction.batch == BatchRule_pecquerie;
 }
-static bool viviparous(const EnergyBudget *b)
+static bool is_viviparous(const EnergyBudget *budget)
 {
-    return b->reproduction.mode == ReproductionMode_viviparous;
+    return budget->reproduction.mode == ReproductionMode_viviparous;
 }
-static bool continuous_reproduction(const EnergyBudget *b)
+static bool continuous_reproduction(const EnergyBudget *budget)
 {
-    return b->reproduction.continuous;
+    return budget->reproduction.continuous;
 }
 // deb_ageing_death = median: dies when S < 0.5, the median life span (DEBtool get_t50_s;
 // Kooijman 2010, section 6.1).
-static bool died_of_ageing(const EnergyBudget *b, const DebState *s)
+static bool died_of_ageing(const EnergyBudget *budget, const DebState *state)
 {
-    return b->ageing_death == AgeingDeath_median && s->survival < 0.5;
+    return budget->ageing_death == AgeingDeath_median && state->survival < 0.5;
 }
 // A viviparous embryo develops in its mother, at her body temperature.
-static bool carried_by_mother(const EnergyBudget *b, const DebState *s)
+static bool carried_by_mother(const EnergyBudget *budget, const DebState *state)
 {
-    return viviparous(b) && life_stage_index(b, s) == 0;
+    return is_viviparous(budget) && deb_stage(budget, state) == DebStage_embryo;
 }
 
 #endif

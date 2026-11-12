@@ -5,13 +5,13 @@
 
 #include "../physics/constants.h"
 
-static f64 water_potential(const Parameters *p, const ModelOptions *o, f64 hydration)
+static f64 water_potential(const Parameters *pars, const ModelOptions *opts, f64 hydration)
 {
-    if (o->water_potential == WaterPotential_specific_hydration)
+    if (opts->water_potential == WaterPotential_specific_hydration)
     {
         // NicheMapR: d(Psi) = d(m) / (s m) from theta = 1: Psi = Psi_full + ln(theta) / s
         const f64 potential =
-            p->water_potential_full_J_kg + log(maximum(hydration, 1e-6)) / p->specific_hydration_per_J_kg;
+            pars->water_potential_full_J_kg + log(maximum(hydration, 1e-6)) / pars->specific_hydration_per_J_kg;
         return minimum(potential, 0.0);
     }
     // Tracy Eq. 19, printed: Psi_frog = -0.000284802 theta^3 + 0.0773427 theta^2 - 7.03223 theta
@@ -21,9 +21,9 @@ static f64 water_potential(const Parameters *p, const ModelOptions *o, f64 hydra
     const f64 percent = minimum(hydration * 100.0, 100.0);
     f64 suction_bars = 0.0;
     f64 power = 1.0;
-    for (u64 coefficient_index = 0; coefficient_index < p->water_potential_polynomial.count; ++coefficient_index)
+    for (u64 coefficient_index = 0; coefficient_index < pars->water_potential_polynomial.count; ++coefficient_index)
     {
-        f64 coefficient = p->water_potential_polynomial.values[coefficient_index];
+        f64 coefficient = pars->water_potential_polynomial.values[coefficient_index];
         suction_bars += coefficient * power;
         power *= percent;
     }

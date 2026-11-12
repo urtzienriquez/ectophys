@@ -16,7 +16,8 @@
 #define OPTION_VALUE(type, name) type##_##name,
 #define OPTION_NAME(type, name) #name,
 // the index of `text` in names, or fails listing them (`also`: names the caller accepts first, as "auto, ")
-static u32 choose(const char *parameter, const char *text, const char *const *names, u64 count, const char *also);
+static u32 choose_option(const char *parameter, const char *text, const char *const *names, u64 count,
+                         const char *also);
 
 #define SHAPE_VALUES(X) X(Shape, allometric) X(Shape, cylinder) X(Shape, ellipsoid)
 enum Shape : u32
@@ -264,10 +265,10 @@ static BodyState default_body_state()
 }
 
 // Values of an enum, each once, in the order given.
-const u64 option_list_most = 16;
+const u64 max_option_values = 16;
 struct OptionList
 {
-    u32 values[option_list_most];
+    u32 values[max_option_values];
     u64 count;
 };
 
@@ -310,7 +311,7 @@ struct ModelOptions
     BodyState body_states[16];
     u64 body_state_count;
     u64 body_state;
-    u64 pressed_state;
+    u64 pressed_body_state;
 };
 
 static bool has(const OptionList *list, u32 value)
@@ -322,15 +323,15 @@ static bool has(const OptionList *list, u32 value)
 }
 
 // Fails on an unknown value or choices that do not go together.
-static ModelOptions resolve_options(const Parameters *parameters);
+static ModelOptions resolve_options(const Parameters *pars);
 
 // Fails naming the field that is wrong.
-static BodyState parse_body_state(const char *text_text);
+static BodyState parse_body_state(const char *text);
 
 // Whether the orientation to the sun changes the silhouette.
-static bool orientation_matters(const ModelOptions *o)
+static bool orientation_matters(const ModelOptions *opts)
 {
-    return o->shape != Shape_allometric || o->silhouette != Silhouette_zenith;
+    return opts->shape != Shape_allometric || opts->silhouette != Silhouette_zenith;
 }
 
 #endif

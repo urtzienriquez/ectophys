@@ -88,8 +88,8 @@ static void append_numbers(TextBuilder *out, const Numbers *list)
     }
 }
 
-typedef void SetFunction(Parameters *p, const char *key, const char *value, Arena *arena);
-typedef void GetFunction(const Parameters *p, TextBuilder *out);     // writes the value at the end of out
+typedef void SetFunction(Parameters *pars, const char *key, const char *value, Arena *arena);
+typedef void GetFunction(const Parameters *pars, TextBuilder *out);  // writes the value at the end of out
 typedef bool SameFunction(const Parameters *a, const Parameters *b); // the values are equal
 
 // equal lists of numbers (exactly, not as their text)
@@ -98,7 +98,7 @@ static bool same_numbers(const Numbers *a, const Numbers *b)
     return a->count == b->count && (a->count == 0 || memcmp(a->values, b->values, a->count * sizeof(f64)) == 0);
 }
 
-struct Entry
+struct ParameterEntry
 {
     const char *name;
     const char *type; // number, numbers, flag, text or texts (a list of names)
@@ -113,57 +113,57 @@ struct Entry
 // generated from the list: entry_set_<name> reads the text of a value into the member,
 // entry_get_<name> writes the member as text
 #define NUMBER(name, kind, group, text, ...)                                                                           \
-    static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *)                                 \
+    static void entry_set_##name(Parameters *pars, const char *k, const char *v, Arena *)                              \
     {                                                                                                                  \
-        p->name = to_number(k, v, isinf((f64)(__VA_ARGS__)));                                                          \
+        pars->name = to_number(k, v, isinf((f64)(__VA_ARGS__)));                                                       \
     }                                                                                                                  \
-    static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
-        append_text(out, number_text(p->name).chars);                                                                  \
+        append_text(out, number_text(pars->name).chars);                                                               \
     }                                                                                                                  \
     static bool entry_same_##name(const Parameters *a, const Parameters *b)                                            \
     {                                                                                                                  \
         return a->name == b->name;                                                                                     \
     }
 #define FLAG(name, kind, group, text, ...)                                                                             \
-    static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *)                                 \
+    static void entry_set_##name(Parameters *pars, const char *k, const char *v, Arena *)                              \
     {                                                                                                                  \
-        p->name = to_bool(k, v);                                                                                       \
+        pars->name = to_bool(k, v);                                                                                    \
     }                                                                                                                  \
-    static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
-        append_text(out, p->name ? "true" : "false");                                                                  \
+        append_text(out, pars->name ? "true" : "false");                                                               \
     }
 #define TEXT(name, kind, group, text, ...)                                                                             \
-    static void entry_set_##name(Parameters *p, const char *, const char *v, Arena *arena)                             \
+    static void entry_set_##name(Parameters *pars, const char *, const char *v, Arena *arena)                          \
     {                                                                                                                  \
-        p->name = copy_text(arena, v);                                                                                 \
+        pars->name = copy_text(arena, v);                                                                              \
     }                                                                                                                  \
-    static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
-        append_text(out, p->name);                                                                                     \
+        append_text(out, pars->name);                                                                                  \
     }
 #define NUMBERS(name, kind, group, text, ...)                                                                          \
-    static void entry_set_##name(Parameters *p, const char *k, const char *v, Arena *arena)                            \
+    static void entry_set_##name(Parameters *pars, const char *k, const char *v, Arena *arena)                         \
     {                                                                                                                  \
-        p->name = to_numbers(k, v, arena);                                                                             \
+        pars->name = to_numbers(k, v, arena);                                                                          \
     }                                                                                                                  \
-    static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
-        append_numbers(out, &p->name);                                                                                 \
+        append_numbers(out, &pars->name);                                                                              \
     }                                                                                                                  \
     static bool entry_same_##name(const Parameters *a, const Parameters *b)                                            \
     {                                                                                                                  \
         return same_numbers(&a->name, &b->name);                                                                       \
     }
 #define TEXTS(name, kind, group, text, ...)                                                                            \
-    static void entry_set_##name(Parameters *p, const char *, const char *v, Arena *arena)                             \
+    static void entry_set_##name(Parameters *pars, const char *, const char *v, Arena *arena)                          \
     {                                                                                                                  \
-        p->name = to_texts(v, arena);                                                                                  \
+        pars->name = to_texts(v, arena);                                                                               \
     }                                                                                                                  \
-    static void entry_get_##name(const Parameters *p, TextBuilder *out)                                                \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
-        append_texts(out, &p->name);                                                                                   \
+        append_texts(out, &pars->name);                                                                                \
     }
 #define FIELD(type, name, ...)
 #define ENTRY(name, kind, type, group, text, set, get)
@@ -177,20 +177,20 @@ struct Entry
 #undef ENTRY
 
 // the keys whose value is not one member (ENTRY in parameter_list.h)
-static void set_regulation(Parameters *p, const char *k, const char *v, Arena *arena)
+static void set_regulation(Parameters *pars, const char *k, const char *v, Arena *arena)
 {
-    p->thermoregulation = p->hydroregulation = false;
+    pars->thermoregulation = pars->hydroregulation = false;
     const TextList needs = to_texts(v, arena);
     for (u64 need_index = 0; need_index < needs.count; ++need_index)
     {
         const char *need = needs.texts[need_index];
         if (same_text(need, "temperature"))
         {
-            p->thermoregulation = true;
+            pars->thermoregulation = true;
         }
         else if (same_text(need, "water"))
         {
-            p->hydroregulation = true;
+            pars->hydroregulation = true;
         }
         else
         {
@@ -200,47 +200,47 @@ static void set_regulation(Parameters *p, const char *k, const char *v, Arena *a
     }
 }
 
-static void get_regulation(const Parameters *p, TextBuilder *out)
+static void get_regulation(const Parameters *pars, TextBuilder *out)
 {
-    append_text(out, p->thermoregulation && p->hydroregulation ? "temperature, water"
-                     : p->thermoregulation                     ? "temperature"
-                     : p->hydroregulation                      ? "water"
-                                                               : "");
+    append_text(out, pars->thermoregulation && pars->hydroregulation ? "temperature, water"
+                     : pars->thermoregulation                        ? "temperature"
+                     : pars->hydroregulation                         ? "water"
+                                                                     : "");
 }
 
-static void set_deb(Parameters *p, const char *k, const char *v, Arena *)
+static void set_deb(Parameters *pars, const char *k, const char *v, Arena *)
 {
     if (!same_text(v, "none") && !same_text(v, "std") && !same_text(v, "romoli"))
     {
         fail("%s must be none, std or romoli: %s", k, v);
         return;
     }
-    p->deb = !same_text(v, "none");
-    p->deb_model = same_text(v, "romoli") ? "romoli" : "std"; // literals: no copy needed
+    pars->deb = !same_text(v, "none");
+    pars->deb_model = same_text(v, "romoli") ? "romoli" : "std"; // literals: no copy needed
 }
 
-static void get_deb(const Parameters *p, TextBuilder *out)
+static void get_deb(const Parameters *pars, TextBuilder *out)
 {
-    append_text(out, p->deb ? p->deb_model : "none");
+    append_text(out, pars->deb ? pars->deb_model : "none");
 }
 
-static void set_feeding(Parameters *p, const char *k, const char *v, Arena *)
+static void set_feeding(Parameters *pars, const char *k, const char *v, Arena *)
 {
     if (!same_text(v, "direct") && !same_text(v, "stomach"))
     {
         fail("%s must be direct or stomach: %s", k, v);
         return;
     }
-    p->deb_gut = same_text(v, "stomach");
+    pars->deb_gut = same_text(v, "stomach");
 }
 
-static void get_feeding(const Parameters *p, TextBuilder *out)
+static void get_feeding(const Parameters *pars, TextBuilder *out)
 {
-    append_text(out, p->deb_gut ? "stomach" : "direct");
+    append_text(out, pars->deb_gut ? "stomach" : "direct");
 }
 
 // every parameter, in the order of parameter_list.h
-const Entry entry_table[] = {
+const ParameterEntry entry_table[] = {
 #define NUMBER(name, kind, group, text, ...)                                                                           \
     {#name, "number", kind, group, text, entry_set_##name, entry_get_##name, entry_same_##name},
 #define FLAG(name, kind, group, text, ...) {#name, "flag", kind, group, text, entry_set_##name, entry_get_##name, 0},
@@ -266,13 +266,13 @@ Arena permanent_arena = {};
 // NUMBERS and TEXTS read from their text
 static Parameters make_default_parameters()
 {
-    Parameters p = {};
-#define NUMBER(name, kind, group, text, ...) p.name = __VA_ARGS__;
-#define NUMBERS(name, kind, group, text, ...) p.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
-#define FLAG(name, kind, group, text, ...) p.name = __VA_ARGS__;
-#define TEXT(name, kind, group, text, ...) p.name = __VA_ARGS__;
-#define TEXTS(name, kind, group, text, ...) p.name = to_texts(__VA_ARGS__, &permanent_arena);
-#define FIELD(type, name, ...) p.name = __VA_ARGS__;
+    Parameters pars = {};
+#define NUMBER(name, kind, group, text, ...) pars.name = __VA_ARGS__;
+#define NUMBERS(name, kind, group, text, ...) pars.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
+#define FLAG(name, kind, group, text, ...) pars.name = __VA_ARGS__;
+#define TEXT(name, kind, group, text, ...) pars.name = __VA_ARGS__;
+#define TEXTS(name, kind, group, text, ...) pars.name = to_texts(__VA_ARGS__, &permanent_arena);
+#define FIELD(type, name, ...) pars.name = __VA_ARGS__;
 #define ENTRY(name, kind, type, group, text, set, get)
 #include "parameter_list.h"
 #undef NUMBER
@@ -282,7 +282,7 @@ static Parameters make_default_parameters()
 #undef TEXTS
 #undef FIELD
 #undef ENTRY
-    return p;
+    return pars;
 }
 const Parameters parameter_defaults = make_default_parameters();
 
@@ -291,26 +291,26 @@ static Parameters default_parameters()
     return parameter_defaults;
 }
 
-static const Entry *find_entry(const char *key)
+static const ParameterEntry *find_entry(const char *key)
 {
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
-        const Entry *entry = &entry_table[entry_index];
+        const ParameterEntry *entry = &entry_table[entry_index];
         if (strcmp(entry->name, key) == 0)
             return entry;
     }
     return 0;
 }
 
-static void set_parameter(Parameters *parameters, const char *key, const char *value, Arena *arena)
+static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena)
 {
-    const Entry *entry = find_entry(key);
+    const ParameterEntry *entry = find_entry(key);
     if (entry == 0)
     {
         fail("unknown parameter: %s", key);
         return;
     }
-    entry->set(parameters, key, value, arena);
+    entry->set(pars, key, value, arena);
 }
 
 // what a kind of key (parameter_kind) is, in words
@@ -321,7 +321,7 @@ static const char *kind_text(const char *kind)
                                            : "a condition of the environment";
 }
 
-inline void read_parameter_file(const char *path, Parameters *parameters, const char *kind, Arena *arena)
+inline void read_parameter_file(const char *path, Parameters *pars, const char *kind, Arena *arena)
 {
     const char *text = 0;
     u64 size = 0;
@@ -362,19 +362,19 @@ inline void read_parameter_file(const char *path, Parameters *parameters, const 
             fail("%s:%d: %s is %s, not %s", path, line_number, key, kind_text(parameter_kind(key)), kind_text(kind));
             return;
         }
-        set_parameter(parameters, key, trimmed(arena, equals + 1), arena);
+        set_parameter(pars, key, trimmed(arena, equals + 1), arena);
     }
 }
 
-inline const char *describe_parameters(const Parameters *parameters, Arena *arena)
+inline const char *describe_parameters(const Parameters *pars, Arena *arena)
 {
     TextBuilder out = make_text_builder(arena);
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
-        const Entry *entry = &entry_table[entry_index];
+        const ParameterEntry *entry = &entry_table[entry_index];
         append_text(&out, entry->name);
         append_text(&out, " = ");
-        entry->get(parameters, &out);
+        entry->get(pars, &out);
         append_text(&out, "\n");
     }
     return out.chars;
@@ -382,7 +382,7 @@ inline const char *describe_parameters(const Parameters *parameters, Arena *aren
 
 static const char *parameter_kind(const char *name)
 {
-    const Entry *entry = find_entry(name);
+    const ParameterEntry *entry = find_entry(name);
     return entry ? entry->kind : 0;
 }
 
@@ -392,7 +392,7 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
     const char *different = 0;
     for (u64 entry_index = 0; entry_index < array_count(entry_table) && !different; ++entry_index)
     {
-        const Entry *entry = &entry_table[entry_index];
+        const ParameterEntry *entry = &entry_table[entry_index];
         if (!compared(entry->name))
             continue;
         if (entry->same)
@@ -411,15 +411,15 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
     return different;
 }
 
-static const char *parameter_table(const Parameters *parameters, Arena *arena)
+static const char *parameter_table(const Parameters *pars, Arena *arena)
 {
     TextBuilder out = make_text_builder(arena);
     append_text(&out, "name\tkind\ttype\tgroup\tdefault\tdescription\n");
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
-        const Entry *entry = &entry_table[entry_index];
+        const ParameterEntry *entry = &entry_table[entry_index];
         append_format(&out, "%s\t%s\t%s\t%s\t", entry->name, entry->kind, entry->type, entry->group);
-        entry->get(parameters, &out);
+        entry->get(pars, &out);
         append_format(&out, "\t%s\n", entry->description);
     }
     return out.chars;

@@ -25,14 +25,14 @@
 // are fluxes: a misprint).
 struct AbsorbedRadiation
 {
-    f64 solar_direct;    // a S A_silhouette, W
-    f64 solar_scattered; // a s F A_upper, W
-    f64 solar_reflected; // a r (S cos z + s) F A_lower, W
-    f64 longwave_sky;    // alpha F A_upper R_sky, W
-    f64 longwave_ground; // alpha F A_lower R_g, W
-    f64 total;           // Q_abs, W
+    f64 solar_direct_W;    // a S A_silhouette, W
+    f64 solar_scattered_W; // a s F A_upper, W
+    f64 solar_reflected_W; // a r (S cos z + s) F A_lower, W
+    f64 longwave_sky_W;    // alpha F A_upper R_sky, W
+    f64 longwave_ground_W; // alpha F A_lower R_g, W
+    f64 total_W;           // Q_abs, W
 };
-static AbsorbedRadiation absorbed_radiation(const Parameters *parameters, const ModelOptions *options,
+static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
                                             const BodyGeometry *geometry, const Conditions *conditions,
                                             const AirState *air);
 

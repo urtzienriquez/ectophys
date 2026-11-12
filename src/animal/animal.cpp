@@ -17,38 +17,39 @@ static void compute_geometries(Animal *animal, f64 standard_mass_g)
             Posture posture = {};
             posture.orientation = (Orientation)orientation;
             posture.body_state = state;
-            const BodyGeometry g =
+            const BodyGeometry geometry =
                 compute_body_geometry(&animal->state_parameters[state], &animal->options, standard_mass_g, &posture);
             // the limbs take their area from the exposed skin
-            if (animal->has_limbs && !(animal->parameters.appendage_area_fraction * g.total_area < g.exposed_area))
+            if (animal->has_limbs &&
+                !(animal->parameters.appendage_area_fraction * geometry.total_area_m2 < geometry.exposed_area_m2))
             {
                 fail("appendage_area_fraction leaves no exposed skin to the torso in body state %s",
                      animal->options.body_states[state].name);
                 return;
             }
-            animal->geometries[state * Orientation_count + orientation] = g;
+            animal->geometries[state * Orientation_count + orientation] = geometry;
         }
     }
 }
 
-static Animal make_animal(const Parameters *parameters, f64 standard_mass_g)
+static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
 {
     Animal animal = {};
-    animal.parameters = *parameters;
-    animal.options = resolve_options(parameters);
-    animal.default_posture = default_posture(parameters, &animal.options);
+    animal.parameters = *pars;
+    animal.options = resolve_options(pars);
+    animal.default_posture = default_posture(pars, &animal.options);
     animal.standard_mass_kg = standard_mass_g * kilograms_per_gram;
     for (u64 state_index = 0; state_index < animal.options.body_state_count; ++state_index)
     {
         const BodyState *state = &animal.options.body_states[state_index];
-        Parameters p = *parameters;
+        Parameters state_parameters = *pars;
         if (!isnan(state->solar_absorptivity))
-            p.solar_absorptivity = state->solar_absorptivity;
+            state_parameters.solar_absorptivity = state->solar_absorptivity;
         if (!isnan(state->skin_resistance_s_m))
-            p.skin_resistance_s_m = state->skin_resistance_s_m;
+            state_parameters.skin_resistance_s_m = state->skin_resistance_s_m;
         if (!isnan(state->skin_wet_fraction))
-            p.skin_wet_fraction = state->skin_wet_fraction;
-        animal.state_parameters[state_index] = p;
+            state_parameters.skin_wet_fraction = state->skin_wet_fraction;
+        animal.state_parameters[state_index] = state_parameters;
     }
     animal.has_shell = animal.options.thermal_layers == ThermalLayers_core_shell;
     animal.has_limbs = animal.options.appendages == Appendages_limbs;

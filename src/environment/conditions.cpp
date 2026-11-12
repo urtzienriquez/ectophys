@@ -12,7 +12,6 @@
 #include "../base/profiler.h"
 #include "../base/text.h"
 
-const f64 missing = NAN;
 const f64 infinity = INFINITY;
 
 // text without its quotes and its leading and trailing spaces, tabs and line ends, in place
@@ -102,7 +101,7 @@ static f64 parse_field(const char *begin, const char *end)
 // name, member, default when the column is absent, and whether a run with the weather needs it;
 // made from CONDITIONS_COLUMNS (conditions.h), in the order of the members (the order of the
 // checks, so the first missing column is named)
-struct Column
+struct ConditionsColumn
 {
     const char *name;
     f64 Conditions::*conditions_member;
@@ -111,7 +110,7 @@ struct Column
 };
 #define COLUMN_OF_MEMBER(member, default_value, required) {#member, &Conditions::member, default_value, required},
 #define COLUMN_OF_NAME(name, member, default_value, required) {name, &Conditions::member, default_value, required},
-const Column column_table[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER, COLUMN_OF_NAME)};
+const ConditionsColumn column_table[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER, COLUMN_OF_NAME)};
 #undef COLUMN_OF_MEMBER
 #undef COLUMN_OF_NAME
 
@@ -205,7 +204,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     bool first = true;
     for (u64 c = 0; c < array_count(column_table); ++c)
     {
-        const Column *column = &column_table[c];
+        const ConditionsColumn *column = &column_table[c];
         const NamedColumn *found = given_column(data, column->name);
         if (!found)
         {
@@ -239,7 +238,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     table.row_count = n;
     for (u64 c = 0; c < array_count(column_table); ++c)
     {
-        const Column *column = &column_table[c];
+        const ConditionsColumn *column = &column_table[c];
         const NamedColumn *found = given_column(data, column->name);
         for (u64 i = 0; i < n; ++i)
         {

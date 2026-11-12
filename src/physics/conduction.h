@@ -15,16 +15,15 @@
 
 // Core to exposed skin, K_cs (W/K): Tracy's J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t, or the
 // uniform-generation conductance.
-static f64 core_to_skin_conductance(const Parameters *parameters, const ModelOptions *options,
-                                    const BodyGeometry *geometry);
+static f64 core_to_skin_conductance(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry);
 
 // Substrate to core, K_vc (W/K), tracy_hemisphere: J/2 [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t;
 // 0 for uniform_heat_generation (see substrate_to_core_conductance).
-static f64 substrate_to_core_hemisphere_conductance(const Parameters *parameters, const ModelOptions *options,
+static f64 substrate_to_core_hemisphere_conductance(const Parameters *pars, const ModelOptions *opts,
                                                     const BodyGeometry *geometry);
 
 // K_vc (W/K) at the current substrate conductivity.
-static f64 substrate_to_core_conductance(const Parameters *parameters, const ModelOptions *options,
-                                         const BodyGeometry *geometry, f64 substrate_conductivity_W_m_K);
+static f64 substrate_to_core_conductance(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
+                                         f64 substrate_conductivity_W_m_K);
 
 #endif

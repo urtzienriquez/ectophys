@@ -77,34 +77,34 @@ struct TextBuilder
     u64 length, capacity;
 };
 // room for count more characters and the 0
-static void reserve(TextBuilder *t, u64 count)
+static void reserve(TextBuilder *builder, u64 count)
 {
-    if (t->length + count + 1 > t->capacity)
+    if (builder->length + count + 1 > builder->capacity)
     {
-        u64 capacity = maximum(t->capacity * 2, (u64)256);
-        while (capacity < t->length + count + 1)
+        u64 capacity = maximum(builder->capacity * 2, (u64)256);
+        while (capacity < builder->length + count + 1)
             capacity *= 2;
-        char *chars = push_array(t->arena, char, capacity);
-        if (t->length)
-            memcpy(chars, t->chars, t->length);
-        poison_memory(t->chars, t->capacity); // the old text, unused
-        t->chars = chars;
-        t->capacity = capacity;
+        char *chars = push_array(builder->arena, char, capacity);
+        if (builder->length)
+            memcpy(chars, builder->chars, builder->length);
+        poison_memory(builder->chars, builder->capacity); // the old text, unused
+        builder->chars = chars;
+        builder->capacity = capacity;
     }
 }
-static void append_part(TextBuilder *t, const char *text, u64 count)
+static void append_part(TextBuilder *builder, const char *text, u64 count)
 {
-    reserve(t, count);
-    memcpy(t->chars + t->length, text, count);
-    t->length += count;
-    t->chars[t->length] = 0;
+    reserve(builder, count);
+    memcpy(builder->chars + builder->length, text, count);
+    builder->length += count;
+    builder->chars[builder->length] = 0;
 }
-static void append_text(TextBuilder *t, const char *text)
+static void append_text(TextBuilder *builder, const char *text)
 {
-    append_part(t, text, strlen(text));
+    append_part(builder, text, strlen(text));
 }
 // formatted as printf does, whatever its length
-__attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *t, const char *format, ...)
+__attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *builder, const char *format, ...)
 {
     va_list values, again;
     va_start(values, format);
@@ -113,9 +113,9 @@ __attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *t, 
     va_end(values);
     if (length > 0)
     {
-        reserve(t, (u64)length);
-        vsnprintf(t->chars + t->length, (u64)length + 1, format, again);
-        t->length += (u64)length;
+        reserve(builder, (u64)length);
+        vsnprintf(builder->chars + builder->length, (u64)length + 1, format, again);
+        builder->length += (u64)length;
     }
     va_end(again);
 }

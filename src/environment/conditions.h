@@ -44,9 +44,13 @@
 #include "../base/errors.h"
 
 #include <assert.h>
+#include <math.h>
 
 #include "../base/arena.h"
 #include "../base/text.h"
+
+// a value not given
+const f64 missing = NAN;
 
 // The columns, one per member of Conditions, in the order of the members: X(member, default,
 // required) for a column named as its member, NAMED("name", member, default, required) for one
@@ -193,8 +197,7 @@ struct EnvironmentTable
 };
 // from a CSV file; needs_weather = false: the air temperature, humidity and wind are not
 // required (mode given)
-inline EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_time, bool needs_weather,
-                                               Arena *arena);
+inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_time, bool needs_weather, Arena *arena);
 // from named columns in memory (used by the R interface); same names and defaults
 static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.

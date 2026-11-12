@@ -71,14 +71,14 @@ static f64 row_or_default(f64 row_value, f64 default_value);
 static bool drinks(const LifeCycle *cycle, bool at_rate_only);
 
 // A run in one place, from a table.
-inline SimulationResult run_simulation(const Parameters *parameters, const EnvironmentTable *environment, Arena *arena);
+inline SimulationResult run_simulation(const Parameters *pars, const EnvironmentTable *environment, Arena *arena);
 // A life cycle (animal/life_cycle.h); from a microclimate, behaviour chooses the place every hour.
 static SimulationResult run_simulation(const LifeCycle *cycle, const EnvironmentTable *environment, Arena *arena);
 inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimate *microclimate, Arena *arena);
 
 // The body geometry (areas, lengths, volume, internal conductances) for each standard mass.
-static SimulationResult body_geometry(const Parameters *parameters, const Numbers *standard_masses_g, Arena *arena);
+static SimulationResult run_body_geometry(const Parameters *pars, const Numbers *standard_masses_g, Arena *arena);
 // T_c from Eq. 7 at steady state with the measured temperature_skin_C, as Tracy's Table 3.
-static SimulationResult core_from_skin(const Parameters *parameters, const EnvironmentTable *environment, Arena *arena);
+static SimulationResult run_core_from_skin(const Parameters *pars, const EnvironmentTable *environment, Arena *arena);
 
 #endif

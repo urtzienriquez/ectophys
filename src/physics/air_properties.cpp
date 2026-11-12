@@ -6,16 +6,16 @@
 #include "constants.h"
 #include "powers.h"
 
-static DryAirProperties dry_air_properties(f64 air_temperature, f64 pressure, f64 oxygen_percent, f64 nitrogen_percent,
-                                           f64 carbon_dioxide_percent)
+static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa, f64 oxygen_percent,
+                                           f64 nitrogen_percent, f64 carbon_dioxide_percent)
 {
     DryAirProperties air = {};
-    const f64 temperature_kelvin = celsius_to_kelvin(air_temperature);
+    const f64 temperature_kelvin = celsius_to_kelvin(temperature_air_C);
     // Tracy et al. 2016, Fig. 2: rho = P / (287.04 T); evaluated as DRYAIR, rho = P M_air / (R T),
     //   M_air = (0.031998 x_O2 + 0.02802 x_N2 + 0.04401 x_CO2) / 100   (kg/mol, x in %)
     const f64 molar_mass_air =
         (0.031998 * oxygen_percent + 0.02802 * nitrogen_percent + 0.04401 * carbon_dioxide_percent) / 100.0; // kg / mol
-    air.density = pressure * (molar_mass_air / universal_gas_constant) / temperature_kelvin;
+    air.density = pressure_Pa * (molar_mass_air / universal_gas_constant) / temperature_kelvin;
     // Sutherland (Tracy et al. 2016, Fig. 5): mu = mu_0 (T_0 + C) / (T + C) (T / T_0)^(3/2),
     //   mu_0 = 1.8325e-5 kg/(m s), T_0 = 296.16 K, C = 120 K
     const f64 reference_viscosity = 1.8325e-5;
@@ -28,20 +28,20 @@ static DryAirProperties dry_air_properties(f64 air_temperature, f64 pressure, f6
     air.kinematic_viscosity = air.dynamic_viscosity / air.density;
     // Tracy et al. 2016, Fig. 4, with P_0 = 1e5 Pa as DRYAIR (the figure prints "2.26 x 10^5"):
     //   D_a = 2.26e-5 (T / 273.15)^1.81 (1e5 / P)  (m2/s)
-    air.water_vapour_diffusivity = 2.26e-5 * pow(temperature_kelvin / kelvin_offset, 1.81) * (1.0e5 / pressure);
+    air.water_vapour_diffusivity = 2.26e-5 * pow(temperature_kelvin / kelvin_offset, 1.81) * (1.0e5 / pressure_Pa);
     // Tracy et al. 2016, Fig. 14 (printed first term 2.425 x 10^2, read 2.425 x 10^-2):
     //   k_a = 0.02425 + 7.038e-5 T_a  (W/(m K), T_a in C)
-    air.thermal_conductivity = 0.02425 + 7.038e-5 * air_temperature;
-    air.latent_heat_of_vaporisation = latent_heat_of_vaporisation(air_temperature);
+    air.thermal_conductivity = 0.02425 + 7.038e-5 * temperature_air_C;
+    air.latent_heat_of_vaporisation = latent_heat_of_vaporisation(temperature_air_C);
     // beta = 1 / T (Tracy et al. 2016, Fig. 13)
     air.thermal_expansion_coefficient = 1.0 / temperature_kelvin;
     return air;
 }
 
-static f64 goff_gratch_vapour_pressure(f64 temperature)
+static f64 goff_gratch_vapour_pressure(f64 temperature_C)
 {
     // Goff-Gratch, as VAPPRS (Tracy et al. 2016): e_sat in hPa, T in K (note the 273.16 offset)
-    const f64 t = temperature + 273.16;
+    const f64 t = temperature_C + 273.16;
     f64 log10_pressure_hpa;
     if (t <= 273.16)
     {
@@ -100,11 +100,11 @@ const f64 vapour_pressure_coefficients[vapour_pressure_pieces][vapour_pressure_d
 };
 // clang-format on
 
-static f64 saturation_vapour_pressure(f64 temperature)
+static f64 saturation_vapour_pressure(f64 temperature_C)
 {
-    const f64 s = (temperature - vapour_pressure_low_C) / vapour_pressure_piece_C;
+    const f64 s = (temperature_C - vapour_pressure_low_C) / vapour_pressure_piece_C;
     if (!(s >= 0.0 && s < vapour_pressure_pieces)) // outside -60 to 80 C, or NaN
-        return goff_gratch_vapour_pressure(temperature);
+        return goff_gratch_vapour_pressure(temperature_C);
     const s32 piece = (s32)s;
     const f64 u = 2.0 * (s - piece) - 1.0;
     const f64 *c = vapour_pressure_coefficients[piece];
@@ -114,48 +114,49 @@ static f64 saturation_vapour_pressure(f64 temperature)
     return exp(y);
 }
 
-static AirState air_state(f64 air_temperature, f64 humidity_percent, f64 pressure)
+static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa)
 {
     AirState air = {};
-    air.dry = dry_air_properties(air_temperature, pressure, 20.95, 79.02, 0.03);
-    air.saturation_vapour_pressure = saturation_vapour_pressure(air_temperature);
-    air.vapour_pressure = air.saturation_vapour_pressure * humidity_percent / 100.0;
-    air.vapour_density = vapour_density_from_pressure(air.vapour_pressure, air_temperature);
-    air.moist_specific_heat = moist_air_specific_heat(air.vapour_pressure, pressure);
+    air.dry = dry_air_properties(temperature_air_C, pressure_Pa, 20.95, 79.02, 0.03);
+    air.saturation_vapour_pressure = saturation_vapour_pressure(temperature_air_C);
+    air.vapour_pressure = air.saturation_vapour_pressure * humidity_air_percent / 100.0;
+    air.vapour_density = vapour_density_from_pressure(air.vapour_pressure, temperature_air_C);
+    air.moist_specific_heat = moist_air_specific_heat(air.vapour_pressure, pressure_Pa);
     return air;
 }
 
-static f64 vapour_density(f64 temperature, f64 humidity_percent)
+static f64 vapour_density(f64 temperature_C, f64 humidity_percent)
 {
-    const f64 vapour_pressure = saturation_vapour_pressure(temperature) * humidity_percent / 100.0;
-    return vapour_density_from_pressure(vapour_pressure, temperature);
+    const f64 vapour_pressure_Pa = saturation_vapour_pressure(temperature_C) * humidity_percent / 100.0;
+    return vapour_density_from_pressure(vapour_pressure_Pa, temperature_C);
 }
 
-static f64 vapour_density_from_pressure(f64 vapour_pressure, f64 temperature)
+static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_C)
 {
     // Tracy et al. 2016, Fig. 15: rho_v = e / (461.5 T); evaluated as WETAIR (compressibility 0.998):
     //   rho_v = e M_w / (0.998 R T)
-    return vapour_pressure * molar_mass_water / (0.998 * universal_gas_constant * celsius_to_kelvin(temperature));
+    return vapour_pressure_Pa * molar_mass_water / (0.998 * universal_gas_constant * celsius_to_kelvin(temperature_C));
 }
 
-static f64 moist_air_specific_heat(f64 vapour_pressure, f64 pressure)
+static f64 moist_air_specific_heat(f64 vapour_pressure_Pa, f64 pressure_Pa)
 {
     // Tracy et al. 2016, Fig. 10: c_p = (1004.84 + 1864.40 r) / (1 + r)  (J/(kg K)); mixing ratio
     // printed (Fig. 9) r = 0.62570 e / (p - 1.0060 e), evaluated as WETAIR r = 0.62439 f e / (P - f e),
     // f = 1.0053
-    const f64 mixing_ratio = (0.6243881628537143 * 1.0053 * vapour_pressure) / (pressure - 1.0053 * vapour_pressure);
+    const f64 mixing_ratio =
+        (0.6243881628537143 * 1.0053 * vapour_pressure_Pa) / (pressure_Pa - 1.0053 * vapour_pressure_Pa);
     return (1004.84 + mixing_ratio * 1864.40) / (1.0 + mixing_ratio);
 }
 
-static f64 latent_heat_of_vaporisation(f64 temperature)
+static f64 latent_heat_of_vaporisation(f64 temperature_C)
 {
     // Tracy et al. 2016, Fig. 8: L = 2.5012e6 - 2378.7 T  (J/kg, T in C)
-    return 2.5012e6 - 2.3787e3 * temperature;
+    return 2.5012e6 - 2.3787e3 * temperature_C;
 }
 
-static f64 pressure_at_elevation(f64 elevation)
+static f64 pressure_at_elevation(f64 elevation_m)
 {
     // Tracy et al. 2016, Fig. 11: P = 101325 (1 - 2.2569e-5 z)^5.2553; evaluated as DRYAIR,
     //   P = 101325 (1 - 0.0065 z / 288)^5.2558  (Pa, z in m)
-    return standard_pressure * pow(1.0 - 0.0065 * elevation / 288.0, 5.255785959124322);
+    return standard_pressure * pow(1.0 - 0.0065 * elevation_m / 288.0, 5.255785959124322);
 }

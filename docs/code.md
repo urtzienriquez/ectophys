@@ -105,9 +105,9 @@ budget's constants (`EnergyBudget`) and state (`DebState`), the environment tabl
 (`EnvironmentTable`), the places (`PlaceConditions`), the integrator (`OdeIntegrator`).
 The physics, the decisions and the steps of a run are functions that take the data they
 need, such as `fluxes(animal, inputs, conditions, ...)`, `choose_place(rules, memory,
-animal, ...)`, `advance(budget, state, ...)` and `advance_to(integrator, t)`. Data shared
+animal, ...)`, `advance_energy_budget(budget, state, ...)` and `advance_to(integrator, t)`. Data shared
 by several runs is only read: the places are one `PlaceConditions`, and each run keeps
-the rows of places it built last in its own `PlaceRows`.
+the rows of places it built last in its own `PlaceRowCache`.
 What the parameters fix (the animal, the rules) is kept apart from what a run changes (the
 `BodyInputs` of the hour and the `BehaviourMemory`, one per run whichever the stage, the
 state of the integration, read through a `StateLayout`). Several animals in one
@@ -177,13 +177,13 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   `./build.sh fit` builds `bin/vapour_pressure_fit` (`tools/vapour_pressure_fit.cpp`),
   which makes the table of coefficients, says whether the code has it, and checks both errors.
 - A new state of the integration whose value the rates depend on goes into
-  `coupled_states` (`start_transient`), for its column of the Jacobian; a total that only
+  `coupled_states` (`set_up_transient_run`), for its column of the Jacobian; a total that only
   accumulates does not.
 - Smooth formulations integrate in fewer steps: a rate that jumps (a threshold, a switch)
   shortens the steps around it.
 - A life cycle builds its animals (and their behaviour) once, one per distinct parameter
   set; the animal of the hour is a pointer, changed only when the stage or period changes.
-  Each run keeps the rows of places it built last (`PlaceRows`).
+  Each run keeps the rows of places it built last (`PlaceRowCache`).
 - The transient run owns its loop: the integrator (`numerics/ode_solver.h`) is advanced to
   each output and environment time (`advance_to(integrator, t)`) and returns at lethal
   dehydration, where the run rehydrates the animal (`set_state`) and continues, without
@@ -235,8 +235,8 @@ sample; the R runs of `tests/speed.R`):
   lizard) the first step after an hour, which started with the step of the hour before; that
   step is now halved (docs/style.md, Speed decisions);
 - with behaviour (R): choosing the place 27-53% (its predictions), and the conditions of the
-  places 11-17% (`conditions_at`: a linear search of the 64 kept rows, `kept_row` 6-9%; rows
-  built through named values and a `std::map` of the column names, `hourly_row` 3-6%; the
+  places 11-17% (`conditions_at`: a linear search of the 64 kept rows, `cached_row` 6-9%; rows
+  built through named values and a `std::map` of the column names, `conditions_of_hour` 3-6%; the
   interpolation 4-5%), work that does not change the results; now 8-9%, with the rows found by
   their hours and built without names (docs/style.md);
 - the newt (stiff): Rosenbrock steps 33%, its finite-difference Jacobian 9%;

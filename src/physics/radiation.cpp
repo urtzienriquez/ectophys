@@ -23,50 +23,55 @@ static f64 brutsaert_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa
     return sky_emissivity * stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(temperature_air_C));
 }
 
-static AbsorbedRadiation absorbed_radiation(const Parameters *p, const ModelOptions *o, const BodyGeometry *g,
-                                            const Conditions *c, const AirState *air)
+static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
+                                            const BodyGeometry *geometry, const Conditions *conditions,
+                                            const AirState *air)
 {
     AbsorbedRadiation q = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    if (!isnan(c->radiation_absorbed_W_m2))
+    if (!isnan(conditions->radiation_absorbed_W_m2))
     {
         // Q_abs = q F A_s
-        q.total = c->radiation_absorbed_W_m2 * p->view_factor * g->exposed_area;
+        q.total_W = conditions->radiation_absorbed_W_m2 * pars->view_factor * geometry->exposed_area_m2;
         return q;
     }
     // f_sun = 1 - c + c t
-    const f64 cover = minimum(maximum(c->cover_fraction, 0.0), 1.0);
-    const f64 sun_reaching = (1.0 - cover) + cover * c->cover_transmissivity;
-    const f64 direct = maximum(c->solar_direct_W_m2, 0.0);       // S
-    const f64 scattered = maximum(c->solar_scattered_W_m2, 0.0); // s
-    const f64 zenith = c->zenith_deg;                            // z
+    const f64 cover = minimum(maximum(conditions->cover_fraction, 0.0), 1.0);
+    const f64 sun_reaching = (1.0 - cover) + cover * conditions->cover_transmissivity;
+    const f64 direct = maximum(conditions->solar_direct_W_m2, 0.0);       // S
+    const f64 scattered = maximum(conditions->solar_scattered_W_m2, 0.0); // s
+    const f64 zenith = conditions->zenith_deg;                            // z
     const f64 sun_up = zenith < 90.0 ? 1.0 : 0.0;
     const f64 cos_zenith = cos(minimum(zenith, 90.0) * pi / 180.0);
 
     // Eq. 5, direct: printed a1 A1 S; here a A_sil S f_sun (silhouette, Eq. 11)
-    q.solar_direct = p->solar_absorptivity * silhouette_area(p, o, g, zenith) * direct * sun_up * sun_reaching;
+    q.solar_direct_W =
+        pars->solar_absorptivity * silhouette_area(pars, opts, geometry, zenith) * direct * sun_up * sun_reaching;
     // scattered: printed a2 A2 s; here a F A_upper s f_sun
-    q.solar_scattered = p->solar_absorptivity * p->view_factor * g->upper_half_area * scattered * sun_reaching;
+    q.solar_scattered_W =
+        pars->solar_absorptivity * pars->view_factor * geometry->upper_half_area_m2 * scattered * sun_reaching;
     // reflected: printed a3 r A3 (S + s); here a F A_lower r (S cos z + s) f_sun
-    q.solar_reflected = p->solar_absorptivity * p->view_factor * g->lower_half_area * c->ground_reflectivity *
-                        (direct * cos_zenith * sun_up + scattered) * sun_reaching;
+    q.solar_reflected_W = pars->solar_absorptivity * pars->view_factor * geometry->lower_half_area_m2 *
+                          conditions->ground_reflectivity * (direct * cos_zenith * sun_up + scattered) * sun_reaching;
 
     // R_sky: given, or sky_radiation; the cover radiates sigma T_a^4. R_g: given, or
     // epsilon_g sigma T_g^4 (Tracy 1982, Eq. D7, prints (1 - r) sigma (t_g + T_0)^4)
-    const f64 sky = !isnan(c->longwave_sky_W_m2) ? c->longwave_sky_W_m2
-                    : o->sky_radiation == SkyRadiation_brutsaert
-                        ? brutsaert_sky_radiation(c->temperature_air_C, air->vapour_pressure)
-                        : brunt_sky_radiation(c->temperature_air_C, air->vapour_pressure);
-    const f64 cover_radiation = stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(c->temperature_air_C));
-    const f64 ground = isnan(c->longwave_ground_W_m2) ? p->ground_emissivity * stefan_boltzmann_constant *
-                                                            fourth_power(celsius_to_kelvin(c->temperature_substrate_C))
-                                                      : c->longwave_ground_W_m2;
+    const f64 sky = !isnan(conditions->longwave_sky_W_m2) ? conditions->longwave_sky_W_m2
+                    : opts->sky_radiation == SkyRadiation_brutsaert
+                        ? brutsaert_sky_radiation(conditions->temperature_air_C, air->vapour_pressure)
+                        : brunt_sky_radiation(conditions->temperature_air_C, air->vapour_pressure);
+    const f64 cover_radiation =
+        stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(conditions->temperature_air_C));
+    const f64 ground = isnan(conditions->longwave_ground_W_m2)
+                           ? pars->ground_emissivity * stefan_boltzmann_constant *
+                                 fourth_power(celsius_to_kelvin(conditions->temperature_substrate_C))
+                           : conditions->longwave_ground_W_m2;
     // sky thermal: printed alpha sigma A6 R_s; here alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
-    q.longwave_sky = p->longwave_absorptivity * p->view_factor * g->upper_half_area *
-                     ((1.0 - cover) * sky + cover * cover_radiation);
+    q.longwave_sky_W = pars->longwave_absorptivity * pars->view_factor * geometry->upper_half_area_m2 *
+                       ((1.0 - cover) * sky + cover * cover_radiation);
     // ground thermal: printed alpha sigma A5 R_g; here alpha F A_lower R_g
-    q.longwave_ground = p->longwave_absorptivity * p->view_factor * g->lower_half_area * ground;
+    q.longwave_ground_W = pars->longwave_absorptivity * pars->view_factor * geometry->lower_half_area_m2 * ground;
 
     // Q_abs, the sum of the terms of Eq. 5
-    q.total = q.solar_direct + q.solar_scattered + q.solar_reflected + q.longwave_sky + q.longwave_ground;
+    q.total_W = q.solar_direct_W + q.solar_scattered_W + q.solar_reflected_W + q.longwave_sky_W + q.longwave_ground_W;
     return q;
 }

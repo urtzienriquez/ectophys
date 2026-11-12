@@ -66,7 +66,7 @@ static TextBuilder csv_text(const SimulationResult *result, Arena *arena)
     return text;
 }
 
-static void write_info(const char *output_path, const Parameters *p, const SimulationResult *result, Arena *arena)
+static void write_info(const char *output_path, const Parameters *pars, const SimulationResult *result, Arena *arena)
 {
     TextBuilder path = make_text_builder(arena);
     append_format(&path, "%s.info", output_path);
@@ -77,7 +77,7 @@ static void write_info(const char *output_path, const Parameters *p, const Simul
         append_format(&text, "%s = %s\n", item->name, item->value);
     }
     append_text(&text, "# parameters used\n");
-    append_text(&text, describe_parameters(p, arena));
+    append_text(&text, describe_parameters(pars, arena));
     FILE *file = fopen(path.chars, "wb");
     if (!file)
         return;
@@ -85,7 +85,7 @@ static void write_info(const char *output_path, const Parameters *p, const Simul
     fclose(file);
 }
 
-static void write_result(const char *path, const Parameters *p, const SimulationResult *result, Arena *arena)
+static void write_result(const char *path, const Parameters *pars, const SimulationResult *result, Arena *arena)
 {
     TimeBlock("write output");
     FILE *file = fopen(path, "wb");
@@ -97,7 +97,7 @@ static void write_result(const char *path, const Parameters *p, const Simulation
     const TextBuilder text = csv_text(result, arena);
     fwrite(text.chars, 1, text.length, file);
     fclose(file);
-    write_info(path, p, result, arena);
+    write_info(path, pars, result, arena);
     if (result->stopped_early)
     {
         fprintf(stderr, "stopped at t = %g s: %s\n", result->stop_time_s, result->stop_reason);
@@ -150,12 +150,12 @@ int main(s32 argc, char **argv)
 // the run of a call, its files read and its result written; returns the exit status
 static s32 run(s32 argc, char **argv, s32 first, const char *calculation, Arena *arena)
 {
-    Parameters parameters = default_parameters();
+    Parameters pars = default_parameters();
     const char *parameter_path = argv[first];
     const char *environment_path = argv[first + 1];
     const char *output_path = argv[first + 2];
     if (!same_text(parameter_path, "-"))
-        read_parameter_file(parameter_path, &parameters, "parameters", arena);
+        read_parameter_file(parameter_path, &pars, "parameters", arena);
     for (s32 i = first + 3; i < argc; ++i)
     {
         const char *argument = argv[i];
@@ -167,17 +167,17 @@ static s32 run(s32 argc, char **argv, s32 first, const char *calculation, Arena 
                 fail("expected key=value: %s", argument);
                 return exit_with_error();
             }
-            read_parameter_file(argument, &parameters, "settings", arena);
+            read_parameter_file(argument, &pars, "settings", arena);
         }
         else
         {
-            set_parameter(&parameters, copy_part(arena, argument, (u64)(equals - argument)), equals + 1, arena);
+            set_parameter(&pars, copy_part(arena, argument, (u64)(equals - argument)), equals + 1, arena);
         }
     }
 
     if (same_text(calculation, "geometry"))
     {
-        Numbers masses = copy_numbers(arena, &parameters.standard_mass_g, 1);
+        Numbers masses = copy_numbers(arena, &pars.standard_mass_g, 1);
         if (!same_text(environment_path, "-"))
         {
             const EnvironmentTable table = read_environment_table(environment_path, false, false, arena);
@@ -188,15 +188,15 @@ static s32 run(s32 argc, char **argv, s32 first, const char *calculation, Arena 
             {
                 const Conditions *row = &table.rows[row_index];
                 const f64 mass = row->standard_mass_g;
-                values[row_index] = isnan(mass) ? parameters.standard_mass_g : mass;
+                values[row_index] = isnan(mass) ? pars.standard_mass_g : mass;
             }
             masses.values = values;
             masses.count = table.row_count;
         }
-        const SimulationResult result = body_geometry(&parameters, &masses, arena);
+        const SimulationResult result = run_body_geometry(&pars, &masses, arena);
         if (failed())
             return exit_with_error();
-        write_result(output_path, &parameters, &result, arena);
+        write_result(output_path, &pars, &result, arena);
         if (failed())
             return exit_with_error();
     }
@@ -210,26 +210,26 @@ static s32 run(s32 argc, char **argv, s32 first, const char *calculation, Arena 
         const EnvironmentTable table = read_environment_table(environment_path, false, true, arena);
         if (failed())
             return exit_with_error();
-        const SimulationResult result = core_from_skin(&parameters, &table, arena);
+        const SimulationResult result = run_core_from_skin(&pars, &table, arena);
         if (failed())
             return exit_with_error();
-        write_result(output_path, &parameters, &result, arena);
+        write_result(output_path, &pars, &result, arena);
         if (failed())
             return exit_with_error();
     }
     else
     {
         // time is needed by a transient run and mode given; the weather is optional in mode given
-        const bool needs_time = same_text(parameters.mode, run_mode_names[RunMode_transient]) ||
-                                same_text(parameters.mode, run_mode_names[RunMode_given]);
+        const bool needs_time = same_text(pars.mode, run_mode_names[RunMode_transient]) ||
+                                same_text(pars.mode, run_mode_names[RunMode_given]);
         const EnvironmentTable environment = read_environment_table(
-            environment_path, needs_time, !same_text(parameters.mode, run_mode_names[RunMode_given]), arena);
+            environment_path, needs_time, !same_text(pars.mode, run_mode_names[RunMode_given]), arena);
         if (failed())
             return exit_with_error();
-        const SimulationResult result = run_simulation(&parameters, &environment, arena);
+        const SimulationResult result = run_simulation(&pars, &environment, arena);
         if (failed())
             return exit_with_error();
-        write_result(output_path, &parameters, &result, arena);
+        write_result(output_path, &pars, &result, arena);
         if (failed())
             return exit_with_error();
     }

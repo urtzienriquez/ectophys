@@ -30,9 +30,9 @@ enum Stage : u32
     STAGE_VALUES(OPTION_VALUE) Stage_count
 };
 const char *const stage_names[] = {STAGE_VALUES(OPTION_NAME)};
-inline Stage parse_stage(const char *name_text); // fails on another name
+inline Stage parse_stage(const char *name); // fails on another name
 // for first_difference(): every value counts
-static bool every(const char *name);
+static bool compare_every_value(const char *name);
 
 struct Period
 {
@@ -62,10 +62,10 @@ static const Parameters *parameter_set(const LifeCycle *cycle, u64 index)
 }
 
 // The same parameters at every stage, no periods.
-static LifeCycle single_animal(const Parameters *parameters);
+static LifeCycle single_set_cycle(const Parameters *pars);
 
 // Whether stages differ or there are periods.
-static bool changes(const LifeCycle *cycle);
+static bool cycle_changes(const LifeCycle *cycle);
 
 static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 
@@ -74,7 +74,7 @@ static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 static void check_life_cycle(const LifeCycle *cycle, u64 hours);
 
 // The first period that holds, otherwise the stage (adult when budget and state are null).
-static u64 select_set(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state);
+static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state);
 
 // The animals of a life cycle, built once: one per distinct parameter set. BodyInputs and
 // BehaviourMemory belong to the run, not to an animal, so a new stage carries them on.
@@ -87,18 +87,18 @@ struct LifeAnimal
 struct LifeAnimals
 {
     const LifeCycle *cycle;
-    bool changes;
+    bool cycle_changes;
     u64 animal_of_set[Stage_count + 16]; // per parameter set
     LifeAnimal *animals;                 // never added to after the start: the run points into it
     u64 animal_count;
     const Parameters *parameters[Stage_count + 16]; // per animal
-    u64 current, set;                               // the animal and the parameter set of the hour
+    u64 current_animal, current_set;                // the animal and the parameter set of the hour
 };
 
 // (g) the budget's wet mass, or for a carried embryo the mother's (p->standard_mass_g)
-static f64 body_standard_mass_g(const Parameters *p, const EnergyBudget *budget, const DebState *s);
+static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state);
 // an egg (oviparous embryo) stays at its usual place
-static bool egg_stays_put(const EnergyBudget *budget, const DebState *s);
+static bool egg_stays_put(const EnergyBudget *budget, const DebState *state);
 // or null without a microclimate
 static const BehaviourRules *behaviour_of(const LifeAnimal *animal);
 // The animal of the parameter set of the hour; true when the animal changed.

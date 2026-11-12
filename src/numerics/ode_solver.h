@@ -29,21 +29,21 @@
 // IntegrationMethod is an option family of parameters/options.h (the setting solver)
 
 // the body has at most 11
-const u64 ode_states_most = 16;
+const u64 max_ode_states = 16;
 
 struct SolverOptions
 {
     IntegrationMethod method;
-    f64 relative_tolerance[ode_states_most]; // one per state
-    f64 absolute_tolerance[ode_states_most]; // one per state
-    f64 initial_step;                        // s
-    f64 maximum_step;                        // s
-    f64 minimum_step;                        // s
-    f64 time_tolerance;                      // times closer than this are the same, s
+    f64 relative_tolerance[max_ode_states]; // one per state
+    f64 absolute_tolerance[max_ode_states]; // one per state
+    f64 initial_step_s;                     // s
+    f64 maximum_step_s;                     // s
+    f64 minimum_step_s;                     // s
+    f64 time_tolerance_s;                   // times closer than this are the same, s
     s64 maximum_steps;
     // rosenbrock: the states the rates depend on (Jacobian columns computed); the others only
     // accumulate (zero columns). None: every state.
-    u64 coupled_states[ode_states_most];
+    u64 coupled_states[max_ode_states];
     u64 coupled_state_count;
 };
 
@@ -52,9 +52,9 @@ static SolverOptions default_solver_options()
 {
     SolverOptions o = {};
     o.method = IntegrationMethod_dormand_prince;
-    o.initial_step = 1.0;
-    o.maximum_step = 600.0;
-    o.minimum_step = 1.0e-6;
+    o.initial_step_s = 1.0;
+    o.maximum_step_s = 600.0;
+    o.minimum_step_s = 1.0e-6;
     o.maximum_steps = 100000000;
     return o;
 }
@@ -81,7 +81,7 @@ struct OdeIntegrator
     IntegrationMethod method; // of the next step: dormand_prince or rosenbrock
     f64 time;
     u64 state_count;
-    f64 state[ode_states_most];
+    f64 state[max_ode_states];
     f64 base_time;    // time of the steps' base point (time may be snapped to a target)
     f64 step;         // asked by the error control; not reduced by a step shortened to a target
     bool new_state;   // new (construction, set_state, event): check the stop condition
@@ -93,14 +93,14 @@ struct OdeIntegrator
     s32 explicit_steps_since_test, explicit_steps_between_tests;
     s32 implicit_steps, short_implicit_steps;
     // rates at the base point (f), the stages, the trial state and its error estimate
-    f64 rates[ode_states_most], stage[ode_states_most], trial[ode_states_most], error[ode_states_most];
-    f64 k[7][ode_states_most]; // k_1 ... k_7
+    f64 rates[max_ode_states], stage[max_ode_states], trial[max_ode_states], error[max_ode_states];
+    f64 k[7][max_ode_states]; // k_1 ... k_7
     // rosenbrock: coupled state indices, Jacobian J (rows: states; columns: coupled states), df/dt,
     // and I / (gamma h) - J factorised for h_factorised
-    u64 coupled[ode_states_most];
+    u64 coupled[max_ode_states];
     u64 coupled_count;
-    u8 is_coupled[ode_states_most]; // 1 for a coupled state
-    f64 jacobian[ode_states_most * ode_states_most], time_rate[ode_states_most];
+    u8 is_coupled[max_ode_states]; // 1 for a coupled state
+    f64 jacobian[max_ode_states * max_ode_states], time_rate[max_ode_states];
     LuFactors implicit_matrix;
     f64 h_factorised;
     f64 h_time_rate; // step size df/dt was computed for

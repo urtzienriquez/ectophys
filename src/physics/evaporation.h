@@ -20,22 +20,22 @@
 #include "constants.h"
 
 // Skin relative humidity (%) in equilibrium with Psi (J/kg): h_s = exp(Psi M_w / (R T_s)), <= 100%.
-static f64 humidity_skin_from_potential(f64 body_water_potential_J_kg, f64 temperature_skin_C);
+static f64 humidity_skin_from_potential(f64 water_potential_body_J_kg, f64 temperature_skin_C);
 
 // The parts independent of skin temperature.
 struct EvaporationInputs
 {
     bool saturated_skin;
     bool skin_vapour_at_zero_below_zero; // skin vapour density at 0 C if T_s < 0
-    f64 body_water_potential_J_kg;
-    f64 air_vapour_density;  // rho_a, kg / m3
-    f64 eyes_area;           // open eyes, m2
-    f64 wet_area;            // evaporating skin, f_wet (A_s - eyes), m2
+    f64 water_potential_body_J_kg;
+    f64 vapour_density_air;  // rho_a, kg / m3
+    f64 eyes_area_m2;        // open eyes, m2
+    f64 wet_area_m2;         // evaporating skin, f_wet (A_s - eyes), m2
     f64 skin_resistance_s_m; // r_skin
 };
-static EvaporationInputs prepare_evaporation(const Parameters *parameters, const ModelOptions *options,
+static EvaporationInputs prepare_evaporation(const Parameters *pars, const ModelOptions *opts,
                                              const BodyGeometry *geometry, const AirState *air, f64 temperature_core_C,
-                                             f64 body_water_potential_J_kg);
+                                             f64 water_potential_body_J_kg);
 
 struct Evaporation
 {
@@ -50,21 +50,21 @@ static Evaporation evaporation(const EvaporationInputs *in, f64 temperature_skin
     Evaporation e = {};
     // skin humidity: 100%, or h_s = exp(Psi M_w / (R T_s))
     e.humidity_skin_percent =
-        in->saturated_skin ? 100.0 : humidity_skin_from_potential(in->body_water_potential_J_kg, temperature_skin_C);
+        in->saturated_skin ? 100.0 : humidity_skin_from_potential(in->water_potential_body_J_kg, temperature_skin_C);
     // rho_s = h_s rho_sat(T_s); below 0 C over ice at T_s, or at 0 C with at_zero_C (NicheMapR;
     // overestimates winter loss of an exposed amphibian)
     const f64 vapour_temperature_C =
         in->skin_vapour_at_zero_below_zero ? maximum(temperature_skin_C, 0.0) : temperature_skin_C;
-    const f64 skin_vapour_density = vapour_density(vapour_temperature_C, e.humidity_skin_percent);
-    const f64 vapour_density_difference = skin_vapour_density - in->air_vapour_density; // rho_s - rho_a
+    const f64 vapour_density_skin = vapour_density(vapour_temperature_C, e.humidity_skin_percent);
+    const f64 vapour_density_difference = vapour_density_skin - in->vapour_density_air; // rho_s - rho_a
     const f64 mass_transfer = mass_transfer_coefficient;                                // h_D
     // eyes: m_eyes = A_eyes h_D (rho_s - rho_a)
-    e.eyes_kg_s = in->eyes_area * mass_transfer * vapour_density_difference;
+    e.eyes_kg_s = in->eyes_area_m2 * mass_transfer * vapour_density_difference;
     // Tracy Eq. 3 (p. 295): m_a = A_s h_D (rho_s - rho_a), rho_s saturated; evaluated
     //   m_a = f_wet (A_s - A_eyes) (rho_s - rho_a) / (1 / h_D + r_skin),  rho_s = h_s rho_sat(T_s)
     // (the printed form with the defaults f_wet = 1, r_skin = 0, no eyes, h_s = 100%)
     const f64 skin_conductance = 1.0 / (1.0 / mass_transfer + in->skin_resistance_s_m);
-    e.evaporation_kg_s = in->wet_area * skin_conductance * vapour_density_difference;
+    e.evaporation_kg_s = in->wet_area_m2 * skin_conductance * vapour_density_difference;
     // q_evap = L(T_s) (m_a + m_eyes)
     e.evaporation_W = latent_heat_of_vaporisation(temperature_skin_C) * (e.evaporation_kg_s + e.eyes_kg_s);
     return e;

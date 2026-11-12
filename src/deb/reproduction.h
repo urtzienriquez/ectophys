@@ -107,30 +107,30 @@ enum LambdaChange : u32
     LAMBDA_CHANGE_VALUES(OPTION_VALUE) LambdaChange_count
 };
 const char *const lambda_change_names[] = {LAMBDA_CHANGE_VALUES(OPTION_NAME)};
-#define DEB_RELEASE_VALUES(X) X(DebRelease, clutches) X(DebRelease, continuous) // deb_reproduction
-enum DebRelease : u32
+#define DEB_REPRODUCTION_VALUES(X) X(DebReproduction, clutches) X(DebReproduction, continuous) // deb_reproduction
+enum DebReproduction : u32
 {
-    DEB_RELEASE_VALUES(OPTION_VALUE) DebRelease_count
+    DEB_REPRODUCTION_VALUES(OPTION_VALUE) DebReproduction_count
 };
-const char *const deb_release_names[] = {DEB_RELEASE_VALUES(OPTION_NAME)};
+const char *const deb_reproduction_names[] = {DEB_REPRODUCTION_VALUES(OPTION_NAME)};
 
 // Fixed by the (zoomed) parameters.
 struct ReproductionRules
 {
     Cue season_start, season_end;
-    f64 temperature_days; // d
+    f64 temperature_mean_days; // d
     BatchRule batch;
     BatchSize batch_size;
     f64 batch_J_cm3; // [E_B]
     f64 clutch_size; // n, eggs per clutch
     f64 kappa_R;
-    f64 lambda; // at the start of a run
+    f64 season_fraction; // lambda (deb_lambda), at the start of a run
     LambdaChange lambda_change;
     ReproductionMode mode;
     f64 young_birth_maturity_J; // E_H at the birth of the young (viviparous)
     bool continuous;            // deb_reproduction = continuous (males)
 };
-static ReproductionRules make_reproduction_rules(const Parameters *parameters);
+static ReproductionRules make_reproduction_rules(const Parameters *pars);
 
 // One case per kind of cue.
 static bool cue_fires(const Cue *cue, const BreedingContext *context);
@@ -152,14 +152,14 @@ struct BatchInputs
 {
     f64 kappa, reserve_density_max, energy_conductance, investment_ratio, somatic_maintenance_rate;
     f64 maturity_maintenance_J_d; // k_J E_H^p
-    f64 length_cm, buffer_J, allocation_J_d, lambda, step_d;
+    f64 length_cm, buffer_J, allocation_J_d, season_fraction, step_d;
 };
 static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *in);
 
 // Viviparous: a ready litter leaves the buffers, its young are counted, its embryo starts as an egg.
 static void start_pregnancy_if_ready(const ReproductionRules *rules, DebState *state, f64 egg_reserve_J, bool adult);
 // over days of real time
-static void change_lambda(const ReproductionRules *rules, DebState *state, f64 days);
+static void reduce_season_fraction(const ReproductionRules *rules, DebState *state, f64 days);
 
 // Lays a clutch, gives birth, or (males) releases the buffer. Returns whether it did.
 static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reserve_J, bool adult);
