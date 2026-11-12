@@ -135,9 +135,11 @@ Performance gives the rules that keep the model fast.
 - Arrays that go together by position (values and their names) are made from one X list, never
   written side by side by hand (`POSITIVE_PARAMETERS(X)` in `resolve_options()`: the values that
   must be positive and the names their error gives).
-- A table that must cover every member of a struct is checked against it when the program is
-  built (`static_assert` after `column_table` in `environment/conditions.cpp`: a column for each
-  member of `Conditions`), so that a member added to the struct cannot be forgotten in the table.
+- A struct and a table with a line for each of its members are made from one X list
+  (`CONDITIONS_COLUMNS(X, NAMED)` in `environment/conditions.h`: the members of `Conditions` and
+  `column_table`, with each column's default and whether it is required), so that a member
+  cannot be added without its column. An entry whose name differs from its member is written
+  apart (`NAMED("doy", day_of_year, ...)`).
 
 ## Options
 

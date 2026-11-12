@@ -100,7 +100,8 @@ static f64 parse_field(const char *begin, const char *end)
 }
 
 // name, member, default when the column is absent, and whether a run with the weather needs it;
-// sorted by name (the order of the checks, so the first missing column is named)
+// made from CONDITIONS_COLUMNS (conditions.h), in the order of the members (the order of the
+// checks, so the first missing column is named)
 struct Column
 {
     const char *name;
@@ -108,42 +109,11 @@ struct Column
     f64 default_value;
     bool required;
 };
-const Column column_table[] = {
-    {"cover_fraction", &Conditions::cover_fraction, 0.0, false},
-    {"cover_transmissivity", &Conditions::cover_transmissivity, 0.0, false},
-    {"deb_X", &Conditions::deb_X, missing, false},
-    {"dew_mm_h", &Conditions::dew_mm_h, missing, false},
-    {"doy", &Conditions::day_of_year, missing, false},
-    {"drinking_water_available", &Conditions::drinking_water_available, missing, false},
-    {"foraging", &Conditions::foraging, 1.0, false},
-    {"ground_reflectivity", &Conditions::ground_reflectivity, 0.2, false},
-    {"humidity_air_percent", &Conditions::humidity_air_percent, missing, true},
-    {"hydration", &Conditions::hydration, missing, false},
-    {"longwave_ground_W_m2", &Conditions::longwave_ground_W_m2, missing, false},
-    {"longwave_sky_W_m2", &Conditions::longwave_sky_W_m2, missing, false},
-    {"pressure_Pa", &Conditions::pressure_Pa, 101325.0, false},
-    {"radiation_absorbed_W_m2", &Conditions::radiation_absorbed_W_m2, missing, false},
-    {"rainfall_mm", &Conditions::rainfall_mm, missing, false},
-    {"soil_conductivity_kg_s_m3", &Conditions::soil_conductivity_kg_s_m3, missing, false},
-    {"soil_contact_start_s", &Conditions::soil_contact_start_s, missing, false},
-    {"soil_diffusivity_m2_s", &Conditions::soil_diffusivity_m2_s, missing, false},
-    {"soil_water_potential_J_kg", &Conditions::soil_water_potential_J_kg, missing, false},
-    {"solar_direct_W_m2", &Conditions::solar_direct_W_m2, 0.0, false},
-    {"solar_scattered_W_m2", &Conditions::solar_scattered_W_m2, 0.0, false},
-    {"standard_mass_g", &Conditions::standard_mass_g, missing, false},
-    {"submersion_depth_m", &Conditions::submersion_depth_m, missing, false},
-    {"substrate_conductivity_W_m_K", &Conditions::substrate_conductivity_W_m_K, missing, false},
-    {"temperature_air_C", &Conditions::temperature_air_C, missing, true},
-    {"temperature_core_C", &Conditions::temperature_core_C, missing, false},
-    {"temperature_skin_C", &Conditions::temperature_skin_C, missing, false},
-    {"temperature_substrate_C", &Conditions::temperature_substrate_C, missing, false},
-    {"temperature_water_C", &Conditions::temperature_water_C, missing, false},
-    {"time_s", &Conditions::time_s, 0.0, false},
-    {"water_depth_fraction", &Conditions::water_depth_fraction, 0.0, false},
-    {"wind_speed_m_s", &Conditions::wind_speed_m_s, missing, true},
-    {"zenith_deg", &Conditions::zenith_deg, 90.0, false},
-};
-static_assert(array_count(column_table) == sizeof(Conditions) / sizeof(f64), "a column for each member of Conditions");
+#define COLUMN_OF_MEMBER(member, default_value, required) {#member, &Conditions::member, default_value, required},
+#define COLUMN_OF_NAME(name, member, default_value, required) {name, &Conditions::member, default_value, required},
+const Column column_table[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER, COLUMN_OF_NAME)};
+#undef COLUMN_OF_MEMBER
+#undef COLUMN_OF_NAME
 
 // whether the name is one of the columns of the table
 static bool known_column(const char *name)

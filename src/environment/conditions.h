@@ -48,47 +48,54 @@
 #include "../base/arena.h"
 #include "../base/text.h"
 
+// The columns, one per member of Conditions, in the order of the members: X(member, default,
+// required) for a column named as its member, NAMED("name", member, default, required) for one
+// named otherwise. The default is taken when the column is absent or NA (missing = NaN, not
+// given); a required column is needed by every run with the weather. The struct below and the
+// column table (conditions.cpp) are both made from this list, so they cannot get out of step.
+#define CONDITIONS_COLUMNS(X, NAMED)                                                                                   \
+    X(time_s, 0.0, false)                                                                                              \
+    X(temperature_air_C, missing, true)                                                                                \
+    X(humidity_air_percent, missing, true)                                                                             \
+    X(wind_speed_m_s, missing, true)                                                                                   \
+    X(temperature_substrate_C, missing, false)                                                                         \
+    X(pressure_Pa, 101325.0, false)                                                                                    \
+    X(radiation_absorbed_W_m2, missing, false)                                                                         \
+    X(solar_direct_W_m2, 0.0, false)                                                                                   \
+    X(solar_scattered_W_m2, 0.0, false)                                                                                \
+    X(zenith_deg, 90.0, false)                                                                                         \
+    X(longwave_sky_W_m2, missing, false)                                                                               \
+    X(longwave_ground_W_m2, missing, false)                                                                            \
+    X(ground_reflectivity, 0.2, false)                                                                                 \
+    X(cover_fraction, 0.0, false)                                                                                      \
+    X(cover_transmissivity, 0.0, false)                                                                                \
+    X(soil_water_potential_J_kg, missing, false)                                                                       \
+    X(soil_conductivity_kg_s_m3, missing, false)                                                                       \
+    X(soil_diffusivity_m2_s, missing, false)                                                                           \
+    X(soil_contact_start_s, missing, false)                                                                            \
+    X(substrate_conductivity_W_m_K, missing, false)                                                                    \
+    X(standard_mass_g, missing, false)                                                                                 \
+    X(hydration, missing, false)                                                                                       \
+    X(temperature_skin_C, missing, false)                                                                              \
+    X(temperature_water_C, missing, false) /* in water: the water temperature; NaN out of water */                     \
+    X(water_depth_fraction, 0.0, false)    /* in water: 0 at the surface, 1 at the bottom */                           \
+    X(submersion_depth_m, missing, false)  /* in water: the depth below the water surface (NaN = not known) */         \
+    X(deb_X, missing, false)               /* food density of the hour (NaN = deb_X_surface, ..., or deb_X) */         \
+    X(rainfall_mm, missing, false)         /* the rain and dew of the hour, */                                         \
+    X(dew_mm_h, missing, false)                                                                                        \
+    X(drinking_water_available, missing, false) /* and the water to drink where the animal is (0-1) */                 \
+    NAMED("doy", day_of_year, missing, false)   /* 1-365 (NaN = not given) */                                          \
+    X(temperature_core_C, missing, false)       /* mode given: the body temperature, */                                \
+    X(foraging, 1.0, false)                     /* and foraging (1) or not (0) */
+
+#define CONDITIONS_MEMBER(member, default_value, required) f64 member;
+#define CONDITIONS_NAMED_MEMBER(name, member, default_value, required) f64 member;
 struct Conditions
 {
-    f64 time_s;
-    f64 temperature_air_C;
-    f64 humidity_air_percent;
-    f64 wind_speed_m_s;
-    f64 temperature_substrate_C;
-    f64 pressure_Pa;
-    f64 radiation_absorbed_W_m2;
-    f64 solar_direct_W_m2;
-    f64 solar_scattered_W_m2;
-    f64 zenith_deg;
-    f64 longwave_sky_W_m2;
-    f64 longwave_ground_W_m2;
-    f64 ground_reflectivity;
-    f64 cover_fraction;
-    f64 cover_transmissivity;
-    f64 soil_water_potential_J_kg;
-    f64 soil_conductivity_kg_s_m3;
-    f64 soil_diffusivity_m2_s;
-    f64 soil_contact_start_s;
-    f64 substrate_conductivity_W_m_K;
-    f64 standard_mass_g;
-    f64 hydration;
-    f64 temperature_skin_C;
-    // in water: the water temperature; NaN out of water
-    f64 temperature_water_C;
-    f64 water_depth_fraction; // in water: 0 at the surface, 1 at the bottom
-    f64 submersion_depth_m;   // in water: the depth below the water surface (NaN = not known)
-    // food density of the hour (NaN = deb_X_surface, deb_X_retreat, deb_X_water or deb_X)
-    f64 deb_X;
-    // the rain and dew of the hour, and the water to drink where the animal is (0-1)
-    f64 rainfall_mm;
-    f64 dew_mm_h;
-    f64 drinking_water_available;
-    // 1-365, column doy (NaN = not given)
-    f64 day_of_year;
-    // mode given: the body temperature, and foraging (1) or not (0)
-    f64 temperature_core_C;
-    f64 foraging;
+    CONDITIONS_COLUMNS(CONDITIONS_MEMBER, CONDITIONS_NAMED_MEMBER)
 };
+#undef CONDITIONS_MEMBER
+#undef CONDITIONS_NAMED_MEMBER
 
 // Where a time falls in a list of increasing times: before or at the first (row 0), at or
 // after the last (the last row), or between rows upper - 1 and upper (upper is the first
