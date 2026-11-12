@@ -296,20 +296,20 @@ static EnvironmentRow water_row(const Microclimate *m, u64 i, f64 depth_fraction
     EnvironmentRow row = surface_row(m, i, m->shade_min_percent.values[i], 0);
     for (u64 value_index = 0; value_index < row.count; ++value_index)
     {
-        RowValue *value = &row.values[value_index];
-        if (value->member == &Conditions::temperature_substrate_C)
-            value->value = water;
-        if (value->member == &Conditions::soil_water_potential_J_kg)
-            value->value = 0.0; // free water
-        if (value->member == &Conditions::substrate_conductivity_W_m_K)
-            value->value = water_conductivity;
+        RowValue *entry = &row.values[value_index];
+        if (entry->conditions_member == &Conditions::temperature_substrate_C)
+            entry->value = water;
+        if (entry->conditions_member == &Conditions::soil_water_potential_J_kg)
+            entry->value = 0.0; // free water
+        if (entry->conditions_member == &Conditions::substrate_conductivity_W_m_K)
+            entry->value = water_conductivity;
     }
     bool has_potential = false, has_conductivity = false;
     for (u64 value_index = 0; value_index < row.count; ++value_index)
     {
-        const RowValue *value = &row.values[value_index];
-        has_potential = has_potential || value->member == &Conditions::soil_water_potential_J_kg;
-        has_conductivity = has_conductivity || value->member == &Conditions::substrate_conductivity_W_m_K;
+        const RowValue *entry = &row.values[value_index];
+        has_potential = has_potential || entry->conditions_member == &Conditions::soil_water_potential_J_kg;
+        has_conductivity = has_conductivity || entry->conditions_member == &Conditions::substrate_conductivity_W_m_K;
     }
     if (!has_potential)
         append_value(&row, {COLUMN(soil_water_potential_J_kg), 0.0});
@@ -323,19 +323,19 @@ static EnvironmentRow water_row(const Microclimate *m, u64 i, f64 depth_fraction
     // the food of the water, not of the surface above
     for (u64 value_index = 0; value_index < row.count; ++value_index)
     {
-        RowValue *value = &row.values[value_index];
-        if (value->member == &Conditions::deb_X)
-            value->value = NAN;
+        RowValue *entry = &row.values[value_index];
+        if (entry->conditions_member == &Conditions::deb_X)
+            entry->value = NAN;
     }
     if (has(&m->deb_X_water))
     {
         bool replaced = false;
         for (u64 value_index = 0; value_index < row.count; ++value_index)
         {
-            RowValue *value = &row.values[value_index];
-            if (value->member == &Conditions::deb_X)
+            RowValue *entry = &row.values[value_index];
+            if (entry->conditions_member == &Conditions::deb_X)
             {
-                value->value = m->deb_X_water.values[i];
+                entry->value = m->deb_X_water.values[i];
                 replaced = true;
             }
         }
@@ -372,7 +372,7 @@ static EnvironmentRow place_row(const Microclimate *m, const Microhabitat *place
 inline NamedColumns microhabitat_environment(const Microclimate *climate, const Microhabitat *place, f64 shade_percent,
                                              f64 depth_fraction, const PondWater *water, Arena *arena)
 {
-    NamedColumns columns = {};
+    NamedColumns environment = {};
     if (place->kind == MicrohabitatKind_surface)
         check_shade(climate, shade_percent);
     if (place->kind == MicrohabitatKind_water && !(depth_fraction >= 0.0 && depth_fraction <= 1.0))
@@ -388,12 +388,12 @@ inline NamedColumns microhabitat_environment(const Microclimate *climate, const 
         if (i == 0)
         {
             for (u64 value_index = 0; value_index < row.count; ++value_index)
-                named_column(&columns, row.values[value_index].name);
+                named_column(&environment, row.values[value_index].name);
         }
         for (u64 j = 0; j < row.count; ++j)
-            append(arena, &columns.columns[j].values, row.values[j].value);
+            append(arena, &environment.columns[j].list, row.values[j].value);
     }
-    return columns;
+    return environment;
 }
 
 static PlaceConditions make_place_conditions(const Microclimate *climate, const PondWater *water, Arena *arena)
@@ -433,50 +433,50 @@ static bool same_key(const PlaceRows::Key *key, const Microhabitat *place, f64 p
            (place->kind == MicrohabitatKind_retreat || key->position == position);
 }
 
-static const Conditions *kept_row(const PlaceConditions *places, PlaceRows *rows, const Microhabitat *place,
+static const Conditions *kept_row(const PlaceConditions *places, PlaceRows *cache, const Microhabitat *place,
                                   f64 position, u64 hour)
 {
-    const u64 kept = rows->count;
+    const u64 kept = cache->count;
     // the row found last first (a key is kept once, so the order does not change the result)
-    if (kept > 0 && same_key(&rows->keys[rows->last], place, position, hour))
-        return &rows->rows[rows->last];
-    const u64 *hours = rows->hours;
+    if (kept > 0 && same_key(&cache->keys[cache->last], place, position, hour))
+        return &cache->rows[cache->last];
+    const u64 *hours = cache->hours;
     for (u64 i = 0; i < kept; ++i)
     {
-        if (hours[i] == hour && same_key(&rows->keys[i], place, position, hour))
+        if (hours[i] == hour && same_key(&cache->keys[i], place, position, hour))
         {
-            rows->last = i;
-            return &rows->rows[i];
+            cache->last = i;
+            return &cache->rows[i];
         }
     }
     const u64 most_kept = 64;
     if (kept < most_kept)
     {
-        rows->hours[kept] = hour;
-        rows->keys[kept] = {*place, position, hour};
-        rows->rows[kept] = hourly_row(places, place, position, hour);
-        rows->count = kept + 1;
-        rows->last = kept;
-        return &rows->rows[kept];
+        cache->hours[kept] = hour;
+        cache->keys[kept] = {*place, position, hour};
+        cache->rows[kept] = hourly_row(places, place, position, hour);
+        cache->count = kept + 1;
+        cache->last = kept;
+        return &cache->rows[kept];
     }
-    const u64 slot = rows->next;
-    rows->next = (rows->next + 1) % most_kept;
-    rows->hours[slot] = hour;
-    rows->keys[slot] = {*place, position, hour};
-    rows->rows[slot] = hourly_row(places, place, position, hour);
-    rows->last = slot;
-    return &rows->rows[slot];
+    const u64 slot = cache->next;
+    cache->next = (cache->next + 1) % most_kept;
+    cache->hours[slot] = hour;
+    cache->keys[slot] = {*place, position, hour};
+    cache->rows[slot] = hourly_row(places, place, position, hour);
+    cache->last = slot;
+    return &cache->rows[slot];
 }
 
-static Conditions conditions_at(const PlaceConditions *places, PlaceRows *rows, const Microhabitat *place, f64 position,
-                                f64 time_s)
+static Conditions conditions_at(const PlaceConditions *places, PlaceRows *cache, const Microhabitat *place,
+                                f64 position, f64 time_s)
 {
     const TimeInterval interval = find_time_interval(&places->times, time_s);
     if (interval.position != TimePosition_between)
-        return *kept_row(places, rows, place, position, interval.upper);
+        return *kept_row(places, cache, place, position, interval.upper);
     // copied: the second lookup can evict it
-    const Conditions start = *kept_row(places, rows, place, position, interval.upper - 1);
-    return interpolate_conditions(&start, kept_row(places, rows, place, position, interval.upper), time_s);
+    const Conditions start = *kept_row(places, cache, place, position, interval.upper - 1);
+    return interpolate_conditions(&start, kept_row(places, cache, place, position, interval.upper), time_s);
 }
 
 static f64 food_density(const Parameters *p, const Conditions *c, MicrohabitatKind kind)

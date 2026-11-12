@@ -23,13 +23,13 @@ static u32 choose(const char *parameter, const char *text, const char *const *na
 }
 
 // fails on an unknown name or one given twice
-static OptionList choose_list(const char *parameter, const TextList *texts, const char *const *names, u64 count)
+static OptionList choose_list(const char *parameter, const TextList *given, const char *const *names, u64 count)
 {
     assert(count <= option_list_most);
     OptionList list = {};
-    for (u64 text_index = 0; text_index < texts->count; ++text_index)
+    for (u64 text_index = 0; text_index < given->count; ++text_index)
     {
-        const char *text = texts->texts[text_index];
+        const char *text = given->texts[text_index];
         u32 value = (u32)count;
         for (u64 i = 0; i < count; ++i)
         {

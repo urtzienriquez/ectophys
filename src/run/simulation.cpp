@@ -173,7 +173,7 @@ static SimulationResult body_geometry(const Parameters *p, const Numbers *standa
                            g.core_to_skin_conductance,
                            substrate_to_core_conductance(p, &o, &g, p->substrate_conductivity_W_m_K)};
         for (u64 j = 0; j < array_count(row); ++j)
-            append(arena, &out.values, row[j]);
+            append(arena, &out.cells, row[j]);
     }
     if (failed())
         return {};
@@ -203,7 +203,7 @@ static SimulationResult core_from_skin(const Parameters *p, const EnvironmentTab
         const f64 row[] = {c->time_s, mass, c->temperature_skin_C, c->temperature_substrate_C,
                            core_from_skin(&animal, c, c->temperature_skin_C, hydration, &animal.default_posture)};
         for (u64 j = 0; j < array_count(row); ++j)
-            append(arena, &out.values, row[j]);
+            append(arena, &out.cells, row[j]);
     }
     if (failed())
         return {};

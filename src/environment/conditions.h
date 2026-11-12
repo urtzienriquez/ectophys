@@ -122,7 +122,7 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
 struct NamedColumn
 {
     const char *name;
-    F64List values;
+    F64List list; // its values, one per row
 };
 struct NamedColumns
 {
@@ -130,26 +130,26 @@ struct NamedColumns
     u64 count;
 };
 // the column of the name among those given (0: none)
-static const NamedColumn *given_column(const NamedColumns *columns, const char *name)
+static const NamedColumn *given_column(const NamedColumns *given, const char *name)
 {
-    for (u64 i = 0; i < columns->count; ++i)
-        if (same_text(columns->columns[i].name, name))
-            return &columns->columns[i];
+    for (u64 i = 0; i < given->count; ++i)
+        if (same_text(given->columns[i].name, name))
+            return &given->columns[i];
     return 0;
 }
 // the column of the name, added (empty) if it is not there yet (0 when there is no room; the
 // name must outlive the columns)
-static NamedColumn *named_column(NamedColumns *columns, const char *name)
+static NamedColumn *named_column(NamedColumns *given, const char *name)
 {
-    for (u64 i = 0; i < columns->count; ++i)
-        if (same_text(columns->columns[i].name, name))
-            return &columns->columns[i];
-    if (columns->count == array_count(columns->columns))
+    for (u64 i = 0; i < given->count; ++i)
+        if (same_text(given->columns[i].name, name))
+            return &given->columns[i];
+    if (given->count == array_count(given->columns))
     {
-        fail("at most %d columns", (s32)array_count(columns->columns));
+        fail("at most %d columns", (s32)array_count(given->columns));
         return 0;
     }
-    NamedColumn *column = &columns->columns[columns->count++];
+    NamedColumn *column = &given->columns[given->count++];
     *column = {};
     column->name = name;
     return column;
@@ -165,7 +165,7 @@ struct NamedValue
 struct RowValue
 {
     const char *name;
-    f64 Conditions::*member;
+    f64 Conditions::*conditions_member;
     f64 value;
 };
 #define COLUMN(member) #member, &Conditions::member
@@ -196,12 +196,12 @@ struct EnvironmentTable
 inline EnvironmentTable read_environment_table(const char *csv_path_text, bool needs_time, bool needs_weather,
                                                Arena *arena);
 // from named columns in memory (used by the R interface); same names and defaults
-static EnvironmentTable environment_table(const NamedColumns *columns, bool needs_time, bool needs_weather,
-                                          Arena *arena);
+static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s);
 // A column of the table, in the arena; none if every_row and a row lacks it, or if no row
 // gives it.
-static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*member, bool every_row, Arena *arena);
+static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,
+                            Arena *arena);
 
 #endif

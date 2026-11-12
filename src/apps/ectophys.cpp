@@ -233,8 +233,8 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
     if (column)
     {
         const Numbers copy = copy_numbers(&call->arena, values, count);
-        column->values.values = (f64 *)copy.values;
-        column->values.count = column->values.capacity = copy.count;
+        column->list.values = (f64 *)copy.values;
+        column->list.count = column->list.capacity = copy.count;
     }
     return finish(call);
 }
@@ -511,7 +511,7 @@ static void keep_result(EctophysCall *call, const SimulationResult *result)
         ResultColumn *column = &call->columns[j];
         *column = {};
         column->name = result->columns[j];
-        column->numbers = result->values.values + j;
+        column->numbers = result->cells.values + j;
         column->stride = columns;
     }
     call->column_count = columns;
@@ -631,13 +631,13 @@ extern "C" int ectophys_microhabitat_environment(EctophysCall *call, const char 
     if (failed())
         return finish(call);
     const PondWater water = {options.water_properties};
-    const NamedColumns columns =
+    const NamedColumns environment =
         microhabitat_environment(&climate, &place, shade_percent, water_depth_fraction, &water, &call->arena);
     if (failed())
         return finish(call);
-    for (u64 j = 0; j < columns.count; ++j)
-        add_numbers(call, columns.columns[j].name, columns.columns[j].values.values);
-    call->row_count = columns.count > 0 ? columns.columns[0].values.count : 0;
+    for (u64 j = 0; j < environment.count; ++j)
+        add_numbers(call, environment.columns[j].name, environment.columns[j].list.values);
+    call->row_count = environment.count > 0 ? environment.columns[0].list.count : 0;
     if (soil_node)
         *soil_node = place.node;
     return finish(call);

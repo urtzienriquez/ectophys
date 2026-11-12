@@ -173,8 +173,8 @@ struct PlaceRows
 
 // Interpolated between hourly rows as the environment table is. position: shade (percent) at
 // the surface, depth fraction in water, unused in a retreat.
-static Conditions conditions_at(const PlaceConditions *places, PlaceRows *rows, const Microhabitat *place, f64 position,
-                                f64 time_s);
+static Conditions conditions_at(const PlaceConditions *places, PlaceRows *cache, const Microhabitat *place,
+                                f64 position, f64 time_s);
 static Conditions hourly_row(const PlaceConditions *places, const Microhabitat *place, f64 position, u64 hour);
 
 #endif

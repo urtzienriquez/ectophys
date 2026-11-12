@@ -22,7 +22,7 @@ static void add_column(ColumnSink *out, const char *name, f64 value)
         out->names->columns[out->names->column_count++] = name;
     }
     if (out->values)
-        append(out->values->arena, &out->values->values, value);
+        append(out->values->arena, &out->values->cells, value);
 }
 
 // state, wet masses, and the mean powers and mass fluxes of the interval that ended at the row

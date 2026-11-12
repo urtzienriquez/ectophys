@@ -105,7 +105,7 @@ static f64 parse_field(const char *begin, const char *end)
 struct Column
 {
     const char *name;
-    f64 Conditions::*member;
+    f64 Conditions::*conditions_member;
     f64 default_value;
     bool required;
 };
@@ -159,7 +159,7 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
         NamedColumn *column = named_column(&data, name);
         if (!column)
             return {};
-        column_of_field[name_index] = &column->values;
+        column_of_field[name_index] = &column->list;
     }
     while (at < text_end)
     {
@@ -218,10 +218,10 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
         }
         if (first)
         {
-            n = found->values.count;
+            n = found->list.count;
             first = false;
         }
-        else if (found->values.count != n)
+        else if (found->list.count != n)
         {
             fail("environment columns differ in length: %s", column->name);
             return {};
@@ -246,7 +246,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
             f64 value = column->default_value;
             if (found)
             {
-                value = found->values.values[i];
+                value = found->list.values[i];
                 if (isnan(value) && column->required && needs_weather)
                 {
                     fail("missing value in required column %s", column->name);
@@ -260,7 +260,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
                 if (isnan(value))
                     value = column->default_value;
             }
-            rows[i].*(column->member) = value;
+            rows[i].*(column->conditions_member) = value;
         }
     }
     for (u64 conditions_index = 0; conditions_index < n; ++conditions_index)
@@ -322,11 +322,11 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
     const f64 weight = (time_s - a->time_s) / (b->time_s - a->time_s);
     assert(weight >= 0.0 && weight <= 1.0);
     Conditions result = {};
-    for (u64 member_index = 0; member_index < array_count(column_table); ++member_index)
+    for (u64 column_index = 0; column_index < array_count(column_table); ++column_index)
     {
-        f64 Conditions::*member = column_table[member_index].member;
-        const f64 va = a->*member;
-        const f64 vb = b->*member;
+        f64 Conditions::*conditions_member = column_table[column_index].conditions_member;
+        const f64 va = a->*conditions_member;
+        const f64 vb = b->*conditions_member;
         f64 value;
         if (isnan(va) || isnan(vb))
         {
@@ -340,7 +340,7 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
         {
             value = va + weight * (vb - va);
         }
-        result.*member = value;
+        result.*conditions_member = value;
     }
     result.time_s = time_s;
     // the water to drink holds over the hour that starts at the row (not interpolated)
@@ -354,7 +354,7 @@ static Conditions default_conditions_of_columns()
 {
     Conditions conditions = {};
     for (u64 c = 0; c < array_count(column_table); ++c)
-        conditions.*(column_table[c].member) = column_table[c].default_value;
+        conditions.*(column_table[c].conditions_member) = column_table[c].default_value;
     return conditions;
 }
 const Conditions default_conditions = default_conditions_of_columns();
@@ -364,9 +364,9 @@ static Conditions conditions_from_row(const EnvironmentRow *row)
     Conditions conditions = default_conditions;
     for (u64 value_index = 0; value_index < row->count; ++value_index)
     {
-        const RowValue *value = &row->values[value_index];
-        if (!isnan(value->value))
-            conditions.*(value->member) = value->value;
+        const RowValue *entry = &row->values[value_index];
+        if (!isnan(entry->value))
+            conditions.*(entry->conditions_member) = entry->value;
     }
     if (isnan(conditions.temperature_substrate_C))
     {
@@ -383,13 +383,14 @@ static Conditions conditions_at(const EnvironmentTable *table, f64 time_s)
     return interpolate_conditions(&table->rows[interval.upper - 1], &table->rows[interval.upper], time_s);
 }
 
-static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*member, bool every_row, Arena *arena)
+static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,
+                            Arena *arena)
 {
     f64 *values = push_array(arena, f64, table->row_count);
     bool any = false;
     for (u64 i = 0; i < table->row_count; ++i)
     {
-        const f64 value = table->rows[i].*member;
+        const f64 value = table->rows[i].*conditions_member;
         if (isnan(value) && every_row)
             return {};
         any = any || !isnan(value);

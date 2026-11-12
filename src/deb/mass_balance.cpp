@@ -21,21 +21,24 @@ static Composition composition(const Numbers *indices, const char *name)
 }
 
 // n_H from mu (NicheMapR stoich_mode 0; mass_balance.h)
-static void hydrogen_from_potential(Composition *n, f64 potential_J_mol)
+static void hydrogen_from_potential(Composition *compound, f64 potential_J_mol)
 {
-    n->n[1] = (potential_J_mol / 1.0e5 - 4.3842 * n->n[0] + 1.8176 * n->n[2] - 0.0593 * n->n[3]) / 0.9823;
+    compound->n[1] =
+        (potential_J_mol / 1.0e5 - 4.3842 * compound->n[0] + 1.8176 * compound->n[2] - 0.0593 * compound->n[3]) /
+        0.9823;
 }
 
 // h = 10^5 (4.3284 n_C + 1.0994 n_H - 2.0915 n_O - 0.1510 n_N) J/C-mol (combustion frame)
-static f64 enthalpy(const Composition *n)
+static f64 enthalpy(const Composition *compound)
 {
-    return 1.0e5 * (4.3284 * n->n[0] + 1.0994 * n->n[1] - 2.0915 * n->n[2] - 0.1510 * n->n[3]);
+    return 1.0e5 *
+           (4.3284 * compound->n[0] + 1.0994 * compound->n[1] - 2.0915 * compound->n[2] - 0.1510 * compound->n[3]);
 }
 
 // w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol)
-static f64 molar_mass(const Composition *n)
+static f64 molar_mass(const Composition *compound)
 {
-    return 12.0 * n->n[0] + 1.0 * n->n[1] + 16.0 * n->n[2] + 14.0 * n->n[3];
+    return 12.0 * compound->n[0] + 1.0 * compound->n[1] + 16.0 * compound->n[2] + 14.0 * compound->n[3];
 }
 
 // Gauss-Jordan elimination with partial pivoting

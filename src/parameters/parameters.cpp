@@ -69,22 +69,22 @@ static TextList to_texts(const char *value, Arena *arena)
 }
 
 // a list written as in a parameter file, "a, b"
-static void append_texts(TextBuilder *out, const TextList *texts)
+static void append_texts(TextBuilder *out, const TextList *list)
 {
-    for (u64 i = 0; i < texts->count; ++i)
+    for (u64 i = 0; i < list->count; ++i)
     {
         if (i)
             append_text(out, ", ");
-        append_text(out, texts->texts[i]);
+        append_text(out, list->texts[i]);
     }
 }
-static void append_numbers(TextBuilder *out, const Numbers *values)
+static void append_numbers(TextBuilder *out, const Numbers *list)
 {
-    for (u64 i = 0; i < values->count; ++i)
+    for (u64 i = 0; i < list->count; ++i)
     {
         if (i)
             append_text(out, ", ");
-        append_text(out, number_text(values->values[i]).chars);
+        append_text(out, number_text(list->values[i]).chars);
     }
 }
 

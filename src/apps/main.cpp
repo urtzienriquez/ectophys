@@ -52,7 +52,7 @@ static TextBuilder csv_text(const SimulationResult *result, Arena *arena)
         append_text(&text, result->columns[j]);
     }
     append_part(&text, "\n", 1);
-    const f64 *values = result->values.values;
+    const f64 *values = result->cells.values;
     for (u64 i = 0; i < rows; ++i)
     {
         for (u64 j = 0; j < columns; ++j)

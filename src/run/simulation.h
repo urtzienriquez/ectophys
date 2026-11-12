@@ -34,7 +34,7 @@ struct SimulationResult
     Arena *arena;
     const char *columns[256]; // texts of the code
     u64 column_count;
-    F64List values;    // row i column j at [i * column_count + j] (NaN = missing)
+    F64List cells;     // row i column j at [i * column_count + j] (NaN = missing)
     InfoItem info[64]; // how the run ended, solver steps
     u64 info_count;
     bool stopped_early;
@@ -52,7 +52,7 @@ static void add_info(SimulationResult *result, const char *name, const char *val
 
 static u64 result_rows(const SimulationResult *result)
 {
-    return result->column_count == 0 ? 0 : result->values.count / result->column_count;
+    return result->column_count == 0 ? 0 : result->cells.count / result->column_count;
 }
 
 // a table, or the places of a microclimate

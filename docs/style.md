@@ -18,6 +18,11 @@ Performance gives the rules that keep the model fast.
   energy budget as a value in it and its animals (with their behaviour rules) in the run's
   arena. Nothing is allocated on its own or owned through a pointer (no `new`, `delete` or
   `std::unique_ptr`), and the end of the run frees its arena whole.
+- A name says what the thing holds, and a field does not repeat the name of what holds it: no
+  `found->values.values[i]` or `value->value`. A list inside a struct is named for its role
+  (`NamedColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
+  `conditions_member`, and a pointer to a container is named for what it is (`given`, `cache`,
+  `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
 
 ## Types and the C library
 
@@ -243,7 +248,7 @@ Performance gives the rules that keep the model fast.
 - Memory that outlives a temporary region is not taken inside it from the same arena: the steps
   of an explanation of behaviour are in the call's arena (`ectophys_explain_behaviour`), the
   decision's temporary memory in an arena of its own.
-- The rows of a result are one array (`SimulationResult::values`), written into directly; the
+- The rows of a result are one array (`SimulationResult::cells`), written into directly; the
   command line writes its CSV as one text with one `fwrite`. A file is read whole into an arena
   (`base/files.h`), ended by a 0, and then gone through with pointers.
 - Text is `const char *`: a text of the code (column names, option names, the stop reason), or a

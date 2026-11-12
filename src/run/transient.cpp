@@ -576,8 +576,8 @@ static void start_transient(TransientRun *started, const LifeCycle *cycle, RunEn
     const LifeOutput first_life = life_output(&run->life, run->budget, &run->deb_state);
     flux_column_names(&run->out, run->behaviour != 0, run->budget ? &deb_output : 0, &first_life, run->drinking,
                       &run->nodes);
-    run->out.values.capacity = (output_times.count + 1) * run->out.column_count;
-    run->out.values.values = push_array(run->out.arena, f64, run->out.values.capacity);
+    run->out.cells.capacity = (output_times.count + 1) * run->out.column_count;
+    run->out.cells.values = push_array(run->out.arena, f64, run->out.cells.capacity);
     run->rehydrate = choose("on_lethal_dehydration", p->on_lethal_dehydration, on_lethal_dehydration_names,
                             OnLethalDehydration_count, "") == OnLethalDehydration_rehydrate;
     if (failed())
@@ -638,7 +638,7 @@ static void finish_transient(TransientRun *run, SimulationResult *out)
         append_format(&times, "%s%.10g", i ? ";" : "", run->event_times.values[i]);
     memcpy(out->columns, run->out.columns, run->out.column_count * sizeof(const char *));
     out->column_count = run->out.column_count;
-    out->values = run->out.values;
+    out->cells = run->out.cells;
     out->stopped_early = run->stopped;
     out->stop_time_s = run->stopped ? run->stop_time : 0.0;
     out->stop_reason = run->stop_reason;
