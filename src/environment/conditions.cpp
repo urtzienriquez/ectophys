@@ -5,7 +5,6 @@
 #include <assert.h>
 #include <charconv>
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "../base/files.h"
@@ -144,6 +143,7 @@ const Column column_table[] = {
     {"wind_speed_m_s", &Conditions::wind_speed_m_s, missing, true},
     {"zenith_deg", &Conditions::zenith_deg, 90.0, false},
 };
+static_assert(array_count(column_table) == sizeof(Conditions) / sizeof(f64), "a column for each member of Conditions");
 
 // whether the name is one of the columns of the table
 static bool known_column(const char *name)
@@ -202,7 +202,8 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
             ++visible;
         if (visible == end)
             continue;
-        // fields separated by commas, read in place; missing trailing fields are NA
+        // fields separated by commas, read in place; missing trailing fields are NA, more fields
+        // than the header an error (a decimal comma would shift every column after it)
         const char *line_end = end;
         for (u64 i = 0; i < header.count; ++i)
         {
@@ -219,6 +220,8 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
             if (column_of_field[i])
                 append(arena, column_of_field[i], value);
         }
+        if (field <= line_end)
+            fail("environment: a line with more fields than the header: %.*s", (s32)(end - visible), visible);
         if (failed())
             return {};
     }

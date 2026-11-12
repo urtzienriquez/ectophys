@@ -135,6 +135,9 @@ Performance gives the rules that keep the model fast.
 - Arrays that go together by position (values and their names) are made from one X list, never
   written side by side by hand (`POSITIVE_PARAMETERS(X)` in `resolve_options()`: the values that
   must be positive and the names their error gives).
+- A table that must cover every member of a struct is checked against it when the program is
+  built (`static_assert` after `column_table` in `environment/conditions.cpp`: a column for each
+  member of `Conditions`), so that a member added to the struct cannot be forgotten in the table.
 
 ## Options
 
@@ -194,7 +197,8 @@ Performance gives the rules that keep the model fast.
 - Setup validates what the runs read every hour, so that the hours cannot fail on their inputs:
   every value read from text is a finite decimal number (`inf` only where the default is
   infinite), every hourly vector and soil table from R has one value per hour (and per depth),
-  each environment column is given once, and a value that divides (a mass, a depth, a specific
+  each environment column is given once, no line of an environment CSV has more fields than its
+  header (a decimal comma would shift the columns after it), and a value that divides (a mass, a depth, a specific
   heat) is positive. The inner loop has no checks: the integrator looks once after each trial
   step, and takes an error there as a reason to shorten the step.
 - A NaN is never taken as an answer: the root finders fail when the function is not a number

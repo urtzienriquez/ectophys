@@ -465,6 +465,7 @@ mode. The comparison with NicheMapR's DEB model is in
   `deb=std` (or `deb=romoli`) adds the energy budget in any mode.
 - `geometry` and `core_from_skin`, before the files, are the two calculations that are not
   runs (for `geometry`, ENVIRONMENT_CSV may be `-`, or give a column `standard_mass_g`).
-- ENVIRONMENT_CSV columns are documented in `src/environment/conditions.h` (SI units).
+- ENVIRONMENT_CSV columns are documented in `src/environment/conditions.h` (SI units). Unknown
+  columns are skipped; a line may have fewer fields than the header (the rest are NA), not more.
 - OUTPUT_CSV gets the same columns as `run_model()`; `OUTPUT_CSV.info` records the
   parameters used and whether the animal reached lethal dehydration.
