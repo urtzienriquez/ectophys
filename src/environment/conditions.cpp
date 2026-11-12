@@ -174,14 +174,13 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
             continue;
         // fields separated by commas, read in place; missing trailing fields are NA, more fields
         // than the header an error (a decimal comma would shift every column after it)
-        const char *line_end = end;
         for (u64 i = 0; i < header.count; ++i)
         {
             f64 value = missing;
-            if (field <= line_end)
+            if (field <= end)
             {
                 const char *comma = field;
-                while (comma < line_end && *comma != ',')
+                while (comma < end && *comma != ',')
                     ++comma;
                 if (column_of_field[i])
                     value = parse_field(field, comma);
@@ -190,7 +189,7 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
             if (column_of_field[i])
                 append(arena, column_of_field[i], value);
         }
-        if (field <= line_end)
+        if (field <= end)
             fail("environment: a line with more fields than the header: %.*s", (s32)(end - visible), visible);
         if (failed())
             return {};
