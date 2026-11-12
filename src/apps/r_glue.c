@@ -296,21 +296,21 @@ SEXP r_ectophys_core_from_skin(SEXP parameters, SEXP environment)
  * retreat_shade_<d>cm) from a microclimate list; substrate_depth_index: the soil depth of the
  * substrate at the surface, an index into the microclimate's depths (0 = surface); in water the
  * animal is at water_depth_fraction of the pond.
- * Returns list(columns = <named list>, soil_node = <0-based index of the substrate's soil depth>). */
-SEXP r_ectophys_microhabitat_environment(SEXP microclimate, SEXP microhabitat, SEXP shade_percent,
-                                         SEXP substrate_depth_index, SEXP water_depth_fraction, SEXP water_properties)
+ * Returns list(columns = <named list>, soil_depth_index = <0-based index of the soil depth of its ground>). */
+SEXP r_ectophys_place_environment(SEXP microclimate, SEXP microhabitat, SEXP shade_percent, SEXP substrate_depth_index,
+                                  SEXP water_depth_fraction, SEXP water_properties)
 {
     SEXP holder;
     EctophysCall *call = begin_call(&holder);
     give_microclimate(holder, call, microclimate);
     uint64_t soil_depth_index = 0;
-    check(holder, ectophys_microhabitat_environment(call, text_argument(holder, microhabitat), Rf_asReal(shade_percent),
-                                                    (uint64_t)Rf_asInteger(substrate_depth_index),
-                                                    Rf_asReal(water_depth_fraction),
-                                                    text_argument(holder, water_properties), &soil_depth_index));
+    check(holder,
+          ectophys_place_environment(call, text_argument(holder, microhabitat), Rf_asReal(shade_percent),
+                                     (uint64_t)Rf_asInteger(substrate_depth_index), Rf_asReal(water_depth_fraction),
+                                     text_argument(holder, water_properties), &soil_depth_index));
     SEXP columns = PROTECT(result_columns(call));
     SEXP depth_index = PROTECT(Rf_ScalarInteger((int)soil_depth_index));
-    const char *const names[] = {"columns", "soil_node"};
+    const char *const names[] = {"columns", "soil_depth_index"};
     const SEXP values[] = {columns, depth_index};
     SEXP result = PROTECT(named_list(names, values, 2));
     end_call(holder);

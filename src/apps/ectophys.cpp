@@ -621,9 +621,9 @@ extern "C" int ectophys_core_from_skin(EctophysCall *call)
     return leave_call(call);
 }
 
-extern "C" int ectophys_microhabitat_environment(EctophysCall *call, const char *microhabitat, double shade_percent,
-                                                 uint64_t substrate_depth_index, double water_depth_fraction,
-                                                 const char *water_properties, uint64_t *soil_depth_index)
+extern "C" int ectophys_place_environment(EctophysCall *call, const char *microhabitat, double shade_percent,
+                                          uint64_t substrate_depth_index, double water_depth_fraction,
+                                          const char *water_properties, uint64_t *soil_depth_index)
 {
     if (!enter_call(call))
         return 1;

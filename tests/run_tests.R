@@ -46,7 +46,7 @@ still <- as.data.frame(run_case(still_case))
 plain_case <- still_case
 plain_case$values$regulation <- character(0)
 plain_case$environment <- as.data.frame(
-  .ectophys$microhabitat_environment_cpp(still_case$microclimate, "surface", 0, 0, 0, "polynomials")$columns)
+  .ectophys$place_environment_cpp(still_case$microclimate, "surface", 0, 0, 0, "polynomials")$columns)
 plain_case$microclimate <- NULL
 plain <- as.data.frame(run_case(plain_case))
 common <- intersect(names(plain), names(still))

@@ -118,7 +118,7 @@ load_ectophys <- function(force = FALSE) {
   model_run <- entry("model_run")
   body_geometry <- entry("body_geometry")
   core_from_skin <- entry("core_from_skin")
-  microhabitat_environment <- entry("microhabitat_environment")
+  place_environment <- entry("place_environment")
   explain_behaviour <- entry("explain_behaviour")
   parameter_table <- entry("parameter_table")
   # the entry points of src/apps/r_glue.c
@@ -129,9 +129,9 @@ load_ectophys <- function(force = FALSE) {
     .Call(body_geometry, parameters, standard_masses_g)
   }
   .ectophys$core_from_skin_cpp <- function(parameters, environment) .Call(core_from_skin, parameters, environment)
-  .ectophys$microhabitat_environment_cpp <- function(microclimate, microhabitat, shade_percent, surface_node,
-                                                     water_depth_fraction, water_properties) {
-    .Call(microhabitat_environment, microclimate, microhabitat, shade_percent, surface_node, water_depth_fraction,
+  .ectophys$place_environment_cpp <- function(microclimate, microhabitat, shade_percent, substrate_depth_index,
+                                              water_depth_fraction, water_properties) {
+    .Call(place_environment, microclimate, microhabitat, shade_percent, substrate_depth_index, water_depth_fraction,
           water_properties)
   }
   .ectophys$explain_behaviour_cpp <- function(parameters, microclimate, hour, temperature_core_C, body_mass_kg,
@@ -660,16 +660,16 @@ run_model <- function(environment, parameters, settings) {
     table <- data.frame(doy = met$DOY, hour = met$TIME / 60, time_s = (seq_len(nrow(met)) - 1) * 3600)
     if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(met)) table <- cbind(date = micro$dates, table)
     if (places) {
-      soil_node <- 1
+      soil_depth_index <- 1
       climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
     } else {
       usual <- parameters
       table <- .environment_from_micro(environment, usual$shade_percent, usual$microhabitat, usual$water_depth_fraction,
                                        settings$water_properties)
-      soil_node <- attr(table, "soil_node")
+      soil_depth_index <- attr(table, "soil_depth_index")
     }
     # the site: the soil, and the latitude (the breeding season of the energy budget), unless given
-    site <- c(.soil_parameters_from_micro(micro, soil_node),
+    site <- c(.soil_parameters_from_micro(micro, soil_depth_index),
               if (length(micro$longlat) >= 2) list(latitude_deg = micro$longlat[[2]]))
     conditions <- .run_conditions(environment, site)
   } else {
@@ -1195,7 +1195,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 # ---- the micro output as the C++ code reads it (internal) ----
 
 # The environment table of one place from a micro environment (the environment is built by
-# the C++ code, src/microhabitats/), with the conditions substrate_soil_node,
+# the C++ code, src/environment/microhabitats.cpp), with the conditions substrate_soil_node,
 # solar_diffuse_fraction and the pond of the environment:
 #   microhabitat: "surface", "water" (the pond, at depth fraction water_depth_fraction, 0
 #     surface to 1 bottom; the water is the substrate, with
@@ -1212,12 +1212,12 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 #     ectotherm model does; solar radiation is reduced by the shade.
 # Global radiation is split into the direct beam on a surface normal to the sun,
 # S = SOLR (1 - d) / cos(z) (limited to 1367 W/m2), and scattered skylight, s = SOLR d.
-# Attributes: "soil_node" (1 = surface) and "soil_parameters", the soil hydraulic
+# Attributes: "soil_depth_index" (1 = surface) and "soil_parameters", the soil hydraulic
 # parameters of the node in contact with the animal.
 .environment_from_micro <- function(environment, shade, microhabitat, water_depth_fraction, water_properties) {
   micro <- environment$data
   climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
-  result <- .ectophys$microhabitat_environment_cpp(climate, microhabitat, shade,
+  result <- .ectophys$place_environment_cpp(climate, microhabitat, shade,
                                                    .condition(environment, "substrate_soil_node") - 1,
                                                    water_depth_fraction, water_properties)
   met <- as.data.frame(micro$metout)
@@ -1225,8 +1225,8 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(table)) {
     table <- cbind(date = micro$dates, table)
   }
-  attr(table, "soil_node") <- result$soil_node + 1
-  attr(table, "soil_parameters") <- .soil_parameters_from_micro(micro, result$soil_node + 1)
+  attr(table, "soil_depth_index") <- result$soil_depth_index + 1
+  attr(table, "soil_parameters") <- .soil_parameters_from_micro(micro, result$soil_depth_index + 1)
   table
 }
 
