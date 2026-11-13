@@ -8,7 +8,6 @@
 #include "../base/text.h"
 #include "../deb/mass_balance.h"
 #include "../parameters/options.h"
-#include "../parameters/parameters.h"
 #include "../physics/constants.h"
 #include "../physics/radiation.h"
 

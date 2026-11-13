@@ -11,7 +11,6 @@
 #include "../base/files.h"
 #include "../base/numbers.h"
 #include "../base/profiler.h"
-#include "../base/text.h"
 
 const f64 infinity = INFINITY;
 

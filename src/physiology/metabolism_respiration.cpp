@@ -4,7 +4,6 @@
 
 #include <math.h>
 
-#include "../physics/air_properties.h"
 #include "../physics/constants.h"
 #include "../physics/powers.h"
 

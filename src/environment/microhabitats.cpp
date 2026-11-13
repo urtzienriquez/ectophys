@@ -7,10 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../base/arena.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
-#include "../parameters/parameters.h"
 #include "../physics/air_properties.h"
 #include "../physics/constants.h"
 #include "../physics/powers.h"

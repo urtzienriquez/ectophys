@@ -3,7 +3,6 @@
 
 #include <math.h>
 
-#include "air_properties.h"
 #include "constants.h"
 #include "powers.h"
 

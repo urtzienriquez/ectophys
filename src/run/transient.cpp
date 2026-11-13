@@ -7,7 +7,6 @@
 
 #include "../animal/animal.h"
 #include "../animal/geometry.h"
-#include "../animal/life_cycle.h"
 #include "../balance/heat_water_balance.h"
 #include "../balance/skin_balance.h"
 #include "../base/arena.h"

@@ -6,7 +6,6 @@
 
 #include "../base/profiler.h"
 #include "../numerics/root_finding.h"
-#include "../physics/air_properties.h"
 #include "../physics/constants.h"
 
 static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,

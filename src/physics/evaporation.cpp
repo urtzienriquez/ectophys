@@ -3,7 +3,6 @@
 
 #include <math.h>
 
-#include "air_properties.h"
 #include "constants.h"
 
 static f64 humidity_skin_from_potential(f64 water_potential_body_J_kg, f64 temperature_skin_C)

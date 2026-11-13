@@ -7,11 +7,7 @@
 
 #include "../animal/animal.h"
 #include "../animal/geometry.h"
-#include "../animal/life_cycle.h"
 #include "../balance/heat_water_balance.h"
-#include "../base/arena.h"
-#include "../base/text.h"
-#include "../parameters/options.h"
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"

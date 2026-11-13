@@ -4,8 +4,6 @@
 
 #include <string.h>
 
-#include "../environment/microhabitats.h"
-
 // the values every set must share; deb_K only shapes the functional response of the animal of the hour
 static bool must_be_shared(const char *name)
 {
