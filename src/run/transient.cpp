@@ -342,10 +342,8 @@ static bool update_energy_budget(TransientRun *run, f64 t)
     run->deb_time = t;
     const f64 core = y[layout->temperature_core];
     // a clutch is laid (viviparous: the young are born)
-    const MicrohabitatKind where =
-        run->behaviour_rules ? run->choice.place.microhabitat.kind : microhabitat_kind(animal_pars->microhabitat);
     if (core >= animal_pars->temperature_voluntary_min_C && core <= animal_pars->temperature_voluntary_max_C &&
-        has(&run->animal->options.spawning_places, where))
+        has(&run->animal->options.spawning_places, run->choice.place.microhabitat.kind))
     {
         spawn(run->budget, &run->deb_state);
     }
@@ -374,8 +372,7 @@ static void plan_energy_budget(TransientRun *run)
     const Parameters *animal_pars = run->parameters;
     const f64 *y = run->integrator.state;
     const f64 core = y[layout->temperature_core];
-    const MicrohabitatKind kind =
-        run->behaviour_rules ? run->choice.place.microhabitat.kind : microhabitat_kind(animal_pars->microhabitat);
+    const MicrohabitatKind kind = run->choice.place.microhabitat.kind;
     const bool born = deb_stage(run->budget, &run->deb_state) >= DebStage_juvenile;
     run->foraging = forages(animal_pars, &run->animal->options, born, kind, core,
                             y[layout->body_mass] / run->animal->standard_mass_kg, is_satiated(run));
@@ -416,6 +413,8 @@ static void change_animal(TransientRun *run, u64 hour_index)
     run->animal = &next->animal;
     run->behaviour_rules = behaviour_of(next);
     run->parameters = run->life.parameters[run->life.current_animal];
+    if (!run->behaviour_rules)
+        run->choice.place.microhabitat.kind = microhabitat_kind(run->parameters->microhabitat);
     ++run->animal_change_count;
     set_state(&run->integrator, y);
     restart_step(&run->integrator);
@@ -522,9 +521,14 @@ static void set_up_transient_run(TransientRun *started, const LifeCycle *cycle, 
         for (u64 k = 0; k < run->environment_times.count; ++k)
             append(run->arena, &output_times, run->environment_times.values[k]);
     }
+    // without behaviour, the posture and the place of the parameters: of the place, only its kind
+    // (its conditions are the environment table's)
     run->choice = run->behaviour_rules ? run->behaviour_rules->default_choice : Choice{};
     if (!run->behaviour_rules)
+    {
         run->choice.posture = run->animal->default_posture;
+        run->choice.place.microhabitat.kind = microhabitat_kind(run->parameters->microhabitat);
+    }
     run->contact_start_s = run->start_time_s;
     // temperature_initial_C = -999: the first air temperature
     run->drinking = drinks(cycle, false);

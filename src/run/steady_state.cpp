@@ -73,9 +73,14 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     const DrinkingOutput *with_drinking = drinking ? &drank : 0;
     const NodeColumns nodes = node_columns(cycle);
     result_column_names(out, behaviour != 0, budget ? &deb_output : 0, &first_life, drinking, &nodes);
+    // without behaviour, the posture and the place of the parameters: of the place, only its kind
+    // (its conditions are the environment table's)
     Choice choice = behaviour ? behaviour->default_choice : Choice{};
     if (!behaviour)
+    {
         choice.posture = animal->default_posture;
+        choice.place.microhabitat.kind = microhabitat_kind(animal_pars->microhabitat);
+    }
     f64 temperature_core_C = pars->temperature_initial_C;
     f64 contact_start = times->values[0];
     f64 hours_surface = 0.0, hours_retreat = 0.0, hours_water = 0.0, hours_active = 0.0, hours_dry_bed = 0.0;
@@ -99,6 +104,8 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 choice.posture =
                     behaviour ? posture_like(animal, &choice.posture, previous_animal) : animal->default_posture;
                 animal_pars = life.parameters[life.current_animal];
+                if (!behaviour)
+                    choice.place.microhabitat.kind = microhabitat_kind(animal_pars->microhabitat);
                 if (budget)
                     set_standard_mass(animal, body_standard_mass_g(animal_pars, budget, &deb_state));
                 ++animal_changes;
@@ -219,8 +226,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             }
             if (budget)
             {
-                const MicrohabitatKind kind =
-                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(animal_pars->microhabitat);
+                const MicrohabitatKind kind = choice.place.microhabitat.kind;
                 foraging = forages(animal_pars, &animal->options, deb_stage(budget, &deb_state) >= DebStage_juvenile,
                                    kind, temperature_core_C, hydration, satiated);
                 // f = deb_f X / (X + K)
@@ -231,11 +237,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 deb_step = advance_energy_budget(budget, &deb_state,
                                                  fluxes.temperature_correction * deb_seconds / seconds_per_day,
                                                  foraging, fluxes.temperature_correction, food_f, temperature_core_C);
-                const MicrohabitatKind where =
-                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(animal_pars->microhabitat);
                 if (temperature_core_C >= animal_pars->temperature_voluntary_min_C &&
                     temperature_core_C <= animal_pars->temperature_voluntary_max_C &&
-                    has(&animal->options.spawning_places, where))
+                    has(&animal->options.spawning_places, kind))
                 {
                     spawn(budget, &deb_state);
                 }
