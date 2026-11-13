@@ -86,7 +86,9 @@ object; Julia and the other languages call `bin/libectophys.so` through `ectophy
    enum's value and the name of the parameter's text, and the error message lists it.
 2. Add its branch where the option is used, in the file of its topic (for example a new
    shape in `src/animal/geometry.cpp`, a new convection correlation in
-   `src/physics/convection.cpp`, a new skin humidity in `src/physics/evaporation.cpp`).
+   `src/physics/convection.cpp`, a new skin humidity in `src/physics/evaporation.cpp`). The
+   compiler names every `switch` that has no case for it; a test of one value
+   (`if (opts->conduction == Conduction_tracy_hemisphere)`) is found by searching for the enum.
 3. Add the new name to the option's description in `src/parameters/parameter_list.h`. If the
    formulation needs new parameters, add each one there, one line with its kind, name,
    group, description and default: the struct, its defaults and the table are made from
@@ -94,7 +96,9 @@ object; Julia and the other languages call `bin/libectophys.so` through `ectophy
 4. Run `Rscript tests/run_tests.R`: the existing cases must still pass.
 
 A new option family follows the same steps, with a new enum and a field in
-`ModelOptions`.
+`ModelOptions`. A new kind of place (`MicrohabitatKind`) also needs its food density, a line
+`NUMBER(deb_X_<kind>, ...)` in `parameter_list.h`: the compiler asks for it, and the microclimate's
+hourly food and R take their names from the kinds.
 
 ## Data and functions
 

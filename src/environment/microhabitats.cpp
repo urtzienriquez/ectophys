@@ -2,12 +2,10 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
-#include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "../base/numbers.h"
 #include "../base/text.h"
 #include "../physics/air_properties.h"
 #include "../physics/constants.h"
@@ -124,44 +122,63 @@ static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u
 static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 substrate_depth_index)
 {
     Microhabitat place = {};
-    if (same_text(name, "surface"))
+    place.kind = microhabitat_kind(name);
+    if (failed())
+        return {};
+    switch (place.kind)
     {
-        if (substrate_depth_index > 0 && substrate_depth_index >= climate->open_soil.temperature_C.depth_count)
+        case MicrohabitatKind_surface:
+            if (substrate_depth_index > 0 && substrate_depth_index >= climate->open_soil.temperature_C.depth_count)
+            {
+                fail("substrate_soil_node must be the index of a soil depth of the microclimate (1 to %s)",
+                     count_text(climate->open_soil.temperature_C.depth_count).chars);
+                return {};
+            }
+            place.soil_depth_index = substrate_depth_index;
+            break;
+        case MicrohabitatKind_retreat:
         {
-            fail("substrate_soil_node must be the index of a soil depth of the microclimate (1 to %s)",
-                 count_text(climate->open_soil.temperature_C.depth_count).chars);
-            return {};
+            f64 depth = 0.0;
+            parse_retreat_name(name, &depth, &place.shaded_ground);
+            char what[128];
+            snprintf(what, sizeof(what), "microhabitat %s", name);
+            place.soil_depth_index = find_soil_depth_index(climate, depth, what);
+            if (place.shaded_ground && !shaded_ground_available(climate))
+                return {};
+            break;
         }
-        place.kind = MicrohabitatKind_surface;
-        place.soil_depth_index = substrate_depth_index;
-        return place;
+        case MicrohabitatKind_water:
+            if (!climate_has_water(climate))
+            {
+                fail("microhabitat water needs the water temperature in the microclimate");
+                return {};
+            }
+            break;
+        case MicrohabitatKind_count:
+            assert(false && "not a microhabitat");
+            break;
     }
-    if (same_text(name, "water"))
+    return place;
+}
+
+inline ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate)
+{
+    ShortText name = {};
+    switch (microhabitat->kind)
     {
-        if (!climate_has_water(climate))
-        {
-            fail("microhabitat water needs the water temperature in the microclimate");
-            return {};
-        }
-        place.kind = MicrohabitatKind_water;
-        place.soil_depth_index = 0;
-        return place;
+        case MicrohabitatKind_surface:
+        case MicrohabitatKind_water:
+            snprintf(name.chars, sizeof(name.chars), "%s", microhabitat_kind_names[microhabitat->kind]);
+            break;
+        case MicrohabitatKind_retreat:
+            snprintf(name.chars, sizeof(name.chars), "retreat_%s_%gcm", microhabitat->shaded_ground ? "shade" : "open",
+                     climate->depths_cm.values[microhabitat->soil_depth_index]);
+            break;
+        case MicrohabitatKind_count:
+            assert(false && "not a microhabitat");
+            break;
     }
-    f64 depth = 0.0;
-    bool is_shade = false;
-    if (parse_retreat_name(name, &depth, &is_shade))
-    {
-        place.kind = MicrohabitatKind_retreat;
-        char what[128];
-        snprintf(what, sizeof(what), "microhabitat %s", name);
-        place.soil_depth_index = find_soil_depth_index(climate, depth, what);
-        if (is_shade && !shaded_ground_available(climate))
-            return {};
-        place.shaded_ground = is_shade;
-        return place;
-    }
-    fail("microhabitat must be %s, not %s", microhabitat_name_forms().chars, name);
-    return {};
+    return name;
 }
 
 // weight: of the minimum-shade value; without shaded values, the open one
@@ -239,8 +256,6 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
             mix_soil_shade(weight, substrate_depth_index, i, &open_soil->thermal_conductivity_W_m_K,
                            &shaded_soil->thermal_conductivity_W_m_K);
     }
-    if (has(&climate->deb_X_surface))
-        conditions->deb_X = climate->deb_X_surface.values[i];
     if (has(&climate->rainfall_mm))
         conditions->rainfall_mm = climate->rainfall_mm.values[i];
     if (has(&climate->dew_mm_h))
@@ -275,8 +290,6 @@ static void retreat_conditions(Conditions *conditions, const Microclimate *clima
         conditions->soil_water_potential_J_kg = depth_value(&soil->water_potential_J_kg, depth_index, i);
     if (has(&soil->thermal_conductivity_W_m_K, depth_index))
         conditions->substrate_conductivity_W_m_K = depth_value(&soil->thermal_conductivity_W_m_K, depth_index, i);
-    if (has(&climate->deb_X_retreat))
-        conditions->deb_X = climate->deb_X_retreat.values[i];
 }
 
 // linear between the profile points, at depth fractions j / (n - 1)
@@ -312,11 +325,6 @@ static void water_conditions(Conditions *conditions, const Microclimate *climate
     // z = d D, D the pond depth of the hour
     if (has(&climate->water_depth_cm))
         conditions->submersion_depth_m = depth_fraction * climate->water_depth_cm.values[i] / 100.0;
-    // the food of the water, not of the surface above
-    if (has(&climate->deb_X_water))
-        conditions->deb_X = climate->deb_X_water.values[i];
-    else if (has(&climate->deb_X_surface))
-        conditions->deb_X = NAN;
 }
 
 static void microclimate_conditions(Conditions *conditions, const Microclimate *climate,
@@ -338,6 +346,9 @@ static void microclimate_conditions(Conditions *conditions, const Microclimate *
             assert(false && "not a microhabitat");
             break;
     }
+    // the food of the place's own kind (in water, not the surface's above)
+    if (has(&climate->deb_X[place->microhabitat.kind]))
+        conditions->deb_X = climate->deb_X[place->microhabitat.kind].values[i];
     if (has(&climate->day_of_year))
         conditions->day_of_year = climate->day_of_year.values[i];
 }
@@ -386,9 +397,7 @@ static Conditions conditions_of_place(const Habitat *habitat, const Place *place
     if (habitat->drinking_surface.count > 0)
     {
         const MicrohabitatKind kind = place->microhabitat.kind;
-        conditions.drinking_water_available = kind == MicrohabitatKind_surface ? habitat->drinking_surface.values[hour]
-                                              : kind == MicrohabitatKind_water ? 1.0
-                                                                               : 0.0;
+        conditions.drinking_water_available = drinking_water_in(kind, habitat->drinking_surface.values[hour]);
         if (habitat->wet_ground == WetGround_water_available && kind == MicrohabitatKind_surface &&
             conditions.drinking_water_available > 0.0)
         {
@@ -441,12 +450,16 @@ static Conditions conditions_at(const Habitat *habitat, ConditionsCache *cache, 
     return interpolate_conditions(&start, cached_conditions(habitat, cache, place, interval.upper), time_s);
 }
 
+// the parameter deb_X_<kind> of each kind of place, in the order of the kinds: a kind without one
+// does not compile
+#define DEB_X_OF_KIND(type, kind) &Parameters::deb_X_##kind,
+const f64 Parameters::*const deb_X_of_kind[] = {MICROHABITAT_KIND_VALUES(DEB_X_OF_KIND)};
+#undef DEB_X_OF_KIND
+
 static f64 food_density(const Parameters *pars, const Conditions *conditions, MicrohabitatKind kind)
 {
     if (!isnan(conditions->deb_X))
         return conditions->deb_X;
-    const f64 place = kind == MicrohabitatKind_surface   ? pars->deb_X_surface
-                      : kind == MicrohabitatKind_retreat ? pars->deb_X_retreat
-                                                         : pars->deb_X_water;
+    const f64 place = pars->*deb_X_of_kind[kind];
     return place >= 0.0 ? place : pars->deb_X;
 }

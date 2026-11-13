@@ -15,11 +15,6 @@
 #include "steady_state.h"
 #include "transient.h"
 
-static f64 *hours_by_kind(MicrohabitatKind kind, f64 *surface, f64 *retreat, f64 *water)
-{
-    return &(kind == MicrohabitatKind_surface ? *surface : kind == MicrohabitatKind_water ? *water : *retreat);
-}
-
 static f64 row_or_default(f64 row_value, f64 default_value)
 {
     return isnan(row_value) ? default_value : row_value;
@@ -73,22 +68,25 @@ static SimulationResult run_simulation(const LifeCycle *cycle, const Environment
         return {};
     RunEnvironment from_table = {};
     from_table.table = environment;
-    if (mode == RunMode_transient)
+    switch (mode)
     {
-        run_transient(cycle, from_table, &result);
-    }
-    else if (mode == RunMode_steady_state)
-    {
-        run_steady_state(cycle, from_table, &result);
-    }
-    else
-    {
-        if (cycle_changes(cycle))
-        {
-            fail("mode given runs one animal: no stages or periods");
-            return {};
-        }
-        run_given(&cycle->stages[0], environment, &result);
+        case RunMode_transient:
+            run_transient(cycle, from_table, &result);
+            break;
+        case RunMode_steady_state:
+            run_steady_state(cycle, from_table, &result);
+            break;
+        case RunMode_given:
+            if (cycle_changes(cycle))
+            {
+                fail("mode given runs one animal: no stages or periods");
+                return {};
+            }
+            run_given(&cycle->stages[0], environment, &result);
+            break;
+        case RunMode_count:
+            assert(false && "not a mode");
+            break;
     }
     if (failed())
         return {};
@@ -122,13 +120,18 @@ inline SimulationResult run_simulation(const LifeCycle *cycle, const Microclimat
     }
     RunEnvironment from_habitat = {};
     from_habitat.habitat = &habitat;
-    if (mode == RunMode_steady_state)
+    switch (mode)
     {
-        run_steady_state(cycle, from_habitat, &result);
-    }
-    else
-    {
-        run_transient(cycle, from_habitat, &result);
+        case RunMode_transient:
+            run_transient(cycle, from_habitat, &result);
+            break;
+        case RunMode_steady_state:
+            run_steady_state(cycle, from_habitat, &result);
+            break;
+        case RunMode_given: // refused above
+        case RunMode_count:
+            assert(false && "not a mode of a run from a microclimate");
+            break;
     }
     if (failed())
         return {};

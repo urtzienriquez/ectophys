@@ -23,7 +23,10 @@
 
 #include "../base/types.h"
 
+#include <assert.h>
+
 #include "../base/arena.h"
+#include "../base/numbers.h"
 #include "conditions.h"
 #include "../parameters/options.h"
 #include "../parameters/parameters.h"
@@ -75,8 +78,8 @@ struct Microclimate
     DepthTable temperature_water_profile_C;
     Numbers water_depth_cm; // empty: always water; 0: dry
     Numbers water_ice_m;    // empty: none
-    // food density per hour (DEB); empty: the scalar environment conditions
-    Numbers deb_X_surface, deb_X_retreat, deb_X_water;
+    // food density per hour (DEB) of each kind of place, deb_X_<kind>; empty: the scalar environment conditions
+    Numbers deb_X[MicrohabitatKind_count];
     // empty: not given; dew is DEW of the micro output; drinking_water_available 0-1
     Numbers rainfall_mm, dew_mm_h, drinking_water_available;
     // DOY of the micro output; empty: not given
@@ -122,9 +125,37 @@ static bool same_place(const Place *a, const Place *b)
     if (kind != b->microhabitat.kind || a->microhabitat.soil_depth_index != b->microhabitat.soil_depth_index ||
         a->microhabitat.shaded_ground != b->microhabitat.shaded_ground)
         return false;
-    return kind == MicrohabitatKind_surface ? a->shade_percent == b->shade_percent
-           : kind == MicrohabitatKind_water ? a->water_depth_fraction == b->water_depth_fraction
-                                            : true;
+    switch (kind)
+    {
+        case MicrohabitatKind_surface:
+            return a->shade_percent == b->shade_percent;
+        case MicrohabitatKind_retreat:
+            return true;
+        case MicrohabitatKind_water:
+            return a->water_depth_fraction == b->water_depth_fraction;
+        case MicrohabitatKind_count:
+            assert(false && "not a microhabitat");
+            break;
+    }
+    return false;
+}
+// the water to drink in a kind of place (0-1): all of it in water, none in a retreat, at the surface
+// the surface's
+static f64 drinking_water_in(MicrohabitatKind kind, f64 at_surface)
+{
+    switch (kind)
+    {
+        case MicrohabitatKind_surface:
+            return at_surface;
+        case MicrohabitatKind_retreat:
+            return 0.0;
+        case MicrohabitatKind_water:
+            return 1.0;
+        case MicrohabitatKind_count:
+            assert(false && "not a microhabitat");
+            break;
+    }
+    return 0.0;
 }
 // Fails when the microclimate has no shaded soil (a run with shade).
 static bool shaded_ground_available(const Microclimate *climate);
@@ -136,6 +167,8 @@ static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u
 // "surface" (its ground at soil depth substrate_depth_index, 0: the surface), "water", or
 // "retreat_open_<d>cm" / "retreat_shade_<d>cm".
 static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 substrate_depth_index);
+// ... and back: its name, as parse_microhabitat reads it
+inline ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
 
 // Without a microclimate; fails on an unknown name.
 static MicrohabitatKind microhabitat_kind(const char *name);

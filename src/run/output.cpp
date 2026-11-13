@@ -207,12 +207,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
     add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : NAN);
     add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
-    // 1 normal to the sun, 2 parallel, 0 in between
-    const Orientation orientation = choice->posture.orientation;
-    add_column(out, "orientation",
-               orientation == Orientation_normal_to_sun     ? 1.0
-               : orientation == Orientation_parallel_to_sun ? 2.0
-                                                            : 0.0);
+    add_column(out, "orientation", posture_code(choice->posture.orientation));
     // index in body_states, 0 the usual body
     add_column(out, "body_state", (f64)choice->posture.body_state);
     add_column(out, "active", behaviour->active ? 1.0 : 0.0);

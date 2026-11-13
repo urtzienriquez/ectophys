@@ -179,7 +179,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
             break;
         }
     }
-    add_info(out, "mode", "given");
+    add_info(out, "mode", run_mode_names[RunMode_given]);
     if (budget)
     {
         add_info(out, "stopped_early", stopped ? "true" : "false");

@@ -188,6 +188,10 @@ Performance gives the rules that keep the model fast.
 - A kind and its data are one struct: a tag beside the fields of every kind (`Microhabitat`,
   `Cue`, `Place`), dispatched with a `switch` on the tag. The fields are few and small, so there
   is no `union`: a read of its wrong member would go unnoticed.
+- What a value carries as data (a name, a parameter, a column) is a table made from its family's
+  list and indexed by the value (`deb_X_of_kind`, `hours_names`): a new value needs no code there.
+  What it does differently is a `switch` once the family has three values; a test of one value
+  (`appendages == Appendages_limbs`) stays an `if`, until a new value must be told apart there.
 
 ## Arguments
 

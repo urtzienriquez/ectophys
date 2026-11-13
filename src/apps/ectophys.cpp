@@ -239,13 +239,16 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
     return leave_call(call);
 }
 
-// the names of the values of a microclimate (struct Microclimate), the sides' after their side
+// the names of the values of a microclimate (struct Microclimate): the food density of each
+// kind of place (deb_X_<kind>, in the order of the kinds), the others, the sides' after their side
+#define DEB_X_NAME(type, kind) "deb_X_" #kind,
+const char *const deb_X_names[] = {MICROHABITAT_KIND_VALUES(DEB_X_NAME)};
+#undef DEB_X_NAME
 // clang-format off
 const char *const climate_names[] = {
     "shade_min_percent", "shade_max_percent", "solar_global_W_m2", "zenith_deg", "elevation_m",
     "ground_reflectivity", "diffuse_fraction", "depths_cm", "temperature_water_profile_C", "water_depth_cm",
-    "water_ice_m", "deb_X_surface", "deb_X_retreat", "deb_X_water", "rainfall_mm", "dew_mm_h",
-    "drinking_water_available", "day_of_year",
+    "water_ice_m", "rainfall_mm", "dew_mm_h", "drinking_water_available", "day_of_year",
 };
 const char *const climate_side_names[] = {
     "temperature_air_C", "humidity_air_percent", "wind_speed_m_s", "temperature_sky_C", "soil_temperature_C",
@@ -255,6 +258,9 @@ const char *const climate_side_names[] = {
 
 static bool known_climate_value(const char *name)
 {
+    for (u64 i = 0; i < array_count(deb_X_names); ++i)
+        if (same_text(deb_X_names[i], name))
+            return true;
     for (u64 i = 0; i < array_count(climate_names); ++i)
         if (same_text(climate_names[i], name))
             return true;
@@ -414,14 +420,11 @@ static Microclimate microclimate_from_values(const EctophysCall *call)
         }
     }
     // the food density per hour of each kind of place (optional)
-    climate.deb_X_surface = climate_numbers(call, "deb_X_surface");
-    climate.deb_X_retreat = climate_numbers(call, "deb_X_retreat");
-    climate.deb_X_water = climate_numbers(call, "deb_X_water");
-    const Numbers *const food_columns[] = {&climate.deb_X_surface, &climate.deb_X_retreat, &climate.deb_X_water};
-    for (u64 i = 0; i < array_count(food_columns); ++i)
+    for (u32 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
-        const Numbers *food = food_columns[i];
-        if (food->count > 0 && food->count != climate.solar_global_W_m2.count)
+        climate.deb_X[kind] = climate_numbers(call, deb_X_names[kind]);
+        const u64 count = climate.deb_X[kind].count;
+        if (count > 0 && count != climate.solar_global_W_m2.count)
         {
             fail("an hourly food density needs one value per hour of the microclimate");
             return {};
@@ -710,24 +713,10 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
         step[i] = explanation->options[i].step;
         const bool retreat = option->choice.place.microhabitat.kind == MicrohabitatKind_retreat;
         const bool in_water = option->choice.place.microhabitat.kind == MicrohabitatKind_water;
-        TextBuilder label = make_text_builder(arena);
-        if (retreat)
-        {
-            append_format(&label, "retreat_%s%gcm",
-                          option->choice.place.microhabitat.shaded_ground ? "shade_" : "open_",
-                          climate.depths_cm.values[option->choice.place.microhabitat.soil_depth_index]);
-        }
-        else
-        {
-            append_text(&label, in_water ? "water" : "surface");
-        }
-        place_name[i] = label.chars;
+        place_name[i] = copy_text(arena, microhabitat_name(&option->choice.place.microhabitat, &climate).chars);
         shade[i] = retreat || in_water ? NAN : option->choice.place.shade_percent;
         depth[i] = in_water ? option->choice.place.water_depth_fraction : NAN;
-        const Orientation posture_orientation = option->choice.posture.orientation;
-        orientation[i] = posture_orientation == Orientation_normal_to_sun     ? 1
-                         : posture_orientation == Orientation_parallel_to_sun ? 2
-                                                                              : 0;
+        orientation[i] = posture_code(option->choice.posture.orientation);
         assert(option->choice.posture.body_state < animal.options.body_state_count);
         state_name[i] = copy_text(arena, animal.options.body_states[option->choice.posture.body_state].name);
         temperature[i] = option->temperature_predicted_C;

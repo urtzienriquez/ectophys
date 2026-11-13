@@ -55,77 +55,93 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
     const f64 cube_root_volume = cbrt(geometry.volume_m3);
     const f64 sphere_radius = cbrt(0.75 * geometry.volume_m3 / pi); // V = 4/3 pi R^3
 
-    if (opts->shape == Shape_allometric)
+    switch (opts->shape)
     {
-        // W in g, areas in cm2; defaults Tracy 1976:
-        //   Eq. 9:  (A_s + A_v) = 12.39 W^0.559 (Fig. 5 gives 12.79 W^0.606, excised skins)
-        //   Eq. 8:  A_v = 0.425 W^0.85
-        //   Eq. 10: L_sv = 2.68 W^0.288 (cm)
-        geometry.total_area_m2 = pars->area_total_coefficient * pow(w, pars->area_total_exponent) * cm2;
-        geometry.contact_area_m2 = pars->area_contact_coefficient * pow(w, pars->area_contact_exponent) * cm2;
-        // the length each convection correlation was fitted with
-        geometry.characteristic_length_m =
-            opts->convection == Convection_tracy_frog
-                ? pars->snout_vent_coefficient * pow(w, pars->snout_vent_exponent) * metres_per_centimetre
-                : cube_root_volume;
-        if (opts->silhouette == Silhouette_allometric)
+        case Shape_allometric:
         {
-            // A_normal = a W^b, A_parallel = c W^d (lizard: 3.798 W^0.683, 0.694 W^0.743;
-            // Porter and Tracy 1984, via NicheMapR)
-            if (!(pars->silhouette_normal_coefficient > 0.0 && pars->silhouette_parallel_coefficient > 0.0))
+            // W in g, areas in cm2; defaults Tracy 1976:
+            //   Eq. 9:  (A_s + A_v) = 12.39 W^0.559 (Fig. 5 gives 12.79 W^0.606, excised skins)
+            //   Eq. 8:  A_v = 0.425 W^0.85
+            //   Eq. 10: L_sv = 2.68 W^0.288 (cm)
+            geometry.total_area_m2 = pars->area_total_coefficient * pow(w, pars->area_total_exponent) * cm2;
+            geometry.contact_area_m2 = pars->area_contact_coefficient * pow(w, pars->area_contact_exponent) * cm2;
+            // the length each convection correlation was fitted with
+            geometry.characteristic_length_m =
+                opts->convection == Convection_tracy_frog
+                    ? pars->snout_vent_coefficient * pow(w, pars->snout_vent_exponent) * metres_per_centimetre
+                    : cube_root_volume;
+            switch (opts->silhouette)
             {
-                fail("silhouette = allometric needs silhouette_normal_coefficient and "
-                     "silhouette_parallel_coefficient (> 0)");
-                return {};
+                case Silhouette_zenith:
+                case Silhouette_normal_parallel:
+                    // Eq. 11 at z = 0 (normal to the beam) and z = 90 (parallel)
+                    geometry.silhouette_normal_m2 =
+                        tracy_silhouette_percent(pars, 0.0) / 100.0 * geometry.total_area_m2;
+                    geometry.silhouette_parallel_m2 =
+                        tracy_silhouette_percent(pars, 90.0) / 100.0 * geometry.total_area_m2;
+                    break;
+                case Silhouette_allometric:
+                    // A_normal = a W^b, A_parallel = c W^d (lizard: 3.798 W^0.683, 0.694 W^0.743;
+                    // Porter and Tracy 1984, via NicheMapR)
+                    if (!(pars->silhouette_normal_coefficient > 0.0 && pars->silhouette_parallel_coefficient > 0.0))
+                    {
+                        fail("silhouette = allometric needs silhouette_normal_coefficient and "
+                             "silhouette_parallel_coefficient (> 0)");
+                        return {};
+                    }
+                    geometry.silhouette_normal_m2 =
+                        pars->silhouette_normal_coefficient * pow(w, pars->silhouette_normal_exponent) * cm2;
+                    geometry.silhouette_parallel_m2 =
+                        pars->silhouette_parallel_coefficient * pow(w, pars->silhouette_parallel_exponent) * cm2;
+                    break;
+                case Silhouette_count:
+                    assert(false && "not a silhouette");
+                    break;
             }
-            geometry.silhouette_normal_m2 =
-                pars->silhouette_normal_coefficient * pow(w, pars->silhouette_normal_exponent) * cm2;
-            geometry.silhouette_parallel_m2 =
-                pars->silhouette_parallel_coefficient * pow(w, pars->silhouette_parallel_exponent) * cm2;
+            // sphere, V = 4/3 pi R^3, or cylinder of length 4 R, V = 4 pi R^3 (NicheMapR's lizard)
+            geometry.conduction_radius_m =
+                opts->shape_solid == ShapeSolid_sphere ? sphere_radius : cbrt(geometry.volume_m3 / (4.0 * pi));
+            break;
         }
-        else
+        case Shape_cylinder:
         {
-            // Eq. 11 at z = 0 (normal to the beam) and z = 90 (parallel)
-            geometry.silhouette_normal_m2 = tracy_silhouette_percent(pars, 0.0) / 100.0 * geometry.total_area_m2;
-            geometry.silhouette_parallel_m2 = tracy_silhouette_percent(pars, 90.0) / 100.0 * geometry.total_area_m2;
+            // V = pi R^2 L, L = 2 R b: A = 2 pi R^2 + 2 pi R L, A_normal = 2 R L, A_parallel = pi R^2
+            const f64 radius = cbrt(geometry.volume_m3 / (pi * pars->shape_ratio_b * 2.0));
+            const f64 length = 2.0 * radius * pars->shape_ratio_b;
+            geometry.total_area_m2 = 2.0 * pi * radius * radius + 2.0 * pi * radius * length;
+            geometry.contact_area_m2 = pars->area_contact_fraction * geometry.total_area_m2;
+            geometry.characteristic_length_m = length;
+            geometry.silhouette_normal_m2 = 2.0 * radius * length;
+            geometry.silhouette_parallel_m2 = pi * radius * radius;
+            geometry.conduction_radius_m = radius;
+            break;
         }
-        // sphere, V = 4/3 pi R^3, or cylinder of length 4 R, V = 4 pi R^3 (NicheMapR's lizard)
-        geometry.conduction_radius_m =
-            opts->shape_solid == ShapeSolid_sphere ? sphere_radius : cbrt(geometry.volume_m3 / (4.0 * pi));
-    }
-    else if (opts->shape == Shape_cylinder)
-    {
-        // V = pi R^2 L, L = 2 R b: A = 2 pi R^2 + 2 pi R L, A_normal = 2 R L, A_parallel = pi R^2
-        const f64 radius = cbrt(geometry.volume_m3 / (pi * pars->shape_ratio_b * 2.0));
-        const f64 length = 2.0 * radius * pars->shape_ratio_b;
-        geometry.total_area_m2 = 2.0 * pi * radius * radius + 2.0 * pi * radius * length;
-        geometry.contact_area_m2 = pars->area_contact_fraction * geometry.total_area_m2;
-        geometry.characteristic_length_m = length;
-        geometry.silhouette_normal_m2 = 2.0 * radius * length;
-        geometry.silhouette_parallel_m2 = pi * radius * radius;
-        geometry.conduction_radius_m = radius;
-    }
-    else
-    { // Shape_ellipsoid
-        // V = 4/3 pi a b c; surface area (Thomsen's approximation, via NicheMapR):
-        //   A = 4 pi [((a b)^p + (a c)^p + (b c)^p) / 3]^(1/p), p = 1.6075
-        const f64 a = cbrt(0.75 * geometry.volume_m3 / (pi * pars->shape_ratio_b * pars->shape_ratio_c));
-        const f64 b = a * pars->shape_ratio_b;
-        const f64 c = a * pars->shape_ratio_c;
-        const f64 power = 1.6075;
-        geometry.total_area_m2 =
-            4.0 * pi * pow((pow(a * b, power) + pow(a * c, power) + pow(b * c, power)) / 3.0, 1.0 / power);
-        geometry.contact_area_m2 = pars->area_contact_fraction * geometry.total_area_m2;
-        // semi-axes s1 >= s2 >= s3: silhouettes pi s1 s2 (normal) and pi s2 s3 (parallel)
-        f64 axes[3] = {a, b, c};
-        sort_increasing(axes, 3);
-        swap(&axes[0], &axes[2]);
-        geometry.silhouette_normal_m2 = pi * axes[0] * axes[1];
-        geometry.silhouette_parallel_m2 = pi * axes[1] * axes[2];
-        geometry.characteristic_length_m = minimum(axes[2], cube_root_volume);
-        const f64 a2 = a * a, b2 = b * b, c2 = c * c;
-        geometry.ellipsoid_shape_term_m2 = a2 * b2 * c2 / (a2 * b2 + a2 * c2 + b2 * c2);
-        geometry.conduction_radius_m = axes[2];
+        case Shape_ellipsoid:
+        {
+            // V = 4/3 pi a b c; surface area (Thomsen's approximation, via NicheMapR):
+            //   A = 4 pi [((a b)^p + (a c)^p + (b c)^p) / 3]^(1/p), p = 1.6075
+            const f64 a = cbrt(0.75 * geometry.volume_m3 / (pi * pars->shape_ratio_b * pars->shape_ratio_c));
+            const f64 b = a * pars->shape_ratio_b;
+            const f64 c = a * pars->shape_ratio_c;
+            const f64 power = 1.6075;
+            geometry.total_area_m2 =
+                4.0 * pi * pow((pow(a * b, power) + pow(a * c, power) + pow(b * c, power)) / 3.0, 1.0 / power);
+            geometry.contact_area_m2 = pars->area_contact_fraction * geometry.total_area_m2;
+            // semi-axes s1 >= s2 >= s3: silhouettes pi s1 s2 (normal) and pi s2 s3 (parallel)
+            f64 axes[3] = {a, b, c};
+            sort_increasing(axes, 3);
+            swap(&axes[0], &axes[2]);
+            geometry.silhouette_normal_m2 = pi * axes[0] * axes[1];
+            geometry.silhouette_parallel_m2 = pi * axes[1] * axes[2];
+            geometry.characteristic_length_m = minimum(axes[2], cube_root_volume);
+            const f64 a2 = a * a, b2 = b * b, c2 = c * c;
+            geometry.ellipsoid_shape_term_m2 = a2 * b2 * c2 / (a2 * b2 + a2 * c2 + b2 * c2);
+            geometry.conduction_radius_m = axes[2];
+            break;
+        }
+        case Shape_count:
+            assert(false && "not a shape");
+            break;
     }
     if (pars->convection_length_m > 0.0)
         geometry.characteristic_length_m = pars->convection_length_m;
@@ -196,22 +212,28 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
 static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
                            f64 zenith_deg)
 {
-    f64 area;
+    f64 area = 0.0;
     if (!orientation_matters(opts))
     { // silhouette = zenith
         area = tracy_silhouette_percent(pars, zenith_deg) / 100.0 * geometry->total_area_m2;
     }
-    else if (geometry->posture.orientation == Orientation_normal_to_sun)
-    {
-        area = geometry->silhouette_normal_m2;
-    }
-    else if (geometry->posture.orientation == Orientation_parallel_to_sun)
-    {
-        area = geometry->silhouette_parallel_m2;
-    }
     else
-    { // Orientation_average
-        area = 0.5 * (geometry->silhouette_normal_m2 + geometry->silhouette_parallel_m2);
+    {
+        switch (geometry->posture.orientation)
+        {
+            case Orientation_average:
+                area = 0.5 * (geometry->silhouette_normal_m2 + geometry->silhouette_parallel_m2);
+                break;
+            case Orientation_normal_to_sun:
+                area = geometry->silhouette_normal_m2;
+                break;
+            case Orientation_parallel_to_sun:
+                area = geometry->silhouette_parallel_m2;
+                break;
+            case Orientation_count:
+                assert(false && "not an orientation");
+                break;
+        }
     }
     return area * geometry->silhouette_scale;
 }

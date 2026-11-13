@@ -83,7 +83,8 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     }
     f64 temperature_core_C = pars->temperature_initial_C;
     f64 contact_start = times->values[0];
-    f64 hours_surface = 0.0, hours_retreat = 0.0, hours_water = 0.0, hours_active = 0.0, hours_dry_bed = 0.0;
+    f64 hours_by_kind[MicrohabitatKind_count] = {}; // in each kind of place
+    f64 hours_active = 0.0, hours_dry_bed = 0.0;
     f64 hours_waiting_ice = 0.0;
     bool on_dry_bed = false;
     s64 place_changes = 0;
@@ -212,7 +213,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             if (behaviour)
             {
                 const f64 hours = (next - t) / 3600.0;
-                *hours_by_kind(choice.place.microhabitat.kind, &hours_surface, &hours_retreat, &hours_water) += hours;
+                hours_by_kind[choice.place.microhabitat.kind] += hours;
                 if (active)
                     hours_active += hours;
                 const BehaviourOutput where = {&choice, retreat_depth_cm(habitat->microclimate, &choice), active};
@@ -264,12 +265,11 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     out->stopped_early = stopped;
     out->stop_time_s = stop_time;
     out->stop_reason = stop_reason;
-    add_info(out, "mode", "steady_state");
+    add_info(out, "mode", run_mode_names[RunMode_steady_state]);
     if (behaviour)
     {
-        add_info(out, "hours_surface", number_text(hours_surface).chars);
-        add_info(out, "hours_retreat", number_text(hours_retreat).chars);
-        add_info(out, "hours_water", number_text(hours_water).chars);
+        for (u32 kind = 0; kind < MicrohabitatKind_count; ++kind)
+            add_info(out, hours_names[kind], number_text(hours_by_kind[kind]).chars);
         add_info(out, "hours_active", number_text(hours_active).chars);
         add_info(out, "place_changes", integer_text(place_changes).chars);
         add_info(out, "predictions", integer_text(memory.prediction_count).chars);

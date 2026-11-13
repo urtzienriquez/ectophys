@@ -43,19 +43,40 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
     LongText text = {};
     u64 used = 0;
     const Microhabitat *microhabitat = &choice->place.microhabitat;
-    if (microhabitat->kind == MicrohabitatKind_surface)
-        used =
-            (u64)snprintf(text.chars, sizeof(text.chars), "the surface at %.1f%% shade", choice->place.shade_percent);
-    else if (microhabitat->kind == MicrohabitatKind_water)
-        used = (u64)snprintf(text.chars, sizeof(text.chars), "the water at depth fraction %.3f",
-                             choice->place.water_depth_fraction);
-    else
-        used = (u64)snprintf(text.chars, sizeof(text.chars), "a retreat %g cm deep under %s ground",
-                             climate->depths_cm.values[microhabitat->soil_depth_index],
-                             microhabitat->shaded_ground ? "shaded" : "open");
-    const char *orientation = choice->posture.orientation == Orientation_normal_to_sun     ? ", normal to the sun"
-                              : choice->posture.orientation == Orientation_parallel_to_sun ? ", parallel to the sun"
-                                                                                           : "";
+    switch (microhabitat->kind)
+    {
+        case MicrohabitatKind_surface:
+            used = (u64)snprintf(text.chars, sizeof(text.chars), "the surface at %.1f%% shade",
+                                 choice->place.shade_percent);
+            break;
+        case MicrohabitatKind_retreat:
+            used = (u64)snprintf(text.chars, sizeof(text.chars), "a retreat %g cm deep under %s ground",
+                                 climate->depths_cm.values[microhabitat->soil_depth_index],
+                                 microhabitat->shaded_ground ? "shaded" : "open");
+            break;
+        case MicrohabitatKind_water:
+            used = (u64)snprintf(text.chars, sizeof(text.chars), "the water at depth fraction %.3f",
+                                 choice->place.water_depth_fraction);
+            break;
+        case MicrohabitatKind_count:
+            assert(false && "not a microhabitat");
+            break;
+    }
+    const char *orientation = "";
+    switch (choice->posture.orientation)
+    {
+        case Orientation_average:
+            break;
+        case Orientation_normal_to_sun:
+            orientation = ", normal to the sun";
+            break;
+        case Orientation_parallel_to_sun:
+            orientation = ", parallel to the sun";
+            break;
+        case Orientation_count:
+            assert(false && "not an orientation");
+            break;
+    }
     const char *state = "";
     if (choice->posture.body_state != 0)
     {
@@ -401,12 +422,20 @@ static LongText verdict(Decision *decision, const PredictedChoice *option)
     return text;
 }
 
+// night: no global radiation; twilight: light with the sun below the horizon; else day
+static ActivePeriod period_of_hour(const Microclimate *climate, u64 hour)
+{
+    if (climate->solar_global_W_m2.values[hour] <= 0.0)
+        return ActivePeriod_night;
+    if (climate->zenith_deg.values[hour] >= 90.0)
+        return ActivePeriod_twilight;
+    return ActivePeriod_day;
+}
+
 static LongText describe_period(Decision *decision, u64 hour)
 {
     const Microclimate *climate = decision->habitat->microclimate;
-    const char *period = climate->solar_global_W_m2.values[hour] <= 0.0 ? "night"
-                         : climate->zenith_deg.values[hour] >= 90.0     ? "twilight"
-                                                                        : "day";
+    const char *period = active_period_names[period_of_hour(climate, hour)];
     LongText text = {};
     snprintf(text.chars, sizeof(text.chars), "%s (global radiation %.0f W/m2, zenith angle %.1f deg)", period,
              climate->solar_global_W_m2.values[hour], climate->zenith_deg.values[hour]);
@@ -454,8 +483,7 @@ static Choice best_or_current(Decision *decision, const OptionSearch *search, co
             note(decision, "no option was predicted: it stays where it is");
         return hour_state->current;
     }
-    const char *first =
-        decision->animal->options.regulation_priority == RegulationPriority_hydration ? "hydration" : "temperature";
+    const char *first = regulation_priority_names[decision->animal->options.regulation_priority];
     if (search->have_current && !is_better(decision, &search->best, &search->current))
     {
         if (is_explaining(decision))
@@ -1117,16 +1145,9 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
     return false;
 }
 
-// night: no global radiation; twilight: light with the sun below the horizon; else day
 static bool in_active_period(Decision *decision, u64 hour)
 {
-    const Microclimate *climate = decision->habitat->microclimate;
-    const OptionList *periods = &decision->animal->options.active_periods;
-    if (climate->solar_global_W_m2.values[hour] <= 0.0)
-        return has(periods, ActivePeriod_night);
-    if (climate->zenith_deg.values[hour] >= 90.0)
-        return has(periods, ActivePeriod_twilight);
-    return has(periods, ActivePeriod_day);
+    return has(&decision->animal->options.active_periods, period_of_hour(decision->habitat->microclimate, hour));
 }
 
 static f64 soil_temperature_C(Decision *decision, const Microhabitat *retreat, u64 hour)

@@ -145,7 +145,7 @@ static Numbers table_drinking_water(const Parameters *pars, const EnvironmentTab
     {
         f64 *values = push_array(arena, f64, table->row_count);
         for (u64 i = 0; i < table->row_count; ++i)
-            values[i] = kind == MicrohabitatKind_water ? 1.0 : 0.0;
+            values[i] = drinking_water_in(kind, NAN); // not at the surface: the same every hour
         Numbers available = {values, table->row_count};
         return available;
     }

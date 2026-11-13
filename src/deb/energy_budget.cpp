@@ -2,6 +2,7 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <assert.h>
 #include <string.h>
 
 #include "../base/arena.h"
@@ -548,7 +549,8 @@ static EnergyBudget make_energy_budget(const Parameters *given)
     if (failed())
         return {};
     budget.reproduction = make_reproduction_rules(pars);
-    budget.model = (DebModel)choose_option("deb_model", pars->deb_model, deb_model_names, DebModel_count, "");
+    // the setting deb: none (no budget) or a model
+    budget.model = (DebModel)choose_option("deb", pars->deb_model, deb_model_names, DebModel_count, "none, ");
     if (failed())
         return {};
     if (budget.model == DebModel_romoli)
@@ -822,27 +824,28 @@ static DebState initial_deb_state(const EnergyBudget *budget)
     const DebStart start = (DebStart)choose_option("deb_start", pars->deb_start, deb_start_names, DebStart_count, "");
     if (failed())
         return {};
-    if (start == DebStart_egg)
+    switch (start)
     {
-        state.reserve_J = budget->egg_reserve_J;
-        return state;
-    }
-    if (start == DebStart_birth)
-    {
-        state = born_from_egg(budget);
-    }
-    else if (start == DebStart_puberty)
-    {
-        state = grown_to_puberty(budget);
-    }
-    else
-    {
-        check_positive(pars->deb_structure_initial_cm3, "deb_structure_initial_cm3");
-        state.length_cm = cbrt(pars->deb_structure_initial_cm3);
-        state.reserve_J =
-            pars->deb_reserve_scaled_initial * budget->reserve_density_max * pars->deb_structure_initial_cm3;
-        state.maturity_J = pars->deb_maturity_initial_J;
-        state.reproduction_J = pars->deb_reproduction_initial_J;
+        case DebStart_egg:
+            state.reserve_J = budget->egg_reserve_J;
+            return state;
+        case DebStart_birth:
+            state = born_from_egg(budget);
+            break;
+        case DebStart_puberty:
+            state = grown_to_puberty(budget);
+            break;
+        case DebStart_given:
+            check_positive(pars->deb_structure_initial_cm3, "deb_structure_initial_cm3");
+            state.length_cm = cbrt(pars->deb_structure_initial_cm3);
+            state.reserve_J =
+                pars->deb_reserve_scaled_initial * budget->reserve_density_max * pars->deb_structure_initial_cm3;
+            state.maturity_J = pars->deb_maturity_initial_J;
+            state.reproduction_J = pars->deb_reproduction_initial_J;
+            break;
+        case DebStart_count:
+            assert(false && "not a deb_start");
+            break;
     }
     state.stomach_J = pars->deb_stomach_initial_J;
     state.season_fraction = budget->reproduction.season_fraction;

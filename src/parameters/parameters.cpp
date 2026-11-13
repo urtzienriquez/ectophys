@@ -207,15 +207,12 @@ static void get_regulation(const Parameters *pars, TextBuilder *out)
                                                                      : "");
 }
 
-static void set_deb(Parameters *pars, const char *k, const char *v, Arena *)
+// none, or a DEB model (checked with the energy budget's names, deb_model_names)
+static void set_deb(Parameters *pars, const char *, const char *v, Arena *arena)
 {
-    if (!same_text(v, "none") && !same_text(v, "std") && !same_text(v, "romoli"))
-    {
-        fail("%s must be none, std or romoli: %s", k, v);
-        return;
-    }
     pars->deb = !same_text(v, "none");
-    pars->deb_model = same_text(v, "romoli") ? "romoli" : "std"; // literals: no copy needed
+    if (pars->deb)
+        pars->deb_model = copy_text(arena, v);
 }
 
 static void get_deb(const Parameters *pars, TextBuilder *out)

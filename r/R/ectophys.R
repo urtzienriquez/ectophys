@@ -1044,7 +1044,7 @@ environment_at <- function(environment, parameters, settings = model_settings())
 # The conditions given hourly (one value per hour or row) go with the hours of the
 # environment, the others to the C++ code as conditions; returns list(conditions without
 # them, table, microclimate):
-#   the food density (deb_X, deb_X_surface, deb_X_retreat, deb_X_water): into the
+#   the food density (deb_X, and deb_X_<kind> of each kind of place): into the
 #     microclimate per kind of place (that of the place, else the hourly deb_X when the
 #     place has no condition of its own), or into the table as the column deb_X (that of
 #     the usual place, `microhabitat`)
@@ -1052,7 +1052,9 @@ environment_at <- function(environment, parameters, settings = model_settings())
 #     or the table
 .hourly_conditions <- function(conditions, table, microclimate, microhabitat) {
   hours <- if (!is.null(microclimate)) length(microclimate$solar_global_W_m2) else nrow(table)
-  hourly_names <- c("deb_X", "deb_X_surface", "deb_X_retreat", "deb_X_water", "drinking_water_available")
+  # the kinds of place, from their food densities deb_X_<kind> (the C++ code has one per kind)
+  kinds <- sub("^deb_X_", "", grep("^deb_X_", model_values("environment")$name, value = TRUE))
+  hourly_names <- c("deb_X", paste0("deb_X_", kinds), "drinking_water_available")
   hourly <- names(conditions)[names(conditions) %in% hourly_names & lengths(conditions) > 1]
   for (name in hourly) {
     if (length(conditions[[name]]) != hours) stop(name, ": give one value, or one per hour of the environment (", hours, ")", call. = FALSE)
@@ -1063,10 +1065,10 @@ environment_at <- function(environment, parameters, settings = model_settings())
     if (own %in% food) conditions[[own]] else if ("deb_X" %in% food && !own %in% names(conditions)) conditions$deb_X
   }
   if (!is.null(microclimate)) {
-    for (kind in c("surface", "retreat", "water")) microclimate[[paste0("deb_X_", kind)]] <- of_place(kind)
+    for (kind in kinds) microclimate[[paste0("deb_X_", kind)]] <- of_place(kind)
     if ("drinking_water_available" %in% hourly) microclimate$drinking_water_available <- conditions$drinking_water_available
   } else if (length(hourly)) {
-    kind <- if (microhabitat == "surface" || microhabitat == "water") microhabitat else "retreat"
+    kind <- if (microhabitat %in% kinds) microhabitat else "retreat" # retreat_open_10cm, ...
     column <- of_place(kind)
     if (!is.null(column)) table$deb_X <- column
     if ("drinking_water_available" %in% hourly) table$drinking_water_available <- conditions$drinking_water_available

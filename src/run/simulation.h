@@ -65,8 +65,10 @@ struct RunEnvironment
 };
 
 // For the run modes (run/transient.cpp, run/given.cpp, run/steady_state.cpp):
-// the hours counter of a kind of place
-static f64 *hours_by_kind(MicrohabitatKind kind, f64 *surface, f64 *retreat, f64 *water);
+// the names of the hours in each kind of place in the run information, hours_<kind>
+#define HOURS_NAME(type, kind) "hours_" #kind,
+const char *const hours_names[] = {MICROHABITAT_KIND_VALUES(HOURS_NAME)};
+#undef HOURS_NAME
 // the value of the row, or the default when the row does not give it (NaN)
 static f64 row_or_default(f64 row_value, f64 default_value);
 // whether any parameter set drinks (at a rate: the water drunk is then a state)

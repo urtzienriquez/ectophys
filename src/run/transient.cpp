@@ -120,7 +120,8 @@ struct TransientRun
     s64 full_hydration_event_count;
     f64 rehydration_water_kg;
     F64List event_times;
-    f64 hours_surface, hours_retreat, hours_water, hours_active, hours_dry_bed, hours_waiting_ice;
+    f64 hours_by_kind[MicrohabitatKind_count]; // in each kind of place
+    f64 hours_active, hours_dry_bed, hours_waiting_ice;
     bool has_output;
     f64 last_output_s;
     bool on_dry_bed;
@@ -309,7 +310,7 @@ static bool choose_for_hour(TransientRun *run, u64 hour_index)
         next = run->choice;
     if (blocked_by_ice(run->animal, climate, hour_index, &next, &rules->default_choice))
         run->hours_waiting_ice += hours; // its usual place is the water
-    *hours_by_kind(next.place.microhabitat.kind, &run->hours_surface, &run->hours_retreat, &run->hours_water) += hours;
+    run->hours_by_kind[next.place.microhabitat.kind] += hours;
     if (is_active(rules, run->animal, &next, y[layout->temperature_core], y[layout->body_mass]))
         run->hours_active += hours;
     if (same_choice(&next, &run->choice))
@@ -660,7 +661,7 @@ static void finish_transient(TransientRun *run, SimulationResult *out)
     out->stopped_early = run->stopped;
     out->stop_time_s = run->stopped ? run->stop_time_s : 0.0;
     out->stop_reason = run->stop_reason;
-    add_info(out, "mode", "transient");
+    add_info(out, "mode", run_mode_names[RunMode_transient]);
     add_info(out, "stopped_early", run->stopped ? "true" : "false");
     add_info(out, "stop_time_s", run->stopped ? number_text(run->stop_time_s).chars : "NA");
     add_info(out, "stop_reason", out->stop_reason);
@@ -691,9 +692,8 @@ static void finish_transient(TransientRun *run, SimulationResult *out)
     }
     if (run->behaviour_rules)
     {
-        add_info(out, "hours_surface", number_text(run->hours_surface).chars);
-        add_info(out, "hours_retreat", number_text(run->hours_retreat).chars);
-        add_info(out, "hours_water", number_text(run->hours_water).chars);
+        for (u32 kind = 0; kind < MicrohabitatKind_count; ++kind)
+            add_info(out, hours_names[kind], number_text(run->hours_by_kind[kind]).chars);
         add_info(out, "hours_active", number_text(run->hours_active).chars);
         add_info(out, "place_changes", integer_text(run->place_change_count).chars);
         add_info(out, "predictions", integer_text(run->memory.prediction_count).chars);
