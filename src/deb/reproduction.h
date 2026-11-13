@@ -43,7 +43,7 @@
 
 #include "../base/types.h"
 
-#include "../parameters/options.h"
+#include "../parameters/options.h" // IWYU pragma: keep (OPTION_VALUE, OPTION_NAME)
 #include "../parameters/parameters.h"
 
 struct DebState;

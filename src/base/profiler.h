@@ -8,13 +8,13 @@
 #ifndef ECTOPHYS_BASE_PROFILER_H
 #define ECTOPHYS_BASE_PROFILER_H
 
-#include "types.h"
-
 #ifndef ECTOPHYS_PROFILER
 #define ECTOPHYS_PROFILER 0
 #endif
 
 #if ECTOPHYS_PROFILER
+
+#include "types.h"
 
 #include <stdio.h>
 #include <time.h>

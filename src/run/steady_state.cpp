@@ -3,8 +3,8 @@
 #include "../base/errors.h"
 
 #include <math.h>
-#include <stdio.h>
 
+#include "../animal/animal.h"
 #include "../animal/geometry.h"
 #include "../animal/life_cycle.h"
 #include "../balance/heat_water_balance.h"
@@ -13,7 +13,11 @@
 #include "../base/text.h"
 #include "../behaviour/behaviour.h"
 #include "../deb/energy_budget.h"
+#include "../deb/reproduction.h"
+#include "../environment/conditions.h"
+#include "../environment/microhabitats.h"
 #include "../parameters/options.h"
+#include "../parameters/parameters.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"
 #include "output.h"

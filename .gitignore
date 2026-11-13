@@ -2,5 +2,4 @@ bin/
 .r_cache/
 .julia_cache/
 *.o
-src/.clangd
 julia/Manifest.toml

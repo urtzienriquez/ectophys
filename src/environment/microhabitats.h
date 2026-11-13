@@ -23,8 +23,10 @@
 
 #include "../base/types.h"
 
-#include "../parameters/options.h"
+#include "../base/arena.h"
 #include "conditions.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
 
 // Hourly conditions above the surface at one shade level.
 struct SurfaceWeather

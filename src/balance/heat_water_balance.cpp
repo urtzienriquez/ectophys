@@ -1,15 +1,18 @@
 #include "heat_water_balance.h"
 #include "../base/types.h"
-#include "../base/errors.h"
 
 #include <assert.h>
 #include <math.h>
 
+#include "../deb/mass_balance.h"
 #include "../numerics/root_finding.h"
+#include "../parameters/options.h"
 #include "../physics/air_properties.h"
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
+#include "../physics/convection.h"
 #include "../physics/powers.h"
+#include "../physics/radiation.h"
 #include "../physics/soil_water_uptake.h"
 #include "../physiology/drinking.h"
 #include "../physiology/metabolism_respiration.h"

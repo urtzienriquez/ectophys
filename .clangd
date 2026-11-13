@@ -1,0 +1,21 @@
+# The model is one translation unit (src/model.cpp includes every module), but clangd reads
+# each file alone: these warnings are about what another file of the same build holds, and
+# ./build.sh still gives them for the whole build.
+If:
+  PathMatch: .*\.(h|cpp)
+CompileFlags:
+  Add: [-xc++, -std=c++17]
+Diagnostics:
+  Suppress: [undefined-internal, unused-function, unused-const-variable]
+---
+# the R interface needs R's headers (from R: R.home("include"))
+If:
+  PathMatch: src/apps/r_glue\.c
+CompileFlags:
+  Add: [-I/usr/share/R/include]
+---
+# an X-macro list, read only inside the macros that include it
+If:
+  PathMatch: src/parameters/parameter_list\.h
+Diagnostics:
+  Suppress: ["*"]

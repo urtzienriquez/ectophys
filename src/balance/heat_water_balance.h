@@ -28,7 +28,6 @@
 #include "skin_balance.h"
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
-#include "../parameters/options.h"
 #include "../parameters/parameters.h"
 
 // NaN: taken at the core temperature.

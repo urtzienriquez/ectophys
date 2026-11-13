@@ -5,8 +5,8 @@
 #ifndef ECTOPHYS_RUN_GIVEN_H
 #define ECTOPHYS_RUN_GIVEN_H
 
-#include "../base/types.h"
-
+#include "../environment/conditions.h"
+#include "../parameters/parameters.h"
 #include "simulation.h"
 
 static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *out);

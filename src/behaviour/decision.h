@@ -10,9 +10,13 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#include "../animal/animal.h"
+#include "../animal/geometry.h"
+#include "../balance/heat_water_balance.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
 #include "behaviour.h"
+#include "../environment/microhabitats.h"
 
 static bool same_posture(const Posture *a, const Posture *b)
 {

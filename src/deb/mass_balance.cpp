@@ -3,6 +3,7 @@
 #include "../base/errors.h"
 
 #include <math.h>
+#include <string.h>
 
 struct Composition
 {

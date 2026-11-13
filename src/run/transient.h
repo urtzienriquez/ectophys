@@ -5,8 +5,7 @@
 #ifndef ECTOPHYS_RUN_TRANSIENT_H
 #define ECTOPHYS_RUN_TRANSIENT_H
 
-#include "../base/types.h"
-
+#include "../animal/life_cycle.h"
 #include "simulation.h"
 
 static void run_transient(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *out);

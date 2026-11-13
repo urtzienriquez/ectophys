@@ -19,6 +19,7 @@
 #include "../base/text.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
+#include "../parameters/options.h"
 #include "../parameters/parameters.h"
 
 // What a run reports besides its rows, as name and text.

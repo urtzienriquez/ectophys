@@ -6,12 +6,16 @@
 
 #include "decision.h"
 #include "../base/types.h"
-#include "../base/errors.h"
 
 #include <math.h>
 
-#include "../base/profiler.h"
+#include "../animal/geometry.h"
+#include "behaviour.h"
+#include "../environment/conditions.h"
+#include "../environment/microhabitats.h"
 #include "../numerics/root_finding.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
 
 static bool in_threshold_active_period(Decision *decision, u64 hour)
 {

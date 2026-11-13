@@ -3,6 +3,7 @@
 #include "../base/errors.h"
 
 #include <math.h>
+#include <string.h>
 
 #include "../base/arena.h"
 #include "../numerics/ode_solver.h"

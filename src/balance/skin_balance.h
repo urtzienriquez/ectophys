@@ -11,6 +11,7 @@
 #include "../environment/conditions.h"
 #include "../parameters/options.h"
 #include "../parameters/parameters.h"
+#include "../physics/air_properties.h"
 #include "../physics/convection.h"
 #include "../physics/evaporation.h"
 #include "../physics/radiation.h"

@@ -6,8 +6,7 @@
 #ifndef ECTOPHYS_RUN_STEADY_STATE_H
 #define ECTOPHYS_RUN_STEADY_STATE_H
 
-#include "../base/types.h"
-
+#include "../animal/life_cycle.h"
 #include "simulation.h"
 
 static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *out);

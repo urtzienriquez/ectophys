@@ -29,12 +29,14 @@
 
 #include "../base/types.h"
 
+#include "../animal/animal.h"
 #include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
 #include "../base/arena.h"
+#include "../base/text.h"
+#include "../environment/microhabitats.h"
 #include "../parameters/options.h"
 #include "../parameters/parameters.h"
-#include "../environment/microhabitats.h"
 
 // What behaviour chooses for an hour: where the animal is, and how it holds its body there.
 struct Choice

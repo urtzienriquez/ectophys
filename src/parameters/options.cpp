@@ -7,9 +7,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../base/arena.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
 #include "../deb/energy_budget.h"
+#include "../deb/reproduction.h"
 
 static u32 choose_option(const char *parameter, const char *text, const char *const *names, u64 count, const char *also)
 {

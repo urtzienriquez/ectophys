@@ -15,6 +15,7 @@
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
+#include "../parameters/parameters.h"
 #include "simulation.h"
 
 // For the outputs of runs with behaviour.

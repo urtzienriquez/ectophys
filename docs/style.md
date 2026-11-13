@@ -89,10 +89,10 @@ Performance gives the rules that keep the model fast.
   `clear_error` are the library's. No namespaces: the shared library is built with
   `-fvisibility=hidden` and shows only the functions of `ectophys.h` (`ECTOPHYS_API`), so no
   name can clash with another library loaded beside it.
-- Includes, in every file (headers too): the file's own header (in a `.cpp`), then
-  `base/types.h`, then `base/errors.h`; then the system headers; then the headers of the
-  project, each block sorted, the project's by their path from `src/` (a header of the same
-  folder by its name alone). Every file includes what it uses itself.
+- Includes: only what a file uses and its own header does not include. First its own header (in
+  a `.cpp`), then `base/types.h` and `base/errors.h` if it uses them; then the system headers, then
+  the project's, each block sorted, the project's by path from `src/` (one of the same folder by
+  its name alone). `.clangd` hides only the warnings the unity build makes when a file is read alone.
 - `build.sh` builds the command line (`./build.sh`), the C library (`library`), the profiler
   build (`profiler`), the debug build (`debug`: unoptimised, asserts, the address and
   undefined-behaviour sanitizers), the test of the library (`library_test`) and the tool of

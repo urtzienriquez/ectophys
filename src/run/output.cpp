@@ -4,9 +4,13 @@
 #include <assert.h>
 #include <math.h>
 
+#include "../base/arena.h"
 #include "../base/text.h"
+#include "../deb/mass_balance.h"
 #include "../parameters/options.h"
+#include "../parameters/parameters.h"
 #include "../physics/constants.h"
+#include "../physics/radiation.h"
 
 static f64 retreat_depth_cm(const Microclimate *climate, const Choice *choice)
 {

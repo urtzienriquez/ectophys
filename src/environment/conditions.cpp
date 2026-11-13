@@ -6,6 +6,7 @@
 #include <charconv>
 #include <math.h>
 #include <string.h>
+#include <system_error>
 
 #include "../base/files.h"
 #include "../base/numbers.h"

@@ -5,10 +5,15 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
+#include "../animal/animal.h"
+#include "../balance/skin_balance.h"
 #include "../base/numbers.h"
 #include "../base/profiler.h"
+#include "../base/text.h"
 #include "decision.h"
+#include "../environment/conditions.h"
 #include "../numerics/root_finding.h"
 
 // within this of the target range counts as in it (the shade is solved to this precision)
