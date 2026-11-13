@@ -65,17 +65,29 @@ static bool parse_retreat_name(const char *name, f64 *depth, bool *shaded)
            read_number(depth_text, depth, &used) && used == strlen(depth_text);
 }
 
+// for messages: "surface, retreat_open_<depth>cm, retreat_shade_<depth>cm or water", from the kinds
+static LongText microhabitat_name_forms()
+{
+    const char *forms[MicrohabitatKind_count];
+    for (u32 kind = 0; kind < MicrohabitatKind_count; ++kind)
+        forms[kind] = kind == MicrohabitatKind_retreat ? "retreat_open_<depth>cm, retreat_shade_<depth>cm"
+                                                       : microhabitat_kind_names[kind];
+    return names_text(forms, MicrohabitatKind_count, "or");
+}
+
+// a retreat by its name with ground and depth, any other kind by its own name
 static MicrohabitatKind microhabitat_kind(const char *name)
 {
     f64 depth = 0.0;
     bool shaded = false;
-    if (same_text(name, "surface"))
-        return MicrohabitatKind_surface;
-    if (same_text(name, "water"))
-        return MicrohabitatKind_water;
     if (parse_retreat_name(name, &depth, &shaded))
         return MicrohabitatKind_retreat;
-    fail("microhabitat must be surface, water, retreat_open_<depth>cm or retreat_shade_<depth>cm, not %s", name);
+    for (u32 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
+        if (kind != MicrohabitatKind_retreat && same_text(name, microhabitat_kind_names[kind]))
+            return (MicrohabitatKind)kind;
+    }
+    fail("microhabitat must be %s, not %s", microhabitat_name_forms().chars, name);
     return {};
 }
 
@@ -148,7 +160,7 @@ static Microhabitat parse_microhabitat(const char *name, const Microclimate *cli
         place.shaded_ground = is_shade;
         return place;
     }
-    fail("microhabitat must be surface, water, retreat_open_<depth>cm or retreat_shade_<depth>cm, not %s", name);
+    fail("microhabitat must be %s, not %s", microhabitat_name_forms().chars, name);
     return {};
 }
 
