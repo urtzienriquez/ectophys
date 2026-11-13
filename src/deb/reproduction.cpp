@@ -99,7 +99,7 @@ static s32 day_of(f64 day_of_year)
 {
     if (isnan(day_of_year))
     {
-        fail("a breeding season on a day of the year needs the day (doy)");
+        fail("a breeding season on a day of the year needs the day (day_of_year)");
         return {};
     }
     return (s32)lround(day_of_year);
@@ -120,46 +120,46 @@ static f64 *clutch_source(const ReproductionRules *rules, DebState *state)
 
 static ReproductionRules make_reproduction_rules(const Parameters *pars)
 {
-    ReproductionRules r = {};
-    r.temperature_mean_days = 1.0;
-    r.clutch_size = 5.0;
-    r.kappa_R = 0.95;
-    r.season_fraction = 1.0;
-    r.season_start = parse_cue(pars->deb_breeding_start, true, pars->deb_breeding_start_day, pars->deb_breeding_start_C,
-                               "deb_breeding_start");
-    r.season_end = parse_cue(pars->deb_breeding_end, false, pars->deb_breeding_end_day, pars->deb_breeding_end_C,
-                             "deb_breeding_end");
+    ReproductionRules rules = {};
+    rules.temperature_mean_days = 1.0;
+    rules.clutch_size = 5.0;
+    rules.kappa_R = 0.95;
+    rules.season_fraction = 1.0;
+    rules.season_start = parse_cue(pars->deb_breeding_start, true, pars->deb_breeding_start_day,
+                                   pars->deb_breeding_start_C, "deb_breeding_start");
+    rules.season_end = parse_cue(pars->deb_breeding_end, false, pars->deb_breeding_end_day, pars->deb_breeding_end_C,
+                                 "deb_breeding_end");
     if (!(pars->deb_breeding_temperature_days > 0.0))
     {
         fail("deb_breeding_temperature_days must be positive");
         return {};
     }
-    r.temperature_mean_days = pars->deb_breeding_temperature_days;
-    r.batch = (BatchRule)choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
+    rules.temperature_mean_days = pars->deb_breeding_temperature_days;
+    rules.batch = (BatchRule)choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
     if (failed())
         return {};
-    r.batch_size =
+    rules.batch_size =
         (BatchSize)choose_option("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
     if (failed())
         return {};
-    r.batch_J_cm3 = pars->deb_batch_J_cm3;
-    if (r.batch_size == BatchSize_structure && !(r.batch_J_cm3 > 0.0))
+    rules.batch_J_cm3 = pars->deb_batch_J_cm3;
+    if (rules.batch_size == BatchSize_structure && !(rules.batch_J_cm3 > 0.0))
     {
         fail("deb_batch_size = structure needs deb_batch_J_cm3, the energy of a batch per structural volume");
         return {};
     }
-    r.clutch_size = pars->deb_clutch_size;
-    r.kappa_R = pars->deb_kap_R;
-    if (r.season_end.kind == CueKind_buffer_empty && r.batch != BatchRule_pecquerie)
+    rules.clutch_size = pars->deb_clutch_size;
+    rules.kappa_R = pars->deb_kap_R;
+    if (rules.season_end.kind == CueKind_buffer_empty && rules.batch != BatchRule_pecquerie)
     {
         fail("deb_breeding_end = buffer_empty needs deb_batch = pecquerie");
         return {};
     }
     // a calendar season that opens and closes on the same day is no season (north if no latitude)
-    if (is_calendar(&r.season_start) && is_calendar(&r.season_end))
+    if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
         const bool south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
-        if (calendar_day(&r.season_start, south) == calendar_day(&r.season_end, south))
+        if (calendar_day(&rules.season_start, south) == calendar_day(&rules.season_end, south))
         {
             fail("deb_breeding_start and deb_breeding_end fall on the same day of the year");
             return {};
@@ -173,33 +173,34 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     }
     if (pars->deb_lambda > 0.0)
     {
-        r.season_fraction = pars->deb_lambda;
+        rules.season_fraction = pars->deb_lambda;
     }
-    else if (r.season_start.kind == CueKind_always)
+    else if (rules.season_start.kind == CueKind_always)
     {
-        r.season_fraction = 1.0;
+        rules.season_fraction = 1.0;
     }
-    else if (is_calendar(&r.season_start) && is_calendar(&r.season_end))
+    else if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
         const bool south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
-        const s32 days = (calendar_day(&r.season_end, south) - calendar_day(&r.season_start, south) + 365) % 365;
-        r.season_fraction = days / 365.0;
+        const s32 days =
+            (calendar_day(&rules.season_end, south) - calendar_day(&rules.season_start, south) + 365) % 365;
+        rules.season_fraction = days / 365.0;
     }
-    else if (r.batch == BatchRule_pecquerie)
+    else if (rules.batch == BatchRule_pecquerie)
     {
         fail("deb_lambda must be given when the breeding season is not set by two days of the year");
         return {};
     }
-    r.lambda_change = (LambdaChange)choose_option("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
-                                                  LambdaChange_count, "");
+    rules.lambda_change = (LambdaChange)choose_option("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
+                                                      LambdaChange_count, "");
     if (failed())
         return {};
-    r.mode = (ReproductionMode)choose_option("deb_reproduction_mode", pars->deb_reproduction_mode,
-                                             reproduction_mode_names, ReproductionMode_count, "");
+    rules.mode = (ReproductionMode)choose_option("deb_reproduction_mode", pars->deb_reproduction_mode,
+                                                 reproduction_mode_names, ReproductionMode_count, "");
     if (failed())
         return {};
-    r.continuous = same_text(pars->deb_reproduction, deb_reproduction_names[DebReproduction_continuous]);
-    if (r.mode == ReproductionMode_viviparous && r.continuous)
+    rules.continuous = same_text(pars->deb_reproduction, deb_reproduction_names[DebReproduction_continuous]);
+    if (rules.mode == ReproductionMode_viviparous && rules.continuous)
     {
         fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
         return {};
@@ -209,9 +210,9 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
         fail("deb_young_birth_maturity_J must be at least 0 (0 = deb_E_Hb)");
         return {};
     }
-    r.young_birth_maturity_J =
+    rules.young_birth_maturity_J =
         pars->deb_young_birth_maturity_J > 0.0 ? pars->deb_young_birth_maturity_J : pars->deb_E_Hb;
-    return r;
+    return rules;
 }
 
 static bool cue_fires(const Cue *cue, const BreedingContext *context)

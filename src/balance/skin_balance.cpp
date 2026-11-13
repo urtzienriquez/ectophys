@@ -38,7 +38,7 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
         in.water_length = geometry->characteristic_length_m;
         in.water_speed_m_s = pars->water_speed_m_s;
         in.water_properties = opts->water_properties;
-        AbsorbedRadiation *r = &in.radiation;
+        AbsorbedRadiation *radiation = &in.radiation;
         if (opts->water_light == WaterLight_attenuated && submerged > 0.0)
         {
             // solar terms times (1 - f_sub) + f_sub exp(-K_d z); long-wave times 1 - f_sub (water is opaque)
@@ -51,24 +51,24 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
             }
             const f64 under_water = submerged * exp(-pars->water_light_attenuation_per_m * maximum(depth, 0.0));
             const f64 sunlit = in_air + under_water;
-            const f64 solar = r->solar_direct_W + r->solar_scattered_W + r->solar_reflected_W;
-            r->solar_direct_W *= sunlit;
-            r->solar_scattered_W *= sunlit;
-            r->solar_reflected_W *= sunlit;
-            r->longwave_sky_W *= in_air;
-            r->longwave_ground_W *= in_air;
+            const f64 solar = radiation->solar_direct_W + radiation->solar_scattered_W + radiation->solar_reflected_W;
+            radiation->solar_direct_W *= sunlit;
+            radiation->solar_scattered_W *= sunlit;
+            radiation->solar_reflected_W *= sunlit;
+            radiation->longwave_sky_W *= in_air;
+            radiation->longwave_ground_W *= in_air;
             // the given total as above the water
-            r->total_W = in_air * (r->total_W - solar) + sunlit * solar;
+            radiation->total_W = in_air * (radiation->total_W - solar) + sunlit * solar;
             in.submerged_solar_share = sunlit > 0.0 ? under_water / sunlit : 0.0;
         }
         else
         {
-            r->solar_direct_W *= in_air;
-            r->solar_scattered_W *= in_air;
-            r->solar_reflected_W *= in_air;
-            r->longwave_sky_W *= in_air;
-            r->longwave_ground_W *= in_air;
-            r->total_W *= in_air;
+            radiation->solar_direct_W *= in_air;
+            radiation->solar_scattered_W *= in_air;
+            radiation->solar_reflected_W *= in_air;
+            radiation->longwave_sky_W *= in_air;
+            radiation->longwave_ground_W *= in_air;
+            radiation->total_W *= in_air;
         }
         in.emission_factor *= in_air;
         in.exposed_area *= in_air;
@@ -82,43 +82,44 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
 __attribute__((always_inline)) inline SkinBalance evaluate_skin_balance(const SkinBalanceInputs *in,
                                                                         f64 temperature_skin_C)
 {
-    SkinBalance s; // not = {}: runs at every iteration
-    s.temperature_skin_C = temperature_skin_C;
-    s.residual_slope_W_K = NAN; // set by solve_skin_balance
-    s.radiation = in->radiation;
+    SkinBalance balance; // not = {}: runs at every iteration
+    balance.temperature_skin_C = temperature_skin_C;
+    balance.residual_slope_W_K = NAN; // set by solve_skin_balance
+    balance.radiation = in->radiation;
     // Q_abs (Eq. 5)
-    s.radiation_absorbed_W = in->radiation.total_W;
+    balance.radiation_absorbed_W = in->radiation.total_W;
     // K_cs (T_c - T_s); blood flow (Tracy 1982, Eq. 9: q_b = m_b c_b (t_1 - t_2)) adds K_b (T_c - T_s),
     // K_b of heating or cooling
-    s.core_to_skin_W = in->core_to_skin_conductance * (in->temperature_core_C - temperature_skin_C);
-    s.blood_to_skin_W = 0.0;
+    balance.core_to_skin_W = in->core_to_skin_conductance * (in->temperature_core_C - temperature_skin_C);
+    balance.blood_to_skin_W = 0.0;
     if (in->blood_heating_W_K > 0.0 || in->blood_cooling_W_K > 0.0)
     {
         const f64 blood = temperature_skin_C > in->temperature_core_C ? in->blood_heating_W_K : in->blood_cooling_W_K;
-        s.blood_to_skin_W = blood * (in->temperature_core_C - temperature_skin_C);
-        s.core_to_skin_W += s.blood_to_skin_W;
+        balance.blood_to_skin_W = blood * (in->temperature_core_C - temperature_skin_C);
+        balance.core_to_skin_W += balance.blood_to_skin_W;
     }
     // epsilon sigma F A_s T_s^4
     const f64 skin_kelvin = celsius_to_kelvin(temperature_skin_C);
     const f64 skin_kelvin_squared = skin_kelvin * skin_kelvin;
-    s.longwave_emitted_W = in->emission_factor * skin_kelvin_squared * skin_kelvin_squared;
+    balance.longwave_emitted_W = in->emission_factor * skin_kelvin_squared * skin_kelvin_squared;
     // h_c A_s (T_s - T_a), h_c at this T_s (free convection)
-    s.convection = convection_coefficients(&in->convection, temperature_skin_C);
-    s.convection_W =
-        s.convection.heat_transfer_coefficient * in->exposed_area * (temperature_skin_C - in->temperature_air_C);
+    balance.convection = convection_coefficients(&in->convection, temperature_skin_C);
+    balance.convection_W =
+        balance.convection.heat_transfer_coefficient * in->exposed_area * (temperature_skin_C - in->temperature_air_C);
     // L h_D A_s (rho_s - rho_a), skin and eyes (Eq. 3)
-    const Evaporation e = evaporation(&in->evaporation, temperature_skin_C, s.convection.mass_transfer_coefficient);
-    s.humidity_skin_percent = e.humidity_skin_percent;
-    s.eyes_kg_s = e.eyes_kg_s;
-    s.evaporation_kg_s = e.evaporation_kg_s;
-    s.evaporation_W = e.evaporation_W;
+    const Evaporation skin_evaporation =
+        evaporation(&in->evaporation, temperature_skin_C, balance.convection.mass_transfer_coefficient);
+    balance.humidity_skin_percent = skin_evaporation.humidity_skin_percent;
+    balance.eyes_kg_s = skin_evaporation.eyes_kg_s;
+    balance.evaporation_kg_s = skin_evaporation.evaporation_kg_s;
+    balance.evaporation_W = skin_evaporation.evaporation_W;
     // h_w A_w (T_w - T_s)
-    s.water_to_skin_W =
+    balance.water_to_skin_W =
         in->in_water ? water_heat_transfer_coefficient(in->water_properties, in->water_length, temperature_skin_C,
                                                        in->temperature_water_C, in->water_speed_m_s) *
                            in->submerged_area * (in->temperature_water_C - temperature_skin_C)
                      : 0.0;
-    return s;
+    return balance;
 }
 
 // the residual's data: inputs and the last three evaluations (the root is one of them)
@@ -134,12 +135,12 @@ struct SkinResidual
 //     - epsilon sigma F A_s T_s^4 - h_c A_s (T_s - T_a) - L h_D A_s (rho_s - rho_a)
 static f64 skin_residual(void *data, f64 temperature_skin)
 {
-    SkinResidual *r = (SkinResidual *)data;
-    SkinBalance *s = &r->recent[r->next];
-    r->next = (r->next + 1) % 3;
-    *s = evaluate_skin_balance(r->in, temperature_skin);
-    return s->radiation_absorbed_W + s->core_to_skin_W + s->water_to_skin_W - s->longwave_emitted_W - s->convection_W -
-           s->evaporation_W;
+    SkinResidual *residual = (SkinResidual *)data;
+    SkinBalance *balance = &residual->recent[residual->next];
+    residual->next = (residual->next + 1) % 3;
+    *balance = evaluate_skin_balance(residual->in, temperature_skin);
+    return balance->radiation_absorbed_W + balance->core_to_skin_W + balance->water_to_skin_W -
+           balance->longwave_emitted_W - balance->convection_W - balance->evaporation_W;
 }
 
 static SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGuess *guess)
@@ -150,10 +151,10 @@ static SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGue
         guess = &no_guess;
     // not = {}: only unevaluated entries' temperatures are read
     SkinBalance recent[3];
-    for (u64 r_index = 0; r_index < array_count(recent); ++r_index)
+    for (u64 kept_index = 0; kept_index < array_count(recent); ++kept_index)
     {
-        SkinBalance *r = &recent[r_index];
-        r->temperature_skin_C = NAN;
+        SkinBalance *kept = &recent[kept_index];
+        kept->temperature_skin_C = NAN;
     }
     SkinResidual residual = {in, recent, 0};
     // T_s within 30 C of the core, air and substrate temperatures (widened if not)
@@ -174,12 +175,12 @@ static SkinBalance solve_skin_balance(const SkinBalanceInputs *in, const SkinGue
                                                 upper, 1.0e-9, &slope);
     SkinBalance result; // not = {}: set below
     bool found = false;
-    for (u64 r_index = 0; r_index < array_count(recent); ++r_index)
+    for (u64 kept_index = 0; kept_index < array_count(recent); ++kept_index)
     {
-        const SkinBalance *r = &recent[r_index];
-        if (r->temperature_skin_C == root)
+        const SkinBalance *kept = &recent[kept_index];
+        if (kept->temperature_skin_C == root)
         {
-            result = *r;
+            result = *kept;
             found = true;
         }
     }

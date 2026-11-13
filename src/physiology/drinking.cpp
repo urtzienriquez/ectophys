@@ -149,38 +149,38 @@ static Numbers table_drinking_water(const Parameters *pars, const EnvironmentTab
         Numbers available = {values, table->row_count};
         return available;
     }
-    DrinkingWeather w = {};
-    w.time_s = table->times;
-    w.rainfall_mm = table_column(table, &Conditions::rainfall_mm, true, arena);
-    w.dew_mm_h = table_column(table, &Conditions::dew_mm_h, true, arena);
-    w.temperature_ground_C = table_column(table, &Conditions::temperature_substrate_C, true, arena);
-    w.temperature_air_C = table_column(table, &Conditions::temperature_air_C, true, arena);
-    w.humidity_air_percent = table_column(table, &Conditions::humidity_air_percent, true, arena);
-    w.available = table_column(table, &Conditions::drinking_water_available, false, arena);
+    DrinkingWeather weather = {};
+    weather.time_s = table->times;
+    weather.rainfall_mm = table_column(table, &Conditions::rainfall_mm, true, arena);
+    weather.dew_mm_h = table_column(table, &Conditions::dew_mm_h, true, arena);
+    weather.temperature_ground_C = table_column(table, &Conditions::temperature_substrate_C, true, arena);
+    weather.temperature_air_C = table_column(table, &Conditions::temperature_air_C, true, arena);
+    weather.humidity_air_percent = table_column(table, &Conditions::humidity_air_percent, true, arena);
+    weather.available = table_column(table, &Conditions::drinking_water_available, false, arena);
     const ModelOptions opts = resolve_options(pars);
-    return drinking_water_by_hour(pars, &opts, &w, arena);
+    return drinking_water_by_hour(pars, &opts, &weather, arena);
 }
 
 static Numbers surface_drinking_water(const Parameters *pars, const Microclimate *climate, Arena *arena)
 {
-    DrinkingWeather w = {};
+    DrinkingWeather weather = {};
     const u64 hours = climate_hour_count(climate);
     f64 *times = push_array(arena, f64, hours);
     for (u64 i = 0; i < hours; ++i)
         times[i] = (f64)i * 3600.0;
-    w.time_s.values = times;
-    w.time_s.count = hours;
-    w.rainfall_mm = climate->rainfall_mm;
-    w.dew_mm_h = climate->dew_mm_h;
+    weather.time_s.values = times;
+    weather.time_s.count = hours;
+    weather.rainfall_mm = climate->rainfall_mm;
+    weather.dew_mm_h = climate->dew_mm_h;
     const DepthTable *ground = &climate->open_soil.temperature_C;
-    if (ground->depth_count > 0) // its first node is the surface
+    if (ground->depth_count > 0) // its first depth is the surface
     {
-        w.temperature_ground_C.values = ground->values;
-        w.temperature_ground_C.count = ground->hour_count;
+        weather.temperature_ground_C.values = ground->values;
+        weather.temperature_ground_C.count = ground->hour_count;
     }
-    w.temperature_air_C = climate->open.temperature_air_C;
-    w.humidity_air_percent = climate->open.humidity_air_percent;
-    w.available = climate->drinking_water_available;
+    weather.temperature_air_C = climate->open.temperature_air_C;
+    weather.humidity_air_percent = climate->open.humidity_air_percent;
+    weather.available = climate->drinking_water_available;
     const ModelOptions opts = resolve_options(pars);
-    return drinking_water_by_hour(pars, &opts, &w, arena);
+    return drinking_water_by_hour(pars, &opts, &weather, arena);
 }

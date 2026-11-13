@@ -148,9 +148,9 @@ extern "C" int ectophys_stage_parameter(EctophysCall *call, const char *stage, c
     if (!enter_call(call))
         return 1;
     begin_life_cycle(call);
-    const Stage s = parse_stage(stage);
+    const Stage parsed_stage = parse_stage(stage);
     if (!failed())
-        set_parameter(&call->cycle.stages[s], key, value, &call->arena);
+        set_parameter(&call->cycle.stages[parsed_stage], key, value, &call->arena);
     return leave_call(call);
 }
 
@@ -662,8 +662,8 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
     const Microclimate climate = microclimate_from_values(call);
     if (failed())
         return;
-    const ModelOptions model_options = resolve_options(pars);
-    const Habitat habitat = make_habitat(&climate, model_options.water_properties, arena);
+    const ModelOptions opts = resolve_options(pars);
+    const Habitat habitat = make_habitat(&climate, opts.water_properties, arena);
     ConditionsCache cache = {};
     const Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
@@ -706,34 +706,37 @@ static void explain_behaviour(EctophysCall *call, s64 hour, f64 temperature_core
     f64 *steady = numbers + 4 * n, *hydration = numbers + 5 * n, *thermal = numbers + 6 * n, *hydric = numbers + 7 * n;
     for (u64 i = 0; i < n; ++i)
     {
-        const PredictedChoice *o = &explanation->options[i].option;
+        const PredictedChoice *option = &explanation->options[i].option;
         step[i] = explanation->options[i].step;
-        const bool retreat = o->choice.place.microhabitat.kind == MicrohabitatKind_retreat;
-        const bool in_water = o->choice.place.microhabitat.kind == MicrohabitatKind_water;
+        const bool retreat = option->choice.place.microhabitat.kind == MicrohabitatKind_retreat;
+        const bool in_water = option->choice.place.microhabitat.kind == MicrohabitatKind_water;
         TextBuilder label = make_text_builder(arena);
         if (retreat)
         {
-            append_format(&label, "retreat_%s%gcm", o->choice.place.microhabitat.shaded_ground ? "shade_" : "open_",
-                          climate.depths_cm.values[o->choice.place.microhabitat.soil_depth_index]);
+            append_format(&label, "retreat_%s%gcm",
+                          option->choice.place.microhabitat.shaded_ground ? "shade_" : "open_",
+                          climate.depths_cm.values[option->choice.place.microhabitat.soil_depth_index]);
         }
         else
         {
             append_text(&label, in_water ? "water" : "surface");
         }
         place_name[i] = label.chars;
-        shade[i] = retreat || in_water ? NAN : o->choice.place.shade_percent;
-        depth[i] = in_water ? o->choice.place.water_depth_fraction : NAN;
-        const Orientation s = o->choice.posture.orientation;
-        orientation[i] = s == Orientation_normal_to_sun ? 1 : s == Orientation_parallel_to_sun ? 2 : 0;
-        assert(o->choice.posture.body_state < animal.options.body_state_count);
-        state_name[i] = copy_text(arena, animal.options.body_states[o->choice.posture.body_state].name);
-        temperature[i] = o->temperature_predicted_C;
-        steady[i] = o->temperature_steady_C;
-        hydration[i] = o->hydration_predicted;
-        thermal[i] = o->temperature_shortfall_C;
-        hydric[i] = o->hydration_shortfall;
+        shade[i] = retreat || in_water ? NAN : option->choice.place.shade_percent;
+        depth[i] = in_water ? option->choice.place.water_depth_fraction : NAN;
+        const Orientation posture_orientation = option->choice.posture.orientation;
+        orientation[i] = posture_orientation == Orientation_normal_to_sun     ? 1
+                         : posture_orientation == Orientation_parallel_to_sun ? 2
+                                                                              : 0;
+        assert(option->choice.posture.body_state < animal.options.body_state_count);
+        state_name[i] = copy_text(arena, animal.options.body_states[option->choice.posture.body_state].name);
+        temperature[i] = option->temperature_predicted_C;
+        steady[i] = option->temperature_steady_C;
+        hydration[i] = option->hydration_predicted;
+        thermal[i] = option->temperature_shortfall_C;
+        hydric[i] = option->hydration_shortfall;
         // the last prediction of the chosen place (a place can be predicted twice)
-        if (same_choice(&o->choice, &chosen))
+        if (same_choice(&option->choice, &chosen))
             call->chosen = i + 1;
     }
     add_texts(call, "step", step);
@@ -822,9 +825,9 @@ extern "C" void ectophys_result_numbers(const EctophysCall *call, uint64_t colum
 {
     if (column >= call->column_count)
         return;
-    const ResultColumn *c = &call->columns[column];
+    const ResultColumn *result = &call->columns[column];
     for (u64 i = 0; i < call->row_count; ++i)
-        values[i] = c->texts ? NAN : c->numbers[i * c->stride];
+        values[i] = result->texts ? NAN : result->numbers[i * result->stride];
 }
 
 extern "C" const char *ectophys_result_text(const EctophysCall *call, uint64_t column, uint64_t row)

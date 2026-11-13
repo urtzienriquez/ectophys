@@ -80,10 +80,10 @@ struct SteadyExcess
 
 static f64 steady_excess(void *data, f64 shade)
 {
-    SteadyExcess *e = (SteadyExcess *)data;
-    const Choice shaded = surface_choice(shade, e->posture);
-    const f64 steady = predict_steady_state(e->decision, e->hour_state, &shaded).temperature_steady_C;
-    return e->below ? e->target - steady : steady - e->target;
+    SteadyExcess *excess = (SteadyExcess *)data;
+    const Choice shaded = surface_choice(shade, excess->posture);
+    const f64 steady = predict_steady_state(excess->decision, excess->hour_state, &shaded).temperature_steady_C;
+    return excess->below ? excess->target - steady : steady - excess->target;
 }
 
 static f64 steady_temperature(Decision *decision, const HourState *hour_state, const Choice *choice)
@@ -130,14 +130,14 @@ static Choice least_shade(ThresholdHour *threshold_hour, const Posture *posture,
     Decision *decision = threshold_hour->decision;
     const f64 shade_min = threshold_hour->shade_min_percent, shade_max = threshold_hour->shade_max_percent;
     decision->step = "shade (steps)";
-    SteadyExcess e = {decision, threshold_hour->hour_state, posture, target, below};
-    f64 shade = brent_root(steady_excess, &e, shade_min, at_minimum, shade_max, at_maximum, 0.1);
+    SteadyExcess excess = {decision, threshold_hour->hour_state, posture, target, below};
+    f64 shade = brent_root(steady_excess, &excess, shade_min, at_minimum, shade_max, at_maximum, 0.1);
     const f64 step = decision->animal->parameters.shade_step_percent;
     // s = s_min + step ceil((s - s_min) / step)
     if (step > 0.0)
     {
         shade = minimum(shade_max, shade_min + step * ceil((shade - shade_min) / step - 1e-9));
-        if (shade < shade_max && steady_excess(&e, shade) > 0.0)
+        if (shade < shade_max && steady_excess(&excess, shade) > 0.0)
             shade = minimum(shade_max, shade + step);
     }
     const Choice choice = surface_choice(shade, posture);

@@ -4,14 +4,14 @@
 \alias{model_period}
 \title{A period of a life cycle}
 \usage{
-model_period(changes, stages = NULL, doy = NULL, hours = NULL)
+model_period(changes, stages = NULL, day_of_year = NULL, hours = NULL)
 }
 \arguments{
 \item{changes}{the changes to the animal, a list.}
 
 \item{stages}{the stages it applies to (NULL = all; needs deb).}
 
-\item{doy}{the days of the year of the period.}
+\item{day_of_year}{the days of the year of the period.}
 
 \item{hours}{TRUE or FALSE for every hour of the environment (any schedule).}
 }

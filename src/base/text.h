@@ -122,9 +122,9 @@ __attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *bui
 // an empty text in the arena
 static TextBuilder make_text_builder(Arena *arena)
 {
-    TextBuilder t = {arena, 0, 0, 0};
-    append_part(&t, "", 0);
-    return t;
+    TextBuilder builder = {arena, 0, 0, 0};
+    append_part(&builder, "", 0);
+    return builder;
 }
 
 // text without its leading and trailing spaces, tabs and line ends, copied into the arena

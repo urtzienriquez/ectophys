@@ -1,4 +1,4 @@
-"doy","hour","time_s","temperature_air_C","humidity_air_percent","wind_speed_m_s","temperature_substrate_C","pressure_Pa","solar_direct_W_m2","solar_scattered_W_m2","zenith_deg","longwave_sky_W_m2","ground_reflectivity","soil_water_potential_J_kg","substrate_conductivity_W_m_K"
+"day_of_year","hour","time_s","temperature_air_C","humidity_air_percent","wind_speed_m_s","temperature_substrate_C","pressure_Pa","solar_direct_W_m2","solar_scattered_W_m2","zenith_deg","longwave_sky_W_m2","ground_reflectivity","soil_water_potential_J_kg","substrate_conductivity_W_m_K"
 1,0,0,-9.28269472903277,76.7400588956045,0.3172084791729,-9.43713054839059,98051.3784812149,0,0,90,228.739661488375,0.15,-1597.172821732,0.114238158143452
 1,1,3600,-9.3368735064415,81.6083452459994,0.276756811115344,-9.73587403475195,98051.3784812149,0,0,90,229.850811453271,0.15,-1699.11085459759,0.113426261509257
 1,2,7200,-9.41064503946149,84.5707057816056,0.236305143057787,-9.74099197356807,98051.3784812149,0,0,90,229.734810918807,0.15,-1767.0170346607,0.11297639426557

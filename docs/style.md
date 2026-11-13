@@ -25,11 +25,15 @@ Performance gives the rules that keep the model fast.
   `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
 - Parameters and locals are named for what they are, the same in the declaration and the
   definition, not by one letter: `budget`, `decision`, `hour_state`, and `pars` and `opts` for
-  the parameters and the options, which are everywhere. A symmetric pair stays `a` and `b`, and
-  the state of an integration `y`.
+  the parameters and the options (struct fields keep `parameters` and `options`). A symmetric
+  pair stays `a` and `b`, and the state of an integration `y`.
 - A quantity is named as the columns are, quantity then place then unit (`temperature_air_C`,
   `humidity_skin_percent`, `vapour_density_air`), and a field with a unit carries it
   (`total_area_m2`, `initial_step_s`, `start_time_s`).
+- A unit is the unit above the line, then those below it: `W_m2` is W/m2, `J_kg_K` J/(kg K),
+  `g_kg_s` g/(kg s). When there is not exactly one unit above the line, `per` marks the line:
+  `hazard_per_d` (1/d), `expansion_per_K`, `soil_conductivity_kg_s_per_m3` (kg s/m3). Names are
+  written in full, the columns too (`day_of_year`, not `doy`).
 - A count is `..._count` (`depth_count`, `refill_count`), a bound `max_...` (`max_ode_states`).
 - A function that answers yes or no reads as a question: `is_`, `has_`, `can_`, or a verb in
   the third person (`is_better`, `meets_targets`, `forages`, `cycle_changes`).
@@ -124,7 +128,7 @@ Performance gives the rules that keep the model fast.
   (`default_parameters()`, `default_solver_options()`, `no_skin_guess`); structs have no default
   member initialisers. The parameters' defaults are in their one list (`parameters/parameter_list.h`).
 - Six locals of the inner loop are not zeroed, each with a comment saying so: `Fluxes result` and
-  `limb_inputs` and `water_inputs` in `fluxes()` (`balance/heat_water_balance.cpp`), and `s`,
+  `limb_inputs` and `water_inputs` in `fluxes()` (`balance/heat_water_balance.cpp`), and `balance`,
   `recent[3]` and `result` in the skin balance (`balance/skin_balance.cpp`). Zeroing them cost
   about 6% of a lizard's year (measured, by file). Every field they hold is set before it is
   read.
@@ -158,10 +162,10 @@ Performance gives the rules that keep the model fast.
   written side by side by hand (`POSITIVE_PARAMETERS(X)` in `resolve_options()`: the values that
   must be positive and the names their error gives).
 - A struct and a table with a line for each of its members are made from one X list
-  (`CONDITIONS_COLUMNS(X, NAMED)` in `environment/conditions.h`: the members of `Conditions` and
+  (`CONDITIONS_COLUMNS(X)` in `environment/conditions.h`: the members of `Conditions` and
   `column_definitions`, with each column's default and whether it is required), so that a member
-  cannot be added without its column. An entry whose name differs from its member is written
-  apart (`NAMED("doy", day_of_year, ...)`).
+  cannot be added without its column. Every column is named as its member, so the list says
+  each name once.
 
 ## Options
 

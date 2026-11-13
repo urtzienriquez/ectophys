@@ -4,7 +4,7 @@
 \alias{explain_behaviour}
 \title{One decision of behaviour, explained}
 \usage{
-explain_behaviour(environment, parameters, settings, doy, hour, now)
+explain_behaviour(environment, parameters, settings, day_of_year, hour, now)
 }
 \arguments{
 \item{environment}{model_environment() of a NicheMapR micro output.}
@@ -13,7 +13,7 @@ explain_behaviour(environment, parameters, settings, doy, hour, now)
 
 \item{settings}{the run, model_settings().}
 
-\item{doy, hour}{the day of the year and the hour (0-23).}
+\item{day_of_year, hour}{the day of the year and the hour (0-23).}
 
 \item{now}{the state of the animal: list(temperature_core_C (needed), hydration = 1,
 microhabitat = "surface", shade_percent = 0 (at the surface), water_depth_fraction = 0

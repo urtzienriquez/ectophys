@@ -39,16 +39,17 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
 {
     LongText text = {};
     u64 used = 0;
-    const Microhabitat *m = &choice->place.microhabitat;
-    if (m->kind == MicrohabitatKind_surface)
+    const Microhabitat *microhabitat = &choice->place.microhabitat;
+    if (microhabitat->kind == MicrohabitatKind_surface)
         used =
             (u64)snprintf(text.chars, sizeof(text.chars), "the surface at %.1f%% shade", choice->place.shade_percent);
-    else if (m->kind == MicrohabitatKind_water)
+    else if (microhabitat->kind == MicrohabitatKind_water)
         used = (u64)snprintf(text.chars, sizeof(text.chars), "the water at depth fraction %.3f",
                              choice->place.water_depth_fraction);
     else
         used = (u64)snprintf(text.chars, sizeof(text.chars), "a retreat %g cm deep under %s ground",
-                             climate->depths_cm.values[m->soil_depth_index], m->shaded_ground ? "shaded" : "open");
+                             climate->depths_cm.values[microhabitat->soil_depth_index],
+                             microhabitat->shaded_ground ? "shaded" : "open");
     const char *orientation = choice->posture.orientation == Orientation_normal_to_sun     ? ", normal to the sun"
                               : choice->posture.orientation == Orientation_parallel_to_sun ? ", parallel to the sun"
                                                                                            : "";
@@ -326,9 +327,9 @@ static PredictedChoice predict(Decision *decision, const HourState *hour_state, 
                                      : 0.0;
     if (is_explaining(decision))
     {
-        BehaviourExplanation *e = decision->memory->explanation;
-        if (e->option_count < array_count(e->options))
-            e->options[e->option_count++] = {option, decision->step};
+        BehaviourExplanation *explanation = decision->memory->explanation;
+        if (explanation->option_count < array_count(explanation->options))
+            explanation->options[explanation->option_count++] = {option, decision->step};
     }
     return option;
 }
@@ -351,9 +352,9 @@ static PredictedChoice predict_steady_state(Decision *decision, const HourState 
     option.hydration_shortfall = 0.0;
     if (is_explaining(decision))
     {
-        BehaviourExplanation *e = decision->memory->explanation;
-        if (e->option_count < array_count(e->options))
-            e->options[e->option_count++] = {option, decision->step};
+        BehaviourExplanation *explanation = decision->memory->explanation;
+        if (explanation->option_count < array_count(explanation->options))
+            explanation->options[explanation->option_count++] = {option, decision->step};
     }
     return option;
 }
@@ -814,18 +815,18 @@ struct EdgeSearch
 
 static f64 shade_excess(void *data, f64 shade)
 {
-    EdgeSearch *e = (EdgeSearch *)data;
-    const Choice shaded = surface_choice(shade, e->posture);
-    consider_choice(e->decision, e->search, e->hour_state, &shaded, &e->last);
-    return e->last.temperature_predicted_C - e->edge;
+    EdgeSearch *edge_search = (EdgeSearch *)data;
+    const Choice shaded = surface_choice(shade, edge_search->posture);
+    consider_choice(edge_search->decision, edge_search->search, edge_search->hour_state, &shaded, &edge_search->last);
+    return edge_search->last.temperature_predicted_C - edge_search->edge;
 }
 
 static f64 depth_excess(void *data, f64 depth)
 {
-    EdgeSearch *e = (EdgeSearch *)data;
-    const Choice at_depth = water_choice(e->decision, depth);
-    consider_choice(e->decision, e->search, e->hour_state, &at_depth, &e->last);
-    return e->last.temperature_predicted_C - e->edge;
+    EdgeSearch *edge_search = (EdgeSearch *)data;
+    const Choice at_depth = water_choice(edge_search->decision, depth);
+    consider_choice(edge_search->decision, edge_search->search, edge_search->hour_state, &at_depth, &edge_search->last);
+    return edge_search->last.temperature_predicted_C - edge_search->edge;
 }
 
 static bool try_surface_places(Decision *decision, OptionSearch *search, const HourState *hour_state,
@@ -928,11 +929,11 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
     if (shade_max > shade_min && (hot || cold))
     {
         const f64 edge = hot ? decision->rules->target_high_C : decision->rules->target_low_C;
-        EdgeSearch e = {decision, search, hour_state, &posture, edge, {}};
-        const f64 at_minimum = shade_excess(&e, shade_min);
-        const PredictedChoice minimum_option = e.last;
-        const f64 at_maximum = shade_excess(&e, shade_max);
-        const PredictedChoice maximum_option = e.last;
+        EdgeSearch edge_search = {decision, search, hour_state, &posture, edge, {}};
+        const f64 at_minimum = shade_excess(&edge_search, shade_min);
+        const PredictedChoice minimum_option = edge_search.last;
+        const f64 at_maximum = shade_excess(&edge_search, shade_max);
+        const PredictedChoice maximum_option = edge_search.last;
         if (is_explaining(decision))
         {
             note(decision,
@@ -944,19 +945,19 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
         }
         if (at_minimum * at_maximum < 0.0)
         {
-            const f64 shade =
-                brent_root(shade_excess, &e, shade_min, at_minimum, shade_max, at_maximum, shade_tolerance_percent);
-            if (e.last.choice.place.shade_percent != shade)
-                shade_excess(&e, shade);
-            const bool meets = meets_targets(&e.last);
+            const f64 shade = brent_root(shade_excess, &edge_search, shade_min, at_minimum, shade_max, at_maximum,
+                                         shade_tolerance_percent);
+            if (edge_search.last.choice.place.shade_percent != shade)
+                shade_excess(&edge_search, shade);
+            const bool meets = meets_targets(&edge_search.last);
             if (is_explaining(decision))
             {
                 note(decision, "  found by Brent's method (to 0.5%%): %s: %s%s",
-                     describe(decision, &e.last.choice).chars, verdict(decision, &e.last).chars,
+                     describe(decision, &edge_search.last.choice).chars, verdict(decision, &edge_search.last).chars,
                      meets ? ": it takes it" : "");
             }
             if (meets)
-                return take_choice(chosen, &e.last.choice);
+                return take_choice(chosen, &edge_search.last.choice);
         }
         else if (is_explaining(decision))
         {
@@ -1055,11 +1056,11 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
     if (decision->rules->water_depth_max > decision->rules->water_depth_min && (hot || cold))
     {
         const f64 edge = hot ? decision->rules->target_high_C : decision->rules->target_low_C;
-        EdgeSearch e = {decision, search, hour_state, 0, edge, {}};
-        const f64 at_shallowest = depth_excess(&e, decision->rules->water_depth_min);
-        const PredictedChoice shallowest = e.last;
-        const f64 at_deepest = depth_excess(&e, decision->rules->water_depth_max);
-        const PredictedChoice deepest = e.last;
+        EdgeSearch edge_search = {decision, search, hour_state, 0, edge, {}};
+        const f64 at_shallowest = depth_excess(&edge_search, decision->rules->water_depth_min);
+        const PredictedChoice shallowest = edge_search.last;
+        const f64 at_deepest = depth_excess(&edge_search, decision->rules->water_depth_max);
+        const PredictedChoice deepest = edge_search.last;
         if (is_explaining(decision))
         {
             note(decision,
@@ -1071,19 +1072,20 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
         }
         if (at_shallowest * at_deepest < 0.0)
         {
-            const f64 edge_depth = brent_root(depth_excess, &e, decision->rules->water_depth_min, at_shallowest,
-                                              decision->rules->water_depth_max, at_deepest, depth_tolerance_fraction);
-            if (e.last.choice.place.water_depth_fraction != edge_depth)
-                depth_excess(&e, edge_depth);
-            const bool meets = meets_targets(&e.last);
+            const f64 edge_depth =
+                brent_root(depth_excess, &edge_search, decision->rules->water_depth_min, at_shallowest,
+                           decision->rules->water_depth_max, at_deepest, depth_tolerance_fraction);
+            if (edge_search.last.choice.place.water_depth_fraction != edge_depth)
+                depth_excess(&edge_search, edge_depth);
+            const bool meets = meets_targets(&edge_search.last);
             if (is_explaining(decision))
             {
                 note(decision, "  found by Brent's method (to 0.005): %s: %s%s",
-                     describe(decision, &e.last.choice).chars, verdict(decision, &e.last).chars,
+                     describe(decision, &edge_search.last.choice).chars, verdict(decision, &edge_search.last).chars,
                      meets ? ": it takes it" : "");
             }
             if (meets)
-                return take_choice(chosen, &e.last.choice);
+                return take_choice(chosen, &edge_search.last.choice);
         }
         else if (is_explaining(decision))
         {

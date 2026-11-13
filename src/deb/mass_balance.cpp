@@ -10,14 +10,14 @@ struct Composition
 };
 static Composition composition(const Numbers *indices, const char *name)
 {
-    Composition c = {}; // zero stub, usable by the mass balance
+    Composition result = {}; // zero stub, usable by the mass balance
     if (indices->count != 4)
     {
         fail("%s needs 4 values: the indices of C, H, O and N", name);
-        return c;
+        return result;
     }
-    memcpy(c.n, indices->values, sizeof(c.n));
-    return c;
+    memcpy(result.n, indices->values, sizeof(result.n));
+    return result;
 }
 
 // n_H from mu (NicheMapR stoich_mode 0; mass_balance.h)
@@ -95,7 +95,7 @@ static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
 
 static MassBalance make_mass_balance(const Parameters *pars)
 {
-    MassBalance b = {};
+    MassBalance balance = {};
     Composition food = composition(&pars->deb_n_X, "deb_n_X");
     Composition structure = composition(&pars->deb_n_V, "deb_n_V");
     Composition reserve = composition(&pars->deb_n_E, "deb_n_E");
@@ -108,18 +108,18 @@ static MassBalance make_mass_balance(const Parameters *pars)
         hydrogen_from_potential(&reserve, pars->deb_mu_E);
         hydrogen_from_potential(&faeces, pars->deb_mu_P);
     }
-    b.molar_mass_food = molar_mass(&food);
-    b.molar_mass_structure = molar_mass(&structure);
-    b.molar_mass_reserve = molar_mass(&reserve);
-    b.molar_mass_faeces = molar_mass(&faeces);
-    b.molar_mass_nitrogen_waste = molar_mass(&waste);
-    b.structure_mol_cm3 = pars->deb_d_V / b.molar_mass_structure;
-    b.structure_energy_J_cm3 = pars->deb_mu_V * b.structure_mol_cm3;
+    balance.molar_mass_food = molar_mass(&food);
+    balance.molar_mass_structure = molar_mass(&structure);
+    balance.molar_mass_reserve = molar_mass(&reserve);
+    balance.molar_mass_faeces = molar_mass(&faeces);
+    balance.molar_mass_nitrogen_waste = molar_mass(&waste);
+    balance.structure_mol_cm3 = pars->deb_d_V / balance.molar_mass_structure;
+    balance.structure_energy_J_cm3 = pars->deb_mu_V * balance.structure_mol_cm3;
 
-    b.potential_food = pars->deb_mu_X;
-    b.potential_reserve = pars->deb_mu_E;
-    b.kappa_food = pars->deb_kap_X;
-    b.faeces_yield = pars->deb_kap_P * pars->deb_mu_X / pars->deb_mu_P; // y_PX
+    balance.potential_food = pars->deb_mu_X;
+    balance.potential_reserve = pars->deb_mu_E;
+    balance.kappa_food = pars->deb_kap_X;
+    balance.faeces_yield = pars->deb_kap_P * pars->deb_mu_X / pars->deb_mu_P; // y_PX
 
     // n_O: columns X, V, E, P; n_M: columns CO2, H2O, O2, N-waste (rows C, H, O, N)
     f64 organic[4][4] = {}, mineral[4][4] = {}, mineral_inverse[4][4] = {}; // zero after a singular matrix
@@ -146,26 +146,26 @@ static MassBalance make_mass_balance(const Parameters *pars)
             f64 sum = 0.0;
             for (s32 k = 0; k < 4; ++k)
                 sum += mineral_inverse[i][k] * organic[k][j];
-            b.mineral_from_organic[i][j] = -sum;
+            balance.mineral_from_organic[i][j] = -sum;
         }
     }
     for (s32 j = 0; j < 4; ++j)
-        b.enthalpy_organic[j] = enthalpy(organics[j]);
+        balance.enthalpy_organic[j] = enthalpy(organics[j]);
     // h_N: given, or of the waste of DEBtool get_N_waste (enthalpies as NicheMapR)
-    b.enthalpy_nitrogen_waste = pars->deb_h_N;
-    if (b.enthalpy_nitrogen_waste <= 0.0)
+    balance.enthalpy_nitrogen_waste = pars->deb_h_N;
+    if (balance.enthalpy_nitrogen_waste <= 0.0)
     {
         if (is_waste(&waste, 0.0, 3.0, 0.0, 1.0))
         {
-            b.enthalpy_nitrogen_waste = 382805.0; // ammonia, NH3
+            balance.enthalpy_nitrogen_waste = 382805.0; // ammonia, NH3
         }
         else if (is_waste(&waste, 1.0, 4.0, 1.0, 2.0))
         {
-            b.enthalpy_nitrogen_waste = 631890.0; // urea, CH4ON2
+            balance.enthalpy_nitrogen_waste = 631890.0; // urea, CH4ON2
         }
         else if (is_waste(&waste, 1.0, 0.8, 0.6, 0.8))
         {
-            b.enthalpy_nitrogen_waste = 384238.0; // uric acid, C5H4O3N4, per C-mol
+            balance.enthalpy_nitrogen_waste = 384238.0; // uric acid, C5H4O3N4, per C-mol
         }
         else
         {
@@ -174,18 +174,18 @@ static MassBalance make_mass_balance(const Parameters *pars)
             return {};
         }
     }
-    return b;
+    return balance;
 }
 
 static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64 reserve_change_J,
                               f64 structure_change_cm3)
 {
-    MassFluxes m = {};
-    m.food_mol = -assimilated_J / (balance->kappa_food * balance->potential_food);
-    m.faeces_mol = -balance->faeces_yield * m.food_mol;
-    m.reserve_mol = reserve_change_J / balance->potential_reserve;
-    m.structure_mol = balance->structure_mol_cm3 * structure_change_cm3;
-    const f64 organic[4] = {m.food_mol, m.structure_mol, m.reserve_mol, m.faeces_mol};
+    MassFluxes result = {};
+    result.food_mol = -assimilated_J / (balance->kappa_food * balance->potential_food);
+    result.faeces_mol = -balance->faeces_yield * result.food_mol;
+    result.reserve_mol = reserve_change_J / balance->potential_reserve;
+    result.structure_mol = balance->structure_mol_cm3 * structure_change_cm3;
+    const f64 organic[4] = {result.food_mol, result.structure_mol, result.reserve_mol, result.faeces_mol};
     // Eq. 4.35: J_M = -n_M^-1 n_O J_O
     f64 mineral[4];
     for (s32 i = 0; i < 4; ++i)
@@ -194,14 +194,14 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
         for (s32 j = 0; j < 4; ++j)
             mineral[i] += balance->mineral_from_organic[i][j] * organic[j];
     }
-    m.carbon_dioxide_mol = mineral[0];
-    m.water_mol = mineral[1];
-    m.oxygen_mol = mineral[2];
-    m.nitrogen_waste_mol = mineral[3];
+    result.carbon_dioxide_mol = mineral[0];
+    result.water_mol = mineral[1];
+    result.oxygen_mol = mineral[2];
+    result.nitrogen_waste_mol = mineral[3];
     // Eq. 4.77 in the combustion frame: heat = -sum(h_O J_O) - h_N J_N
-    f64 heat = -balance->enthalpy_nitrogen_waste * m.nitrogen_waste_mol;
+    f64 heat = -balance->enthalpy_nitrogen_waste * result.nitrogen_waste_mol;
     for (s32 j = 0; j < 4; ++j)
         heat -= balance->enthalpy_organic[j] * organic[j];
-    m.heat_J = heat;
-    return m;
+    result.heat_J = heat;
+    return result;
 }

@@ -56,19 +56,19 @@ struct Fluxes
     f64 temperature_core_rate_K_s; // dT_c/dt
     // heat gained from the environment / whole heat capacity (dT_c/dt for one node)
     f64 temperature_body_rate_K_s;
-    f64 evaporation_kg_s;          // m_a (skin)
-    f64 eyes_kg_s;                 // eyes
-    f64 respiration_kg_s;          // m_o (respiratory)
-    f64 uptake_kg_s;               // m_s
-    f64 food_water_kg_s;           // DEB: food and metabolic water less that of faeces and urine (0 without)
-    f64 drinking_kg_s;             // m_d, the water drunk (0 when not drinking)
-    f64 uptake_equilibrium_kg_s;   // m_eq
-    f64 soil_conductivity_kg_s_m3; // k_soil used
-    f64 soil_diffusivity_m2_s;     // D used
-    f64 urination_kg_s;            // m_u
-    f64 storage_kg_s;              // m_st = dm/dt
-    f64 time_constant_s;           // tau = m c_p / (core-to-environment conductance), NaN if skipped
-    f64 temperature_correction;    // c_T(T_c) of the DEB model, NaN without it
+    f64 evaporation_kg_s;              // m_a (skin)
+    f64 eyes_kg_s;                     // eyes
+    f64 respiration_kg_s;              // m_o (respiratory)
+    f64 uptake_kg_s;                   // m_s
+    f64 food_water_kg_s;               // DEB: food and metabolic water less that of faeces and urine (0 without)
+    f64 drinking_kg_s;                 // m_d, the water drunk (0 when not drinking)
+    f64 uptake_equilibrium_kg_s;       // m_eq
+    f64 soil_conductivity_kg_s_per_m3; // k_soil used
+    f64 soil_diffusivity_m2_s;         // D used
+    f64 urination_kg_s;                // m_u
+    f64 storage_kg_s;                  // m_st = dm/dt
+    f64 time_constant_s;               // tau = m c_p / (core-to-environment conductance), NaN if skipped
+    f64 temperature_correction;        // c_T(T_c) of the DEB model, NaN without it
     // NaN, or 0 for the heat flows, when the body has no such node
     f64 temperature_shell_C;        // T_sh (core_shell)
     f64 temperature_shell_rate_K_s; // dT_sh/dt

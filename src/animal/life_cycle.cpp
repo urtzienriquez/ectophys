@@ -121,10 +121,10 @@ static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyB
         if (hour >= period->hour_count || !period->hours[hour])
             continue;
         bool applies = period->stage_count == 0;
-        for (u64 s_index = 0; s_index < period->stage_count; ++s_index)
+        for (u64 stage_index = 0; stage_index < period->stage_count; ++stage_index)
         {
-            Stage s = period->stages[s_index];
-            applies = applies || s == stage;
+            const Stage period_stage = period->stages[stage_index];
+            applies = applies || period_stage == stage;
         }
         if (applies)
             return Stage_count + i;

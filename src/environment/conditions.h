@@ -18,7 +18,7 @@
 //                                             temperature (0)
 //              cover_transmissivity           t, fraction of S + s through the cover (0)
 //   soil       soil_water_potential_J_kg      Psi_soil (NA = no liquid exchange with the soil)
-//              soil_conductivity_kg_s_m3      k_soil (NA = soil_hydraulics; Inf = never limits uptake)
+//              soil_conductivity_kg_s_per_m3  k_soil (NA = soil_hydraulics; Inf = never limits uptake)
 //              soil_diffusivity_m2_s          D (NA = soil_hydraulics; 0 = equilibrium flux of Eq. 2)
 //              soil_contact_start_s           start of contact with the soil (start of run; steady_state:
 //                                             contact time = time_s minus this, infinite when NA)
@@ -53,11 +53,11 @@
 const f64 missing = NAN;
 
 // The columns, one per member of Conditions, in the order of the members: X(member, default,
-// required) for a column named as its member, NAMED("name", member, default, required) for one
-// named otherwise. The default is taken when the column is absent or NA (missing = NaN, not
-// given); a required column is needed by every run with the weather. The struct below and the
-// column definitions (conditions.cpp) are both made from this list, so they cannot get out of step.
-#define CONDITIONS_COLUMNS(X, NAMED)                                                                                   \
+// required), each column named as its member. The default is taken when the column is absent or
+// NA (missing = NaN, not given); a required column is needed by every run with the weather. The
+// struct below and the column definitions (conditions.cpp) are both made from this list, so they
+// cannot get out of step.
+#define CONDITIONS_COLUMNS(X)                                                                                          \
     X(time_s, 0.0, false)                                                                                              \
     X(temperature_air_C, missing, true)                                                                                \
     X(humidity_air_percent, missing, true)                                                                             \
@@ -74,7 +74,7 @@ const f64 missing = NAN;
     X(cover_fraction, 0.0, false)                                                                                      \
     X(cover_transmissivity, 0.0, false)                                                                                \
     X(soil_water_potential_J_kg, missing, false)                                                                       \
-    X(soil_conductivity_kg_s_m3, missing, false)                                                                       \
+    X(soil_conductivity_kg_s_per_m3, missing, false)                                                                   \
     X(soil_diffusivity_m2_s, missing, false)                                                                           \
     X(soil_contact_start_s, missing, false)                                                                            \
     X(substrate_conductivity_W_m_K, missing, false)                                                                    \
@@ -88,18 +88,16 @@ const f64 missing = NAN;
     X(rainfall_mm, missing, false)         /* the rain and dew of the hour, */                                         \
     X(dew_mm_h, missing, false)                                                                                        \
     X(drinking_water_available, missing, false) /* and the water to drink where the animal is (0-1) */                 \
-    NAMED("doy", day_of_year, missing, false)   /* 1-365 (NaN = not given) */                                          \
+    X(day_of_year, missing, false)              /* 1-365 (NaN = not given) */                                          \
     X(temperature_core_C, missing, false)       /* mode given: the body temperature, */                                \
     X(foraging, 1.0, false)                     /* and foraging (1) or not (0) */
 
 #define CONDITIONS_MEMBER(member, default_value, required) f64 member;
-#define CONDITIONS_NAMED_MEMBER(name, member, default_value, required) f64 member;
 struct Conditions
 {
-    CONDITIONS_COLUMNS(CONDITIONS_MEMBER, CONDITIONS_NAMED_MEMBER)
+    CONDITIONS_COLUMNS(CONDITIONS_MEMBER)
 };
 #undef CONDITIONS_MEMBER
-#undef CONDITIONS_NAMED_MEMBER
 
 // Where a time falls in a list of increasing times: before or at the first (row 0), at or
 // after the last (the last row), or between rows upper - 1 and upper (upper is the first

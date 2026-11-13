@@ -36,7 +36,7 @@ struct ConvectionInputs
     f64 prandtl;                  // Pr
     f64 cube_root_prandtl;        // Pr^(1/3)
     f64 colburn;                  // (Sc / Pr)^(1/3)
-    f64 grashof_per_kelvin;       // Gr / |T_s - T_a|
+    f64 grashof_per_K;            // Gr / |T_s - T_a|
     f64 thermal_conductivity;     // of air, k_a, W / (m K)
     f64 water_vapour_diffusivity; // D_a, m2 / s
     f64 forced_nusselt;

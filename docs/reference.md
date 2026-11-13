@@ -31,7 +31,7 @@ with devtools: it is read from its folder every time, with nothing to install, a
   through time; `"steady_state"`, the steady state of every hour; `"given"`, read from a
   column `temperature_core_C` of the table, e.g. measured); `deb`, the energy budget
   (below); and behaviour (`regulation`, from a `micro` output). The result has one row per
-  hour (`doy`, `hour`, temperatures, body mass, hydration, water potential, every heat flux
+  hour (`day_of_year`, `hour`, temperatures, body mass, hydration, water potential, every heat flux
   in W and water flux in g/min, and the water exchanged since the start in g);
   `attr(out, "info")` says how the run ended and `attr(out, "parameters")` and
   `attr(out, "settings")` hold the values used.
@@ -217,7 +217,7 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
 - Outputs add `microhabitat`, `shade_percent`, `retreat_depth_cm`, `retreat_shaded`,
   `orientation`, `body_state` (its name), `active` and `in_water`; `attr(out, "info")` adds
   `hours_surface`, `hours_retreat`, `hours_water` and `hours_active`.
-- `explain_behaviour(environment, parameters, settings, doy, hour, now = list(temperature_core_C = 30, hydration = 1))`
+- `explain_behaviour(environment, parameters, settings, day_of_year, hour, now = list(temperature_core_C = 30, hydration = 1))`
   explains one decision: every step of the rules in words (the targets, the period, each check
   with its numbers and outcome), every option predicted with its step and predictions, and the
   place chosen. The conditions given hourly (food, water to drink) are passed as `run_model()`
@@ -430,14 +430,14 @@ information `animal_changes`.
     in_pond <- list(microhabitat = "water", active_places = "water", refuges = character(0))
     life <- model_life_cycle(newt, embryo = in_pond, larva = in_pond,
                              periods = list(breeding = model_period(in_pond, stages = "adult",
-                                                                    doy = 80:172)))
+                                                                    day_of_year = 80:172)))
     site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()))
     out <- run_model(site, life, model_settings(mode = "steady_state", deb = "std", deb_start = "egg"))
     # a male that releases his buffer only in the pond, in the breeding season
     male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
     male_life <- model_life_cycle(male, adult = list(spawning_places = character(0)),
       periods = list(breeding = model_period(c(in_pond, list(spawning_places = "water")),
-                                             stages = "adult", doy = 80:173)))
+                                             stages = "adult", day_of_year = 80:173)))
 
 `run_deb(temperature_C, parameters, settings, model_environment(deb_f = 0.8))` runs the
 energy budget alone (`mode = "given"`, the standard model unless the settings name

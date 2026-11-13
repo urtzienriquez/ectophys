@@ -27,11 +27,11 @@ static f64 substrate_conductance_at(const Animal *animal, const Conditions *cond
 static void set_body_inputs_from_budget(const Parameters *pars, const EnergyBudget *budget, const DebFlows *rates,
                                         BodyInputs *inputs)
 {
-    const MassBalance *m = &budget->mass_balance;
+    const MassBalance *balance = &budget->mass_balance;
     const f64 oxygen_W = -rates->mass.oxygen_mol * millilitres_per_mol_gas * 20.1;
-    const f64 food_dry_g = -rates->mass.food_mol * m->molar_mass_food;
-    const f64 faeces_dry_g = rates->mass.faeces_mol * m->molar_mass_faeces;
-    const f64 urine_dry_g = rates->mass.nitrogen_waste_mol * m->molar_mass_nitrogen_waste;
+    const f64 food_dry_g = -rates->mass.food_mol * balance->molar_mass_food;
+    const f64 faeces_dry_g = rates->mass.faeces_mol * balance->molar_mass_faeces;
+    const f64 urine_dry_g = rates->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste;
     const f64 water_g = food_dry_g * (1.0 / pars->deb_d_X - 1.0) + rates->mass.water_mol * grams_per_mol_water -
                         faeces_dry_g * pars->deb_faeces_water / (1.0 - pars->deb_faeces_water) -
                         urine_dry_g * pars->deb_urine_water / (1.0 - pars->deb_urine_water);
@@ -87,13 +87,13 @@ static f64 blood_conductance(const Animal *animal, const Parameters *pars, f64 f
 
 static void scale_skin(SkinBalanceInputs *in, f64 share, bool eyes)
 {
-    AbsorbedRadiation *r = &in->radiation;
-    r->solar_direct_W *= share;
-    r->solar_scattered_W *= share;
-    r->solar_reflected_W *= share;
-    r->longwave_sky_W *= share;
-    r->longwave_ground_W *= share;
-    r->total_W *= share;
+    AbsorbedRadiation *radiation = &in->radiation;
+    radiation->solar_direct_W *= share;
+    radiation->solar_scattered_W *= share;
+    radiation->solar_reflected_W *= share;
+    radiation->longwave_sky_W *= share;
+    radiation->longwave_ground_W *= share;
+    radiation->total_W *= share;
     in->emission_factor *= share;
     in->exposed_area *= share;
     in->evaporation.wet_area_m2 *= share;
@@ -365,7 +365,7 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
                                               result.water_potential_J_kg, temperature_core_C);
     result.uptake_kg_s = soil.uptake_kg_s;
     result.uptake_equilibrium_kg_s = soil.uptake_equilibrium_kg_s;
-    result.soil_conductivity_kg_s_m3 = soil.soil_conductivity_kg_s_m3;
+    result.soil_conductivity_kg_s_per_m3 = soil.soil_conductivity_kg_s_per_m3;
     result.soil_diffusivity_m2_s = soil.soil_diffusivity_m2_s;
     // m_d = a r W min(1, (1 - theta) / 0.01)
     result.drinking_kg_s = inputs->drinking ? drinking_kg_s(pars, conditions->drinking_water_available,
@@ -482,18 +482,18 @@ static Fluxes node_trial(NodeRate *node_rate, const NodeTemperatures *trial)
 
 static f64 limbs_rate(void *data, f64 limbs)
 {
-    NodeRate *r = (NodeRate *)data;
-    NodeTemperatures trial = *r->node_temperatures;
+    NodeRate *node_rate = (NodeRate *)data;
+    NodeTemperatures trial = *node_rate->node_temperatures;
     trial.limbs_C = limbs;
-    return node_trial(r, &trial).temperature_limbs_rate_K_s;
+    return node_trial(node_rate, &trial).temperature_limbs_rate_K_s;
 }
 
 static f64 shell_rate(void *data, f64 shell)
 {
-    NodeRate *r = (NodeRate *)data;
-    NodeTemperatures trial = *r->node_temperatures;
+    NodeRate *node_rate = (NodeRate *)data;
+    NodeTemperatures trial = *node_rate->node_temperatures;
     trial.shell_C = shell;
-    return node_trial(r, &trial).temperature_shell_rate_K_s;
+    return node_trial(node_rate, &trial).temperature_shell_rate_K_s;
 }
 
 static Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
@@ -562,13 +562,14 @@ struct CoreRate
 
 static f64 core_rate(void *data, f64 core)
 {
-    CoreRate *r = (CoreRate *)data;
-    const Fluxes fluxes_now = r->with_steady_nodes
-                                  ? fluxes_nodes_steady(r->animal, r->inputs, r->conditions, r->time_since_contact_s,
-                                                        core, r->mass_kg, r->posture, false)
-                                  : fluxes(r->animal, r->inputs, r->conditions, r->time_since_contact_s, core,
-                                           r->mass_kg, r->posture, false, r->skin, 0);
-    *r->skin = guess_from(&fluxes_now.skin);
+    CoreRate *rate_data = (CoreRate *)data;
+    const Fluxes fluxes_now =
+        rate_data->with_steady_nodes
+            ? fluxes_nodes_steady(rate_data->animal, rate_data->inputs, rate_data->conditions,
+                                  rate_data->time_since_contact_s, core, rate_data->mass_kg, rate_data->posture, false)
+            : fluxes(rate_data->animal, rate_data->inputs, rate_data->conditions, rate_data->time_since_contact_s, core,
+                     rate_data->mass_kg, rate_data->posture, false, rate_data->skin, 0);
+    *rate_data->skin = guess_from(&fluxes_now.skin);
     return fluxes_now.temperature_core_rate_K_s;
 }
 
@@ -601,13 +602,16 @@ struct CoreBalance
 
 static f64 core_balance(void *data, f64 core)
 {
-    const CoreBalance *b = (const CoreBalance *)data;
-    const f64 metabolism =
-        b->animal->options.metabolism == Metabolism_none ? 0.0 : metabolic_heat(b->parameters, core, b->mass_g);
-    const f64 substrate_conductance = substrate_conductance_at(b->animal, b->conditions, b->geometry);
-    return substrate_conductance * (b->conditions->temperature_substrate_C - core) + metabolism -
-           b->geometry->core_to_skin_conductance_W_K * (core - b->temperature_skin_C) -
-           respiration(b->parameters, metabolism, b->parameters->respiratory_quotient, core, b->conditions, b->air)
+    const CoreBalance *balance_data = (const CoreBalance *)data;
+    const f64 metabolism = balance_data->animal->options.metabolism == Metabolism_none
+                               ? 0.0
+                               : metabolic_heat(balance_data->parameters, core, balance_data->mass_g);
+    const f64 substrate_conductance =
+        substrate_conductance_at(balance_data->animal, balance_data->conditions, balance_data->geometry);
+    return substrate_conductance * (balance_data->conditions->temperature_substrate_C - core) + metabolism -
+           balance_data->geometry->core_to_skin_conductance_W_K * (core - balance_data->temperature_skin_C) -
+           respiration(balance_data->parameters, metabolism, balance_data->parameters->respiratory_quotient, core,
+                       balance_data->conditions, balance_data->air)
                .heat_W;
 }
 

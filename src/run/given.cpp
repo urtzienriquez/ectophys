@@ -70,8 +70,8 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     }
     Animal given_animal = {};
     Animal *animal = 0; // &given_animal, with the weather columns
-    const ModelOptions spawning_options = resolve_options(pars);
-    const bool spawns_there = has(&spawning_options.spawning_places, microhabitat_kind(pars->microhabitat));
+    const ModelOptions opts = resolve_options(pars);
+    const bool spawns_there = has(&opts.spawning_places, microhabitat_kind(pars->microhabitat));
     BodyInputs inputs = default_body_inputs();
     if (with_fluxes)
     {

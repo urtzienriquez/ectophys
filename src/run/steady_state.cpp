@@ -44,7 +44,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     BehaviourMemory memory = {}; // of the run, not the animal
     memory.arena = arena;
     ConditionsCache conditions_cache = {};
-    const Parameters *q = life.parameters[life.current_animal];
+    const Parameters *animal_pars = life.parameters[life.current_animal];
     s64 animal_changes = 0;
     const Numbers *times = habitat ? &habitat->times : &table->times;
     if (budget)
@@ -95,9 +95,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 behaviour = behaviour_of(&life.animals[life.current_animal]);
                 choice.posture =
                     behaviour ? posture_like(animal, &choice.posture, previous_animal) : animal->default_posture;
-                q = life.parameters[life.current_animal];
+                animal_pars = life.parameters[life.current_animal];
                 if (budget)
-                    set_standard_mass(animal, body_standard_mass_g(q, budget, &deb_state));
+                    set_standard_mass(animal, body_standard_mass_g(animal_pars, budget, &deb_state));
                 ++animal_changes;
             }
             // temperature_initial_C = -999: the air temperature
@@ -122,7 +122,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             }
             Conditions conditions = {};
             f64 hydration = pars->hydration_initial, contact = equilibrium;
-            f64 standard_mass_g = budget ? animal->standard_mass_kg / kilograms_per_gram : q->standard_mass_g;
+            f64 standard_mass_g = budget ? animal->standard_mass_kg / kilograms_per_gram : animal_pars->standard_mass_g;
             if (behaviour)
             {
                 if (temperature_core_C <= -998.0)
@@ -132,7 +132,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 memory.satiated = satiated;
                 if (drinking)
                     inputs.drinking = animal->options.drinking == Drinking_rate &&
-                                      drinking_thirsty(q, false, hydration, temperature_core_C);
+                                      drinking_thirsty(animal_pars, false, hydration, temperature_core_C);
                 Choice chosen = egg_stays_put(budget, &deb_state)
                                     ? behaviour->default_choice
                                     : make_choice(behaviour, &memory, animal, &inputs, habitat, &conditions_cache, k, t,
@@ -177,15 +177,15 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 hydration = row_or_default(conditions.hydration, pars->hydration_initial);
                 if (!budget)
                 {
-                    standard_mass_g = row_or_default(conditions.standard_mass_g, q->standard_mass_g);
+                    standard_mass_g = row_or_default(conditions.standard_mass_g, animal_pars->standard_mass_g);
                     if (standard_mass_g * kilograms_per_gram != animal->standard_mass_kg)
                         set_standard_mass(animal, standard_mass_g);
                 }
                 if (!isnan(conditions.soil_contact_start_s))
                     contact = conditions.time_s - conditions.soil_contact_start_s;
                 if (drinking)
-                    inputs.drinking =
-                        animal->options.drinking == Drinking_rate && drinking_thirsty(q, false, hydration, last_core_C);
+                    inputs.drinking = animal->options.drinking == Drinking_rate &&
+                                      drinking_thirsty(animal_pars, false, hydration, last_core_C);
             }
             // searched from the previous steady state
             const Fluxes fluxes =
@@ -194,9 +194,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             temperature_core_C = fluxes.temperature_core_C;
             const f64 body_mass_kg = hydration * animal->standard_mass_kg;
             const bool active = behaviour ? is_active(behaviour, animal, &choice, temperature_core_C, body_mass_kg)
-                                          : temperature_core_C >= q->temperature_voluntary_min_C &&
-                                                temperature_core_C <= q->temperature_voluntary_max_C &&
-                                                hydration >= q->hydration_voluntary_min;
+                                          : temperature_core_C >= animal_pars->temperature_voluntary_min_C &&
+                                                temperature_core_C <= animal_pars->temperature_voluntary_max_C &&
+                                                hydration >= animal_pars->hydration_voluntary_min;
             const DebOutput deb = {budget, &deb_state, &deb_step, deb_seconds, foraging};
             const LifeOutput where_in_life = life_output(&life, budget, &deb_state);
             if (behaviour)
@@ -217,11 +217,11 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             if (budget)
             {
                 const MicrohabitatKind kind =
-                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(q->microhabitat);
-                foraging = forages(q, &animal->options, deb_stage(budget, &deb_state) >= DebStage_juvenile, kind,
-                                   temperature_core_C, hydration, satiated);
+                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(animal_pars->microhabitat);
+                foraging = forages(animal_pars, &animal->options, deb_stage(budget, &deb_state) >= DebStage_juvenile,
+                                   kind, temperature_core_C, hydration, satiated);
                 // f = deb_f X / (X + K)
-                food_f = functional_response(q, food_density(q, &conditions, kind));
+                food_f = functional_response(animal_pars, food_density(animal_pars, &conditions, kind));
                 deb_seconds = next - t;
                 update_breeding_season(&budget->reproduction, &deb_state, conditions.day_of_year, pars->latitude_deg,
                                        temperature_core_C, deb_seconds / 3600.0);
@@ -229,14 +229,14 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                                                  fluxes.temperature_correction * deb_seconds / seconds_per_day,
                                                  foraging, fluxes.temperature_correction, food_f, temperature_core_C);
                 const MicrohabitatKind where =
-                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(q->microhabitat);
-                if (temperature_core_C >= q->temperature_voluntary_min_C &&
-                    temperature_core_C <= q->temperature_voluntary_max_C &&
+                    behaviour ? choice.place.microhabitat.kind : microhabitat_kind(animal_pars->microhabitat);
+                if (temperature_core_C >= animal_pars->temperature_voluntary_min_C &&
+                    temperature_core_C <= animal_pars->temperature_voluntary_max_C &&
                     has(&animal->options.spawning_places, where))
                 {
                     spawn(budget, &deb_state);
                 }
-                set_standard_mass(animal, body_standard_mass_g(q, budget, &deb_state));
+                set_standard_mass(animal, body_standard_mass_g(animal_pars, budget, &deb_state));
                 if (deb_state.starved || died_of_ageing(budget, &deb_state))
                 {
                     stop_reason = deb_state.starved ? "starvation" : "ageing";

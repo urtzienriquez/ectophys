@@ -27,12 +27,12 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
                                             const BodyGeometry *geometry, const Conditions *conditions,
                                             const AirState *air)
 {
-    AbsorbedRadiation q = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    AbsorbedRadiation result = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     if (!isnan(conditions->radiation_absorbed_W_m2))
     {
         // Q_abs = q F A_s
-        q.total_W = conditions->radiation_absorbed_W_m2 * pars->view_factor * geometry->exposed_area_m2;
-        return q;
+        result.total_W = conditions->radiation_absorbed_W_m2 * pars->view_factor * geometry->exposed_area_m2;
+        return result;
     }
     // f_sun = 1 - c + c t
     const f64 cover = minimum(maximum(conditions->cover_fraction, 0.0), 1.0);
@@ -44,14 +44,15 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
     const f64 cos_zenith = cos(minimum(zenith, 90.0) * pi / 180.0);
 
     // Eq. 5, direct: printed a1 A1 S; here a A_sil S f_sun (silhouette, Eq. 11)
-    q.solar_direct_W =
+    result.solar_direct_W =
         pars->solar_absorptivity * silhouette_area(pars, opts, geometry, zenith) * direct * sun_up * sun_reaching;
     // scattered: printed a2 A2 s; here a F A_upper s f_sun
-    q.solar_scattered_W =
+    result.solar_scattered_W =
         pars->solar_absorptivity * pars->view_factor * geometry->upper_half_area_m2 * scattered * sun_reaching;
     // reflected: printed a3 r A3 (S + s); here a F A_lower r (S cos z + s) f_sun
-    q.solar_reflected_W = pars->solar_absorptivity * pars->view_factor * geometry->lower_half_area_m2 *
-                          conditions->ground_reflectivity * (direct * cos_zenith * sun_up + scattered) * sun_reaching;
+    result.solar_reflected_W = pars->solar_absorptivity * pars->view_factor * geometry->lower_half_area_m2 *
+                               conditions->ground_reflectivity * (direct * cos_zenith * sun_up + scattered) *
+                               sun_reaching;
 
     // R_sky: given, or sky_radiation; the cover radiates sigma T_a^4. R_g: given, or
     // epsilon_g sigma T_g^4 (Tracy 1982, Eq. D7, prints (1 - r) sigma (t_g + T_0)^4)
@@ -66,12 +67,13 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
                                  fourth_power(celsius_to_kelvin(conditions->temperature_substrate_C))
                            : conditions->longwave_ground_W_m2;
     // sky thermal: printed alpha sigma A6 R_s; here alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
-    q.longwave_sky_W = pars->longwave_absorptivity * pars->view_factor * geometry->upper_half_area_m2 *
-                       ((1.0 - cover) * sky + cover * cover_radiation);
+    result.longwave_sky_W = pars->longwave_absorptivity * pars->view_factor * geometry->upper_half_area_m2 *
+                            ((1.0 - cover) * sky + cover * cover_radiation);
     // ground thermal: printed alpha sigma A5 R_g; here alpha F A_lower R_g
-    q.longwave_ground_W = pars->longwave_absorptivity * pars->view_factor * geometry->lower_half_area_m2 * ground;
+    result.longwave_ground_W = pars->longwave_absorptivity * pars->view_factor * geometry->lower_half_area_m2 * ground;
 
     // Q_abs, the sum of the terms of Eq. 5
-    q.total_W = q.solar_direct_W + q.solar_scattered_W + q.solar_reflected_W + q.longwave_sky_W + q.longwave_ground_W;
-    return q;
+    result.total_W = result.solar_direct_W + result.solar_scattered_W + result.solar_reflected_W +
+                     result.longwave_sky_W + result.longwave_ground_W;
+    return result;
 }

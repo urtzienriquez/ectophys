@@ -190,14 +190,14 @@ test_cases <- function() {
   # period) and lays its clutches only there
   in_pond <- list(microhabitat = "water", active_places = "water", refuges = character(0), water_depth_fraction = 1,
                   foraging_places = "water", spawning_places = "water")
-  doy <- rep(1:365, each = 24)
+  day_of_year <- rep(1:365, each = 24)
   add("life_cycle_egg_to_juvenile", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
       deb = "std", metabolism = "deb", deb_start = "egg", deb_E_Hj = 1000, temperature_voluntary_min_C = 10,
       temperature_voluntary_max_C = 30, temperature_preferred_C = 22, on_lethal_dehydration = "rehydrate",
       microclimate = pond_climate,
       life = list(stages = list(embryo = c(in_pond, list(water_depth_range = c(1, 1))),
                                 larva = c(in_pond, list(water_depth_range = c(0, 1))), juvenile = list()),
-                  doy = doy))
+                  day_of_year = day_of_year))
   # the same integrated in time, with a period every day (10-14 h) in which the larva and
   # the juvenile keep to another temperature, exactly (the juvenile active then): the animal changes
   # twice a day, and each new one predicts its options with the metabolism of the run's
@@ -216,14 +216,14 @@ test_cases <- function() {
                                  juvenile_midday = list(values = list(temperature_preferred_C = 18, temperature_precision = 1,
                                                                       active_periods = c("day", "twilight", "night")),
                                                         stages = "juvenile", hours = midday)),
-                  doy = doy))
+                  day_of_year = day_of_year))
   add("life_cycle_romoli", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
       deb = "romoli", metabolism = "deb", deb_start = "egg", deb_E_Hc = 920, deb_E_Hj = 1000,
       deb_b_N = 20, temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30, temperature_preferred_C = 22,
       on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
       life = list(stages = list(embryo = c(in_pond, list(water_depth_range = c(1, 1))),
                                 larva = c(in_pond, list(water_depth_range = c(0, 1))), juvenile = list()),
-                  doy = doy))
+                  day_of_year = day_of_year))
   # an egg on land with behaviour stays at its usual place until it hatches; an egg of a
   # viviparous species is carried by its mother (the body of the run is hers, 2 g, with her
   # behaviour) until birth
@@ -243,7 +243,7 @@ test_cases <- function() {
       temperature_voluntary_max_C = 30, temperature_preferred_C = 22, spawning_places = "water",
       on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
       life = list(stages = list(adult = list()),
-                  periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
+                  periods = list(breeding = list(values = in_pond, stages = "adult", day_of_year = 80:150)), day_of_year = day_of_year))
   # the same adult as an animal that can enter the pond under ice (in the pond from day 80
   # even under the ice; the adult above waits on land until the ice melts)
   add("life_cycle_breeding_under_ice", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
@@ -252,7 +252,7 @@ test_cases <- function() {
       on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
       life = list(stages = list(adult = list()),
                   periods = list(breeding = list(values = c(in_pond, list(enters_water_under_ice = TRUE)),
-                                                 stages = "adult", doy = 80:150)), doy = doy))
+                                                 stages = "adult", day_of_year = 80:150)), day_of_year = day_of_year))
   # a male of the same: the reproduction buffer released continuously (deb_reproduction),
   # in the pond in the breeding period only (spawning_places elsewhere none)
   add("life_cycle_male_breeding", NULL, "steady_state", "newt", regulation = c("temperature", "water"),
@@ -260,7 +260,7 @@ test_cases <- function() {
       temperature_voluntary_min_C = 10, temperature_voluntary_max_C = 30, temperature_preferred_C = 22,
       spawning_places = character(0), on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
       life = list(stages = list(adult = list()),
-                  periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
+                  periods = list(breeding = list(values = in_pond, stages = "adult", day_of_year = 80:150)), day_of_year = day_of_year))
   # the food density by place (f = deb_f X / (X + K)): richer at the surface than in the
   # retreats; and hourly in the pond, rich in the first half of the year, for the breeding
   # adults of the life cycle above
@@ -273,7 +273,7 @@ test_cases <- function() {
       deb_X = 4, deb_K = 1, deb_X_water = rep(c(20, 0.5), each = 4380),
       on_lethal_dehydration = "rehydrate", microclimate = pond_climate,
       life = list(stages = list(adult = list()),
-                  periods = list(breeding = list(values = in_pond, stages = "adult", doy = 80:150)), doy = doy))
+                  periods = list(breeding = list(values = in_pond, stages = "adult", day_of_year = 80:150)), day_of_year = day_of_year))
   # the batch buffer of Pecquerie et al. (2009), filled in a breeding season from the spring
   # equinox to the summer solstice (north of the equator: days 80-172), clutches laid from
   # it; and a viviparous lizard whose pregnancies begin in that season, with lambda falling
@@ -469,11 +469,11 @@ run_case <- function(case) {
   if (!is.null(case$life)) {
     # a life cycle: the parameters of the case, changed at each stage and period
     periods <- lapply(case$life$periods, function(period) {
-      model_period(period$values, stages = period$stages, doy = period$doy, hours = period$hours)
+      model_period(period$values, stages = period$stages, day_of_year = period$day_of_year, hours = period$hours)
     })
     parameters <- do.call(model_life_cycle, c(list(parameters), case$life$stages, list(periods = periods)))
     return(.run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
-                         case$microclimate, doy = case$life$doy))
+                         case$microclimate, day_of_year = case$life$day_of_year))
   }
   .run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
                 case$microclimate)

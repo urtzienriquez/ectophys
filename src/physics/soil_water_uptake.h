@@ -25,11 +25,11 @@ static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C);
 // t: time since the animal sat on this soil. Zero when Psi_soil is missing.
 struct SoilUptake
 {
-    f64 uptake_kg_s;               // m_s
-    f64 uptake_equilibrium_kg_s;   // m_eq
-    f64 contact_radius_m;          // r0
-    f64 soil_conductivity_kg_s_m3; // k_soil used
-    f64 soil_diffusivity_m2_s;     // D used
+    f64 uptake_kg_s;                   // m_s
+    f64 uptake_equilibrium_kg_s;       // m_eq
+    f64 contact_radius_m;              // r0
+    f64 soil_conductivity_kg_s_per_m3; // k_soil used
+    f64 soil_diffusivity_m2_s;         // D used
 };
 
 // Soil conductivity (kg s / m3) and diffusivity (m2 / s) at a potential, Campbell's relations.

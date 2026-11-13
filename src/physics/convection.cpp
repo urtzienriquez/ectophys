@@ -78,8 +78,8 @@ static void air_groups(ConvectionInputs *in, f64 length, const Conditions *condi
     const f64 schmidt = air->kinematic_viscosity / air->water_vapour_diffusivity;
     in->colburn = cbrt(schmidt / in->prandtl);
     // Gr / |T_s - T_a| = g beta L^3 / nu^2
-    in->grashof_per_kelvin = gravitational_acceleration * air->thermal_expansion_coefficient * cube(in->length_m) /
-                             (air->kinematic_viscosity * air->kinematic_viscosity);
+    in->grashof_per_K = gravitational_acceleration * air->thermal_expansion_coefficient * cube(in->length_m) /
+                        (air->kinematic_viscosity * air->kinematic_viscosity);
     in->thermal_conductivity = air->thermal_conductivity;
     in->water_vapour_diffusivity = air->water_vapour_diffusivity;
 }
@@ -155,7 +155,7 @@ static ConvectionCoefficients convection_coefficients(const ConvectionInputs *in
     if (temperature_difference == 0.0)
         temperature_difference = 0.01;
     // Gr = g beta L^3 |T_s - T_a| / nu^2
-    const f64 grashof = fabs(in->grashof_per_kelvin * temperature_difference);
+    const f64 grashof = fabs(in->grashof_per_K * temperature_difference);
 
     f64 nusselt = in->forced_nusselt, sherwood = in->forced_sherwood;
     if (in->mixed)
@@ -209,8 +209,8 @@ static f64 water_heat_transfer_coefficient(WaterProperties properties, f64 lengt
     const f64 gravity = 9.80665;
     // film temperature T_f = (T_s + T_w) / 2
     const f64 film = 0.5 * (temperature_skin_C + temperature_water_C);
-    const LiquidWater w = liquid_water(properties, film);
-    const f64 viscosity = w.viscosity_m2_s, diffusivity = w.diffusivity_m2_s;
+    const LiquidWater water = liquid_water(properties, film);
+    const f64 viscosity = water.viscosity_m2_s, diffusivity = water.diffusivity_m2_s;
     // Pr = nu_w / kappa_w;  Re = v_w L / nu_w
     const f64 prandtl = viscosity / diffusivity;
     const f64 reynolds = maximum(water_speed_m_s, 0.0) * length_m / viscosity;
@@ -220,7 +220,7 @@ static f64 water_heat_transfer_coefficient(WaterProperties properties, f64 lengt
         // Ra = g beta_w |T_s - T_w| L^3 / (nu_w kappa_w)
         const f64 difference = maximum(fabs(temperature_skin_C - temperature_water_C), 1.0e-3);
         rayleigh =
-            gravity * w.expansion_per_K * difference * length_m * length_m * length_m / (viscosity * diffusivity);
+            gravity * water.expansion_per_K * difference * length_m * length_m * length_m / (viscosity * diffusivity);
     }
     else
     {
@@ -232,5 +232,5 @@ static f64 water_heat_transfer_coefficient(WaterProperties properties, f64 lengt
         rayleigh = gravity * buoyancy * length_m * length_m * length_m / (viscosity * diffusivity);
     }
     // h_w = Nu k_w / L
-    return water_nusselt(rayleigh, reynolds, prandtl) * w.conductivity_W_m_K / length_m;
+    return water_nusselt(rayleigh, reynolds, prandtl) * water.conductivity_W_m_K / length_m;
 }

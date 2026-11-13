@@ -5,7 +5,7 @@
 \alias{cal_cm2_min_to_W_m2}
 \alias{cm_s_to_m_s}
 \alias{millibar_to_J_kg}
-\alias{g_cm_min_mb_to_kg_s_m3}
+\alias{g_cm_min_mb_to_kg_s_per_m3}
 \alias{cm2_min_to_m2_s}
 \alias{blackbody_W_m2}
 \title{Tracy's units in SI}
@@ -16,7 +16,7 @@ cm_s_to_m_s(x)
 
 millibar_to_J_kg(x)
 
-g_cm_min_mb_to_kg_s_m3(x)
+g_cm_min_mb_to_kg_s_per_m3(x)
 
 cm2_min_to_m2_s(x)
 

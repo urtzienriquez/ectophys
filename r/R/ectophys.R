@@ -544,7 +544,7 @@ print.ectophys_environment <- function(x, ...) {
 #' \dontrun{
 #' model_life_cycle(frog, larva = list(microhabitat = "water"),
 #'                  periods = list(breeding = model_period(list(microhabitat = "water"),
-#'                                                         stages = "adult", doy = 60:120)))
+#'                                                         stages = "adult", day_of_year = 60:120)))
 #' }
 #' @export
 model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NULL, adult = NULL, periods = list()) {
@@ -573,18 +573,18 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
 #' The changes to the animal in some hours, for model_life_cycle().
 #' @param changes the changes to the animal, a list.
 #' @param stages the stages it applies to (NULL = all; needs deb).
-#' @param doy the days of the year of the period.
+#' @param day_of_year the days of the year of the period.
 #' @param hours TRUE or FALSE for every hour of the environment (any schedule).
 #' @return an object of class ectophys_period.
 #' @export
-model_period <- function(changes, stages = NULL, doy = NULL, hours = NULL) {
+model_period <- function(changes, stages = NULL, day_of_year = NULL, hours = NULL) {
   if (!is.list(changes) || inherits(changes, c(.classes, "ectophys_life_cycle"))) {
     stop("model_period: the first argument is a list of the changes to the animal, e.g. list(microhabitat = \"water\")", call. = FALSE)
   }
-  if (is.null(doy) && is.null(hours)) stop("model_period: give the days of the year (doy) or the hours", call. = FALSE)
+  if (is.null(day_of_year) && is.null(hours)) stop("model_period: give the days of the year (day_of_year) or the hours", call. = FALSE)
   if (!is.null(stages) && !all(stages %in% .life_stages)) stop("model_period: stages must be among ", paste(.life_stages, collapse = ", "), call. = FALSE)
   if (!is.null(hours) && (!is.logical(hours) || anyNA(hours))) stop("model_period: hours must be TRUE or FALSE for every hour", call. = FALSE)
-  structure(list(changes = changes, stages = stages, doy = doy, hours = hours), class = "ectophys_period")
+  structure(list(changes = changes, stages = stages, day_of_year = day_of_year, hours = hours), class = "ectophys_period")
 }
 
 #' @export
@@ -595,24 +595,24 @@ print.ectophys_life_cycle <- function(x, ...) {
   for (name in names(x$periods)) {
     period <- x$periods[[name]]
     cat(sprintf("  period %s: %s%s\n", name,
-                if (!is.null(period$doy)) paste0("days ", min(period$doy), "-", max(period$doy)) else "given hours",
+                if (!is.null(period$day_of_year)) paste0("days ", min(period$day_of_year), "-", max(period$day_of_year)) else "given hours",
                 if (!is.null(period$stages)) paste0(", stages ", paste(period$stages, collapse = ", ")) else ""))
   }
   invisible(x)
 }
 
 # The life cycle as the C++ code reads it, for an environment whose hours have the days of
-# the year `doy`: the values of every stage and period as text, and the hours of each period.
-.life_cycle_text <- function(cycle, settings, conditions, doy) {
+# the year `day_of_year`: the values of every stage and period as text, and the hours of each period.
+.life_cycle_text <- function(cycle, settings, conditions, day_of_year) {
   periods <- lapply(names(cycle$periods), function(name) {
     period <- cycle$periods[[name]]
-    hours <- rep(TRUE, length(doy))
-    if (!is.null(period$doy)) {
-      if (is.null(doy)) stop("period ", name, ": days of the year need an environment with doy", call. = FALSE)
-      hours <- hours & doy %in% period$doy
+    hours <- rep(TRUE, length(day_of_year))
+    if (!is.null(period$day_of_year)) {
+      if (is.null(day_of_year)) stop("period ", name, ": days of the year need an environment with day_of_year", call. = FALSE)
+      hours <- hours & day_of_year %in% period$day_of_year
     }
     if (!is.null(period$hours)) {
-      if (length(period$hours) != length(doy)) stop("period ", name, ": hours must have one value per hour of the environment (", length(doy), ")", call. = FALSE)
+      if (length(period$hours) != length(day_of_year)) stop("period ", name, ": hours must have one value per hour of the environment (", length(day_of_year), ")", call. = FALSE)
       hours <- hours & period$hours
     }
     list(name = name, parameters = .parameter_text(.full_values(period$parameters, settings, conditions)),
@@ -636,7 +636,7 @@ print.ectophys_life_cycle <- function(x, ...) {
 #' @param environment model_environment() of a NicheMapR micro output or an environment table.
 #' @param parameters the animal, model_parameters(), or a life cycle, model_life_cycle().
 #' @param settings the run, model_settings().
-#' @return a data frame with columns doy, hour (and date when micro has calendar dates), the
+#' @return a data frame with columns day_of_year, hour (and date when micro has calendar dates), the
 #'   temperatures, every heat flux (W) and water flux (g/min), the water exchanged since the
 #'   start (g), and with the energy budget its state and fluxes; attribute "info": how the run
 #'   ended and the solver's steps.
@@ -657,7 +657,7 @@ run_model <- function(environment, parameters, settings) {
   if (.is_micro(environment)) {
     micro <- environment$data
     met <- as.data.frame(micro$metout)
-    table <- data.frame(doy = met$DOY, hour = met$TIME / 60, time_s = (seq_len(nrow(met)) - 1) * 3600)
+    table <- data.frame(day_of_year = met$DOY, hour = met$TIME / 60, time_s = (seq_len(nrow(met)) - 1) * 3600)
     if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(met)) table <- cbind(date = micro$dates, table)
     if (places) {
       soil_depth_index <- 1
@@ -677,11 +677,11 @@ run_model <- function(environment, parameters, settings) {
     table <- environment$data
     conditions <- .run_conditions(environment)
   }
-  output <- .run_ectophys(if (places) NULL else table, parameters, settings, conditions, climate, table$doy)
+  output <- .run_ectophys(if (places) NULL else table, parameters, settings, conditions, climate, table$day_of_year)
   # calendar columns of the input, matched by time (NA for a final row between input
   # times, e.g. the time of lethal dehydration)
   index <- match(output$time_s, table$time_s)
-  for (name in intersect(c("date", "doy", "hour"), names(table))) {
+  for (name in intersect(c("date", "day_of_year", "hour"), names(table))) {
     output[[name]] <- table[[name]][index]
   }
   if (places) {
@@ -699,7 +699,7 @@ run_model <- function(environment, parameters, settings) {
     }
   }
   info <- attr(output, "info")
-  first <- intersect(c("date", "doy", "hour", "time_s"), names(output))
+  first <- intersect(c("date", "day_of_year", "hour", "time_s"), names(output))
   output <- output[, c(first, setdiff(names(output), first))]
   attr(output, "info") <- info
   attr(output, "parameters") <- parameters
@@ -873,7 +873,7 @@ body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, 
 #' @param environment model_environment() of a NicheMapR micro output.
 #' @param parameters the animal, model_parameters().
 #' @param settings the run, model_settings().
-#' @param doy,hour the day of the year and the hour (0-23).
+#' @param day_of_year,hour the day of the year and the hour (0-23).
 #' @param now the state of the animal: list(temperature_core_C (needed), hydration = 1,
 #'   microhabitat = "surface", shade_percent = 0 (at the surface), water_depth_fraction = 0
 #'   (in water), time_since_contact_s = 3600).
@@ -884,7 +884,7 @@ body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, 
 #'   state), its steady state, hydration and shortfalls, and chosen, which marks the choice;
 #'   place, the place chosen, in words.
 #' @export
-explain_behaviour <- function(environment, parameters, settings, doy, hour, now) {
+explain_behaviour <- function(environment, parameters, settings, day_of_year, hour, now) {
   .check_run(environment, parameters, settings, "explain_behaviour")
   if (!.is_micro(environment)) stop("explain_behaviour: the environment must come from a NicheMapR micro output", call. = FALSE)
   state <- utils::modifyList(list(hydration = 1, microhabitat = "surface", shade_percent = 0, water_depth_fraction = 0,
@@ -892,8 +892,8 @@ explain_behaviour <- function(environment, parameters, settings, doy, hour, now)
   if (is.null(state$temperature_core_C)) stop("explain_behaviour: now must give temperature_core_C", call. = FALSE)
   micro <- environment$data
   met <- as.data.frame(micro$metout)
-  row <- which(met$DOY == doy & met$TIME / 60 == hour)
-  if (length(row) != 1) stop("explain_behaviour: no single hour of micro at that doy and hour", call. = FALSE)
+  row <- which(met$DOY == day_of_year & met$TIME / 60 == hour)
+  if (length(row) != 1) stop("explain_behaviour: no single hour of micro at that day_of_year and hour", call. = FALSE)
   # the conditions as in a run: those given hourly (food, water to drink) go into the microclimate
   conditions <- .check_values(.run_conditions(environment, .soil_parameters_from_micro(micro, 1)), "environment", "conditions")
   climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
@@ -911,14 +911,14 @@ explain_behaviour <- function(environment, parameters, settings, doy, hour, now)
   }
   options$chosen <- if (is.na(result$chosen)) rep(FALSE, nrow(options)) else seq_len(nrow(options)) == result$chosen
   structure(list(steps = result$steps, options = options, place = result$place,
-                 doy = doy, hour = hour, now = state),
+                 day_of_year = day_of_year, hour = hour, now = state),
             class = "ectophys_explanation")
 }
 
 #' @export
 #' @noRd
 print.ectophys_explanation <- function(x, ...) {
-  cat("Behaviour at day ", x$doy, ", hour ", x$hour, "\n\n", sep = "")
+  cat("Behaviour at day ", x$day_of_year, ", hour ", x$hour, "\n\n", sep = "")
   # each step wrapped to the width of the console, continuation lines indented
   for (step in x$steps) {
     indent <- nchar(step) - nchar(sub("^ +", "", step))
@@ -1021,7 +1021,7 @@ environment_at <- function(environment, parameters, settings = model_settings())
 # a microclimate) or on a microclimate from .microclimate_from_micro() (runs with
 # behaviour), with the environment conditions as a named list, and returns the result as
 # a data frame.
-.run_ectophys <- function(table, parameters, settings, conditions = list(), microclimate = NULL, doy = table$doy) {
+.run_ectophys <- function(table, parameters, settings, conditions = list(), microclimate = NULL, day_of_year = table$day_of_year) {
   conditions <- .check_values(conditions, "environment", "conditions")
   usual <- if (inherits(parameters, "ectophys_life_cycle")) parameters$stages[[1]] else parameters
   hourly <- .hourly_conditions(conditions, table, microclimate, usual$microhabitat)
@@ -1030,7 +1030,7 @@ environment_at <- function(environment, parameters, settings = model_settings())
   microclimate <- hourly$microclimate
   columns <- if (is.null(table)) NULL else as.list(as.data.frame(table))
   if (inherits(parameters, "ectophys_life_cycle")) {
-    cycle <- .life_cycle_text(parameters, settings, conditions, doy)
+    cycle <- .life_cycle_text(parameters, settings, conditions, day_of_year)
     result <- .ectophys$model_run_cpp(cycle$stages[[1]], columns, microclimate, cycle)
     output <- .result_frame(result, parameters, settings)
     if (!is.null(output$life_stage)) output$life_stage <- .life_stages[output$life_stage]
@@ -1218,10 +1218,10 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   micro <- environment$data
   climate <- .microclimate_from_micro(micro, .condition(environment, "solar_diffuse_fraction"), .pond(environment))
   result <- .ectophys$place_environment_cpp(climate, microhabitat, shade,
-                                                   .condition(environment, "substrate_soil_node") - 1,
-                                                   water_depth_fraction, water_properties)
+                                            .condition(environment, "substrate_soil_node") - 1,
+                                            water_depth_fraction, water_properties)
   met <- as.data.frame(micro$metout)
-  table <- data.frame(doy = met$DOY, hour = met$TIME / 60, result$columns[names(result$columns) != "doy"])
+  table <- data.frame(day_of_year = met$DOY, hour = met$TIME / 60, result$columns[names(result$columns) != "day_of_year"])
   if (inherits(micro$dates, "POSIXt") && length(micro$dates) == nrow(table)) {
     table <- cbind(date = micro$dates, table)
   }
@@ -1236,7 +1236,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   if (is.null(micro$KS)) return(NULL)
   list(soil_air_entry_J_kg = -abs(micro$PE[node]),
        soil_campbell_b = micro$BB[node],
-       soil_saturated_conductivity_kg_s_m3 = micro$KS[node],
+       soil_saturated_conductivity_kg_s_per_m3 = micro$KS[node],
        soil_bulk_density_Mg_m3 = micro$BD[node],
        soil_mineral_density_Mg_m3 = micro$DD[node])
 }
@@ -1334,7 +1334,7 @@ cm_s_to_m_s <- function(x) x / 100
 millibar_to_J_kg <- function(x) x * 0.1
 #' @rdname tracy_units
 #' @export
-g_cm_min_mb_to_kg_s_m3 <- function(x) x * 1e-3 / (1e-2 * 60 * 0.1)
+g_cm_min_mb_to_kg_s_per_m3 <- function(x) x * 1e-3 / (1e-2 * 60 * 0.1)
 #' @rdname tracy_units
 #' @export
 cm2_min_to_m2_s <- function(x) x * 1e-4 / 60

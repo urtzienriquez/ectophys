@@ -50,13 +50,13 @@ struct SolverOptions
 // Dormand-Prince, first step 1 s, steps 1e-6 s to 10 min, at most 1e8
 static SolverOptions default_solver_options()
 {
-    SolverOptions o = {};
-    o.method = IntegrationMethod_dormand_prince;
-    o.initial_step_s = 1.0;
-    o.maximum_step_s = 600.0;
-    o.minimum_step_s = 1.0e-6;
-    o.maximum_steps = 100000000;
-    return o;
+    SolverOptions options = {};
+    options.method = IntegrationMethod_dormand_prince;
+    options.initial_step_s = 1.0;
+    options.maximum_step_s = 600.0;
+    options.minimum_step_s = 1.0e-6;
+    options.maximum_steps = 100000000;
+    return options;
 }
 
 // The rates at a time, and the stop condition (event where it first becomes negative); data

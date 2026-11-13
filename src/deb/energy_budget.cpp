@@ -39,9 +39,9 @@ struct StateWithBatch
 };
 static StateWithBatch state_with_batch(const f64 *integrated)
 {
-    StateWithBatch w = {};
-    memcpy(w.y, integrated, integrated_variables * sizeof(f64));
-    return w;
+    StateWithBatch result = {};
+    memcpy(result.y, integrated, integrated_variables * sizeof(f64));
+    return result;
 }
 
 // physiological days; the fastest rate, v / L, is of the order of days even for a hatchling
@@ -128,7 +128,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     const f64 v = pars->deb_v, kappa = allocation_rule->kappa;
     const f64 reserve = maximum(y[DebVariable_reserve], 0.0), length = maximum(y[DebVariable_length], 0.0);
     const f64 l2 = length * length, l3 = l2 * length;
-    DebRates r = {};
+    DebRates rates = {};
     // Eq. 2.12 times L^3 (energy_budget.h): p_C = L^2 E [E_m] v (g + (L + L_T) / L_m) / (E + g [E_m] L^3)
     const f64 denominator = reserve + g * em * l3;
     const f64 mobilisation_per_l2 = denominator > 0.0 ? reserve * em * v * (g + (length + lt) / lm) / denominator : 0.0;
@@ -139,7 +139,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     const f64 maturity_maintenance = pars->deb_k_J * (adult ? pars->deb_E_Hp : maximum(y[DebVariable_maturity], 0.0));
     const f64 growth = kappa * mobilisation - somatic;
     const f64 allocation = (1.0 - kappa) * mobilisation - maturity_maintenance;
-    r.d[DebVariable_reserve] = assimilation_J_d - mobilisation;
+    rates.d[DebVariable_reserve] = assimilation_J_d - mobilisation;
     f64 from_buffer = 0.0, burnt = 0.0; // paid from E_R or by burning structure
     if (allocation_rule->climax)
     {
@@ -148,17 +148,17 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
         //   dE/dt = -p_C + kappa_V [E_G] p_L,  dV/dt = p_G / [E_G] - p_L
         const f64 recycled =
             (reserve * growth / pars->deb_E_G + l3 * mobilisation) / (reserve + pars->deb_E_G * pars->deb_kap_V * l3);
-        r.d[DebVariable_reserve] += pars->deb_kap_V * pars->deb_E_G * recycled;
-        r.d[DebVariable_length] = length > 0.0 ? (growth / pars->deb_E_G - recycled) / (3.0 * l2) : 0.0;
+        rates.d[DebVariable_reserve] += pars->deb_kap_V * pars->deb_E_G * recycled;
+        rates.d[DebVariable_length] = length > 0.0 ? (growth / pars->deb_E_G - recycled) / (3.0 * l2) : 0.0;
         if (growth > 0.0)
-            r.power[DebPower_growth] = growth;
+            rates.power[DebPower_growth] = growth;
     }
     else if (growth >= 0.0)
     {
         // Eq. 2.21 as the kappa rule: dL/dt = (kappa p_C - p_S) / (3 [E_G] L^2)
-        r.d[DebVariable_length] =
+        rates.d[DebVariable_length] =
             (kappa * mobilisation_per_l2 - pars->deb_p_M * length - pars->deb_p_T) / (3.0 * pars->deb_E_G);
-        r.power[DebPower_growth] = growth;
+        rates.power[DebPower_growth] = growth;
     }
     else if (adult && (y[DebVariable_reproduction] > 0.0 || y[DebVariable_batch] > 0.0))
     {
@@ -172,7 +172,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     {
         // deficits paid from the reproduction buffer, then from the batch buffer
         const bool buffer = y[DebVariable_reproduction] > 0.0, batch = y[DebVariable_batch] > 0.0;
-        f64 *paying = &(buffer || !batch ? r.d[DebVariable_reproduction] : r.d[DebVariable_batch]);
+        f64 *paying = &(buffer || !batch ? rates.d[DebVariable_reproduction] : rates.d[DebVariable_batch]);
         if (allocation < 0.0 && !buffer && !batch)
         {
             burnt -= allocation;
@@ -184,7 +184,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
         else
         {
             // dE_R/dt = kappa_R p_R; (1 - kappa_R) p_R is dissipated
-            r.d[DebVariable_reproduction] = pars->deb_kap_R * allocation;
+            rates.d[DebVariable_reproduction] = pars->deb_kap_R * allocation;
         }
         *paying -= from_buffer;
         if (filling->on)
@@ -201,40 +201,40 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
                                         filling->season_fraction,
                                         filling->step_d};
             const BatchDraw draw = batch_draw(&budget->reproduction, &inputs);
-            r.d[DebVariable_reproduction] -= draw.rate_J_d;
-            r.d[DebVariable_batch] += draw.rate_J_d;
-            r.buffer_exhausted = draw.buffer_exhausted;
+            rates.d[DebVariable_reproduction] -= draw.rate_J_d;
+            rates.d[DebVariable_batch] += draw.rate_J_d;
+            rates.buffer_exhausted = draw.buffer_exhausted;
         }
     }
     else
     {
-        r.d[DebVariable_maturity] = allocation; // negative: rejuvenation
+        rates.d[DebVariable_maturity] = allocation; // negative: rejuvenation
     }
     if (burnt > 0.0 && length > 0.0)
     {
         // an adult can grow and burn structure in the same step
-        r.d[DebVariable_length] += -burnt / (budget->mass_balance.structure_energy_J_cm3 * 3.0 * l2);
+        rates.d[DebVariable_length] += -burnt / (budget->mass_balance.structure_energy_J_cm3 * 3.0 * l2);
     }
     // Eq. 6.2 in physiological time (energy_budget.h), r = 3 (dL/dt) / L
     if (stage >= DebStage_juvenile && length > 0.0)
     {
         const f64 c = maximum(correction, 1.0e-12);
-        const f64 specific_growth = 3.0 * r.d[DebVariable_length] / length;
+        const f64 specific_growth = 3.0 * rates.d[DebVariable_length] / length;
         const f64 e = reserve / (em * l3);
         const f64 q = y[DebVariable_ageing], h = y[DebVariable_hazard];
         const f64 lm_ageing = budget->length_max;
-        r.d[DebVariable_ageing] =
+        rates.d[DebVariable_ageing] =
             (q * (l3 / (lm_ageing * lm_ageing * lm_ageing)) * pars->deb_s_G + pars->deb_h_a * c * c) * e *
                 (v / length - specific_growth) -
             specific_growth * q;
-        r.d[DebVariable_hazard] = q / c - specific_growth * h;
-        r.d[DebVariable_survival] = -h * y[DebVariable_survival] / c;
+        rates.d[DebVariable_hazard] = q / c - specific_growth * h;
+        rates.d[DebVariable_survival] = -h * y[DebVariable_survival] / c;
     }
-    r.power[DebPower_mobilisation] = mobilisation;
-    r.power[DebPower_somatic] = somatic;
-    r.power[DebPower_maturity_maintenance] = maturity_maintenance;
-    r.power[DebPower_allocation] = allocation;
-    return r;
+    rates.power[DebPower_mobilisation] = mobilisation;
+    rates.power[DebPower_somatic] = somatic;
+    rates.power[DebPower_maturity_maintenance] = maturity_maintenance;
+    rates.power[DebPower_allocation] = allocation;
+    return rates;
 }
 
 // Mean p_A (J/d) over tau physiological days; updates the stomach.
@@ -323,8 +323,9 @@ static void develop_young(const EnergyBudget *budget, DebState *state, f64 tau)
 static void embryo_rates(void *data, f64, const f64 *y, f64 *dydt)
 {
     const EnergyBudget *budget = (const EnergyBudget *)data;
-    const DebRates r = deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
-    memcpy(dydt, r.d, integrated_variables * sizeof(f64));
+    const DebRates rates =
+        deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
+    memcpy(dydt, rates.d, integrated_variables * sizeof(f64));
 }
 static f64 unborn(void *data, const f64 *y)
 {
@@ -412,19 +413,19 @@ struct Juvenile
 };
 static void juvenile_rates(void *data, f64, const f64 *y, f64 *dydt)
 {
-    const Juvenile *j = (const Juvenile *)data;
+    const Juvenile *juvenile = (const Juvenile *)data;
     // romoli: no food in the climax
-    const Allocation allocation_rule = allocation(j->budget, y[DebVariable_maturity], j->reference_C);
+    const Allocation allocation_rule = allocation(juvenile->budget, y[DebVariable_maturity], juvenile->reference_C);
     const f64 assimilation =
-        allocation_rule.climax ? 0.0 : j->assimilation_per_l2 * y[DebVariable_length] * y[DebVariable_length];
-    const DebRates r =
-        deb_derivatives(j->budget, state_with_batch(y).y, assimilation, DebStage_juvenile, 1.0, &allocation_rule, 0);
-    memcpy(dydt, r.d, integrated_variables * sizeof(f64));
+        allocation_rule.climax ? 0.0 : juvenile->assimilation_per_l2 * y[DebVariable_length] * y[DebVariable_length];
+    const DebRates rates = deb_derivatives(juvenile->budget, state_with_batch(y).y, assimilation, DebStage_juvenile,
+                                           1.0, &allocation_rule, 0);
+    memcpy(dydt, rates.d, integrated_variables * sizeof(f64));
 }
 static f64 immature(void *data, const f64 *y)
 {
-    const Juvenile *j = (const Juvenile *)data;
-    return j->budget->parameters.deb_E_Hp - y[DebVariable_maturity];
+    const Juvenile *juvenile = (const Juvenile *)data;
+    return juvenile->budget->parameters.deb_E_Hp - y[DebVariable_maturity];
 }
 
 // Birth to puberty at constant food, foraging all the time, at T_ref.
@@ -485,8 +486,8 @@ struct EggExcess
 
 static f64 egg_excess(void *data, f64 egg_reserve_J)
 {
-    const EggExcess *e = (const EggExcess *)data;
-    return reserve_density_at_birth(e->budget, egg_reserve_J) - e->target;
+    const EggExcess *egg_excess = (const EggExcess *)data;
+    return reserve_density_at_birth(egg_excess->budget, egg_reserve_J) - egg_excess->target;
 }
 
 static EnergyBudget make_energy_budget(const Parameters *given)
@@ -775,17 +776,18 @@ static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *st
     const f64 y[DebVariable_count] = {
         state->reserve_J,           state->length_cm,    state->maturity_J, state->reproduction_J,
         state->ageing_acceleration, state->hazard_per_d, state->survival,   state->batch_J};
-    const DebRates r = deb_derivatives(budget, y, assimilation, stage_now, 1.0, &allocation_rule, 0);
+    const DebRates rates = deb_derivatives(budget, y, assimilation, stage_now, 1.0, &allocation_rule, 0);
     DebFlows step = {};
     step.assimilation_J = assimilation;
     step.food_eaten_J = eaten;
-    step.mobilisation_J = r.power[DebPower_mobilisation];
-    step.somatic_maintenance_J = r.power[DebPower_somatic];
-    step.maturity_maintenance_J = r.power[DebPower_maturity_maintenance];
-    step.growth_J = r.power[DebPower_growth];
-    step.allocation_J = r.power[DebPower_allocation];
-    step.reserve_change_J = r.d[DebVariable_reserve] + r.d[DebVariable_reproduction] + r.d[DebVariable_batch];
-    step.structure_change_cm3 = 3.0 * l2 * r.d[DebVariable_length];
+    step.mobilisation_J = rates.power[DebPower_mobilisation];
+    step.somatic_maintenance_J = rates.power[DebPower_somatic];
+    step.maturity_maintenance_J = rates.power[DebPower_maturity_maintenance];
+    step.growth_J = rates.power[DebPower_growth];
+    step.allocation_J = rates.power[DebPower_allocation];
+    step.reserve_change_J =
+        rates.d[DebVariable_reserve] + rates.d[DebVariable_reproduction] + rates.d[DebVariable_batch];
+    step.structure_change_cm3 = 3.0 * l2 * rates.d[DebVariable_length];
     step.mass =
         mass_fluxes(&budget->mass_balance, step.assimilation_J, step.reserve_change_J, step.structure_change_cm3);
     return step;
@@ -799,17 +801,17 @@ static bool spawn(const EnergyBudget *budget, DebState *state)
 static DebMasses deb_masses(const EnergyBudget *budget, const DebState *state)
 {
     const Parameters *pars = &budget->parameters;
-    const MassBalance *m = &budget->mass_balance;
-    DebMasses w = {};
+    const MassBalance *balance = &budget->mass_balance;
+    DebMasses masses = {};
     // structure at body density, reserve at water density (Add-my-Pet)
-    w.structure_g = pars->body_density_kg_m3 / 1000.0 * state->length_cm * state->length_cm * state->length_cm;
+    masses.structure_g = pars->body_density_kg_m3 / 1000.0 * state->length_cm * state->length_cm * state->length_cm;
     // reserve and buffers: E / mu_E w_E / d_E; stomach: E_s / mu_X w_X / d_X
-    w.reserve_g = state->reserve_J / pars->deb_mu_E * m->molar_mass_reserve / pars->deb_d_E;
-    w.reproduction_g = (state->reproduction_J + state->batch_J + state->litter_J) / pars->deb_mu_E *
-                       m->molar_mass_reserve / pars->deb_d_E;
-    w.stomach_g = state->stomach_J / pars->deb_mu_X * m->molar_mass_food / pars->deb_d_X;
-    w.total_g = w.structure_g + w.reserve_g + w.reproduction_g + w.stomach_g;
-    return w;
+    masses.reserve_g = state->reserve_J / pars->deb_mu_E * balance->molar_mass_reserve / pars->deb_d_E;
+    masses.reproduction_g = (state->reproduction_J + state->batch_J + state->litter_J) / pars->deb_mu_E *
+                            balance->molar_mass_reserve / pars->deb_d_E;
+    masses.stomach_g = state->stomach_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X;
+    masses.total_g = masses.structure_g + masses.reserve_g + masses.reproduction_g + masses.stomach_g;
+    return masses;
 }
 
 static DebState initial_deb_state(const EnergyBudget *budget)

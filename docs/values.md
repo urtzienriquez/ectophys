@@ -239,7 +239,7 @@ What a microclimate or a table does not give: soil, substrate, the pond, food, w
 | `turbulence` | convection | text | `none` | none or kowalski_mitchell (forced convection times 1.64 - 0.134 ln(z/L) at the animal's height z; Tracy 1982 Eq. 5) |
 | `soil_air_entry_J_kg` | water | number | `-1.5` | campbell: air-entry potential (J/kg) |
 | `soil_campbell_b` | water | number | `3.1` | campbell: b |
-| `soil_saturated_conductivity_kg_s_m3` | water | number | `0.00072` | campbell: saturated conductivity (kg s/m3) |
+| `soil_saturated_conductivity_kg_s_per_m3` | water | number | `0.00072` | campbell: saturated conductivity (kg s/m3) |
 | `soil_bulk_density_Mg_m3` | water | number | `1.3` | campbell: bulk density (Mg/m3) |
 | `soil_mineral_density_Mg_m3` | water | number | `2.56` | campbell: mineral density (Mg/m3) |
 | `drinking_water` | drinking | texts | `always` | when there is water to drink at the surface (any of): always; rain (while the rain of the last drinking_rain_hours hours is at least drinking_rain_mm); dew (from an hour with dew until drinking_dew_hours after; the DEW of a micro output, or the ground at or below the dew point of the air); hours (the hours of the day drinking_hours); given (drinking_water_available). In the water always, in retreats never |

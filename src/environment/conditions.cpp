@@ -110,10 +110,8 @@ struct ColumnDefinition
     bool required;
 };
 #define COLUMN_OF_MEMBER(member, default_value, required) {#member, &Conditions::member, default_value, required},
-#define COLUMN_OF_NAME(name, member, default_value, required) {name, &Conditions::member, default_value, required},
-const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER, COLUMN_OF_NAME)};
+const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER)};
 #undef COLUMN_OF_MEMBER
-#undef COLUMN_OF_NAME
 
 // whether the name is a column ectophys knows
 static bool is_known_column(const char *name)

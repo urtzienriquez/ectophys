@@ -301,7 +301,7 @@ TEXT(soil_hydraulics, "settings", "water", "campbell (Campbell 1985) or skin_lim
 // defaults: sandy loam
 NUMBER(soil_air_entry_J_kg, "environment", "water", "campbell: air-entry potential (J/kg)", -1.5)
 NUMBER(soil_campbell_b, "environment", "water", "campbell: b", 3.1)
-NUMBER(soil_saturated_conductivity_kg_s_m3, "environment", "water", "campbell: saturated conductivity (kg s/m3)",
+NUMBER(soil_saturated_conductivity_kg_s_per_m3, "environment", "water", "campbell: saturated conductivity (kg s/m3)",
        7.2e-4)
 NUMBER(soil_bulk_density_Mg_m3, "environment", "water", "campbell: bulk density (Mg/m3)", 1.3)
 NUMBER(soil_mineral_density_Mg_m3, "environment", "water", "campbell: mineral density (Mg/m3)", 2.56)

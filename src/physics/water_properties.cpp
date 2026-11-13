@@ -43,16 +43,16 @@ static f64 water_specific_heat_J_kg_K(f64 temperature_C)
 
 static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C)
 {
-    LiquidWater w = {};
+    LiquidWater result = {};
     if (properties == WaterProperties_polynomials)
     {
         // 0-40 C; beta_w at least 1e-5 / K
         const f64 t = minimum(maximum(temperature_C, 0.0), 40.0);
-        w.conductivity_W_m_K = 0.5694 + 1.876e-3 * t - 7.97e-6 * t * t;
-        w.viscosity_m2_s = 1.792e-6 / (1.0 + 0.03368 * t + 2.21e-4 * t * t);
-        w.diffusivity_m2_s = 1.33e-7 * (1.0 + 2.6e-3 * t);
-        w.expansion_per_K = maximum((-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);
-        return w;
+        result.conductivity_W_m_K = 0.5694 + 1.876e-3 * t - 7.97e-6 * t * t;
+        result.viscosity_m2_s = 1.792e-6 / (1.0 + 0.03368 * t + 2.21e-4 * t * t);
+        result.diffusivity_m2_s = 1.33e-7 * (1.0 + 2.6e-3 * t);
+        result.expansion_per_K = maximum((-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);
+        return result;
     }
     // reference, 0-96.85 C (the conductivity's 274-370 K extrapolated by < 1 K to 0 C)
     const f64 t = minimum(maximum(temperature_C, 0.0), 96.85);
@@ -68,11 +68,12 @@ static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C)
     // conductivity, Ramires et al. (1995, Eqs. 2-4, p. 1379), 274-370 K:
     //   lambda / 0.6065 W/(m K) = -1.48445 + 4.12292 T* - 1.63866 T*^2,  T* = T / 298.15
     const f64 reduced = kelvin / 298.15;
-    w.conductivity_W_m_K = 0.6065 * (-1.48445 + 4.12292 * reduced - 1.63866 * reduced * reduced);
+    result.conductivity_W_m_K = 0.6065 * (-1.48445 + 4.12292 * reduced - 1.63866 * reduced * reduced);
     const f64 specific_heat = water_specific_heat_J_kg_K(t);
-    w.viscosity_m2_s = viscosity_dynamic / density;
-    w.diffusivity_m2_s = w.conductivity_W_m_K / (density * specific_heat);
+    result.viscosity_m2_s = viscosity_dynamic / density;
+    result.diffusivity_m2_s = result.conductivity_W_m_K / (density * specific_heat);
     // beta_w = -(1 / rho) d rho / dt with rho = N / (1 + b t): b / (1 + b t) - N' / N (< 0 below 4 C)
-    w.expansion_per_K = kell_denominator / (1.0 + kell_denominator * t) - kell_numerator_slope(t) / kell_numerator(t);
-    return w;
+    result.expansion_per_K =
+        kell_denominator / (1.0 + kell_denominator * t) - kell_numerator_slope(t) / kell_numerator(t);
+    return result;
 }

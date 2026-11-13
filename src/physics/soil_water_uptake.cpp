@@ -47,7 +47,7 @@ static SoilProperties campbell_soil_hydraulics(const Parameters *pars, f64 soil_
     // Campbell (1985); Campbell and Norman (1998):
     //   theta_soil = theta_sat (psi_e / psi)^(1/b),  k_soil = K_sat (psi_e / psi)^(2 + 3/b)
     soil.water_content = saturated_water_content * pow(ratio, 1.0 / b);
-    soil.conductivity = pars->soil_saturated_conductivity_kg_s_m3 * pow(ratio, 2.0 + 3.0 / b);
+    soil.conductivity = pars->soil_saturated_conductivity_kg_s_per_m3 * pow(ratio, 2.0 + 3.0 / b);
     // Tracy Eq. I-9 (p. 326): D = k_soil d Psi / d theta (theta in g/cm3); evaluated with theta in
     // m3/m3 and Campbell's d psi / d theta = b |psi| / theta:  D = k_soil b |psi| / (rho_w theta_soil)
     soil.diffusivity = soil.conductivity * b * fabs(potential) / (1000.0 * soil.water_content);
@@ -62,7 +62,7 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
     if (isnan(conditions->soil_water_potential_J_kg))
         return result;
 
-    f64 k_soil = conditions->soil_conductivity_kg_s_m3;
+    f64 k_soil = conditions->soil_conductivity_kg_s_per_m3;
     f64 diffusivity = conditions->soil_diffusivity_m2_s;
     if (isnan(k_soil) || isnan(diffusivity))
     {
@@ -82,7 +82,7 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
                 diffusivity = 0.0;
         }
     }
-    result.soil_conductivity_kg_s_m3 = k_soil;
+    result.soil_conductivity_kg_s_per_m3 = k_soil;
     result.soil_diffusivity_m2_s = diffusivity;
 
     // r0, "the effective radius of the frog surface" (App. I); Eq. 2 uses r0 = (A_v / (2 pi))^(1/2);

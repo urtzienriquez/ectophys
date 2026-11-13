@@ -68,15 +68,15 @@ static bool is_explaining(Decision *decision)
 }
 __attribute__((format(printf, 2, 3))) static void note(Decision *decision, const char *format, ...)
 {
-    BehaviourExplanation *e = decision->memory->explanation;
-    if (e->step_count == array_count(e->steps))
+    BehaviourExplanation *explanation = decision->memory->explanation;
+    if (explanation->step_count == array_count(explanation->steps))
         return;
     LongText text;
     va_list values;
     va_start(values, format);
     vsnprintf(text.chars, sizeof(text.chars), format, values);
     va_end(values);
-    e->steps[e->step_count++] = copy_text(e->arena, text.chars);
+    explanation->steps[explanation->step_count++] = copy_text(explanation->arena, text.chars);
 }
 static LongText describe(Decision *decision, const Choice *choice)
 {

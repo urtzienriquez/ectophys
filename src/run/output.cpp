@@ -31,10 +31,10 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
 {
     const EnergyBudget *budget = deb->budget;
     const DebState *state = deb->state;
-    const DebFlows *x = deb->step;
+    const DebFlows *flows = deb->step;
     const Parameters *pars = &budget->parameters;
-    const MassBalance *m = &budget->mass_balance;
-    const DebMasses w = deb_masses(budget, state);
+    const MassBalance *balance = &budget->mass_balance;
+    const DebMasses masses = deb_masses(budget, state);
     const f64 volume = state->length_cm * state->length_cm * state->length_cm;
     const f64 per_s = deb->seconds > 0.0 ? 1.0 / deb->seconds : missing; // totals -> rates
     const f64 per_min = per_s * seconds_per_minute;
@@ -59,27 +59,28 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
         add_column(out, "litter_J", state->litter_J);
         add_column(out, "young_maturity_J", state->pregnant ? state->young_maturity_J : missing);
     }
-    add_column(out, "mass_structure_g", w.structure_g);
-    add_column(out, "mass_reserve_g", w.reserve_g);
-    add_column(out, "mass_reproduction_g", w.reproduction_g);
-    add_column(out, "mass_stomach_g", w.stomach_g);
+    add_column(out, "mass_structure_g", masses.structure_g);
+    add_column(out, "mass_reserve_g", masses.reserve_g);
+    add_column(out, "mass_reproduction_g", masses.reproduction_g);
+    add_column(out, "mass_stomach_g", masses.stomach_g);
     add_column(out, "hazard_per_d", state->hazard_per_d);
     add_column(out, "survival", state->survival);
     add_column(out, "foraging", deb->foraging ? 1.0 : 0.0);
-    add_column(out, "assimilation_W", x->assimilation_J * per_s);
-    add_column(out, "mobilisation_W", x->mobilisation_J * per_s);
-    add_column(out, "somatic_maintenance_W", x->somatic_maintenance_J * per_s);
-    add_column(out, "maturity_maintenance_W", x->maturity_maintenance_J * per_s);
-    add_column(out, "growth_W", x->growth_J * per_s);
-    add_column(out, "allocation_W", x->allocation_J * per_s);
-    add_column(out, "oxygen_ml_min", -x->mass.oxygen_mol * millilitres_per_mol_gas * per_min);
-    add_column(out, "carbon_dioxide_ml_min", x->mass.carbon_dioxide_mol * millilitres_per_mol_gas * per_min);
-    add_column(out, "water_metabolic_g_min", x->mass.water_mol * grams_per_mol_water * per_min);
+    add_column(out, "assimilation_W", flows->assimilation_J * per_s);
+    add_column(out, "mobilisation_W", flows->mobilisation_J * per_s);
+    add_column(out, "somatic_maintenance_W", flows->somatic_maintenance_J * per_s);
+    add_column(out, "maturity_maintenance_W", flows->maturity_maintenance_J * per_s);
+    add_column(out, "growth_W", flows->growth_J * per_s);
+    add_column(out, "allocation_W", flows->allocation_J * per_s);
+    add_column(out, "oxygen_ml_min", -flows->mass.oxygen_mol * millilitres_per_mol_gas * per_min);
+    add_column(out, "carbon_dioxide_ml_min", flows->mass.carbon_dioxide_mol * millilitres_per_mol_gas * per_min);
+    add_column(out, "water_metabolic_g_min", flows->mass.water_mol * grams_per_mol_water * per_min);
     add_column(out, "food_eaten_g_min",
-               x->food_eaten_J / pars->deb_mu_X * m->molar_mass_food / pars->deb_d_X * per_min);
-    add_column(out, "food_processed_dry_g_min", -x->mass.food_mol * m->molar_mass_food * per_min);
-    add_column(out, "faeces_dry_g_min", x->mass.faeces_mol * m->molar_mass_faeces * per_min);
-    add_column(out, "nitrogen_waste_g_min", x->mass.nitrogen_waste_mol * m->molar_mass_nitrogen_waste * per_min);
+               flows->food_eaten_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X * per_min);
+    add_column(out, "food_processed_dry_g_min", -flows->mass.food_mol * balance->molar_mass_food * per_min);
+    add_column(out, "faeces_dry_g_min", flows->mass.faeces_mol * balance->molar_mass_faeces * per_min);
+    add_column(out, "nitrogen_waste_g_min",
+               flows->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste * per_min);
 }
 
 static void add_node_columns(const Parameters *pars, NodeColumns *columns)
@@ -91,10 +92,10 @@ static void add_node_columns(const Parameters *pars, NodeColumns *columns)
 
 static NodeColumns node_columns(const LifeCycle *cycle)
 {
-    NodeColumns n = {};
+    NodeColumns columns = {};
     for (u64 i = 0; i < parameter_set_count(cycle); ++i)
-        add_node_columns(parameter_set(cycle, i), &n);
-    return n;
+        add_node_columns(parameter_set(cycle, i), &columns);
+    return columns;
 }
 
 // the water exchanged since the start (g)
@@ -109,7 +110,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
                          const NodeColumns *nodes, ColumnSink *out)
 {
     const f64 g_per_min = 1000.0 * seconds_per_minute; // kg/s -> g/min
-    const AbsorbedRadiation *q = &fluxes->skin.radiation;
+    const AbsorbedRadiation *radiation = &fluxes->skin.radiation;
     add_column(out, "time_s", time_s);
     add_column(out, "standard_mass_g", standard_mass_g);
     add_column(out, "temperature_core_C", fluxes->temperature_core_C);
@@ -120,12 +121,12 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "humidity_skin_percent", fluxes->skin.humidity_skin_percent);
     // heat (W): skin balance, Eq. 6 (radiation_absorbed + core_to_skin + water_to_skin =
     // longwave_emitted + convection + evaporation), then the core balance, Eq. 7
-    add_column(out, "radiation_absorbed_W", q->total_W);
-    add_column(out, "solar_direct_W", q->solar_direct_W);
-    add_column(out, "solar_scattered_W", q->solar_scattered_W);
-    add_column(out, "solar_reflected_W", q->solar_reflected_W);
-    add_column(out, "longwave_sky_W", q->longwave_sky_W);
-    add_column(out, "longwave_ground_W", q->longwave_ground_W);
+    add_column(out, "radiation_absorbed_W", radiation->total_W);
+    add_column(out, "solar_direct_W", radiation->solar_direct_W);
+    add_column(out, "solar_scattered_W", radiation->solar_scattered_W);
+    add_column(out, "solar_reflected_W", radiation->solar_reflected_W);
+    add_column(out, "longwave_sky_W", radiation->longwave_sky_W);
+    add_column(out, "longwave_ground_W", radiation->longwave_ground_W);
     add_column(out, "longwave_emitted_W", fluxes->skin.longwave_emitted_W);
     add_column(out, "convection_W", fluxes->skin.convection_W);
     add_column(out, "evaporation_W", fluxes->skin.evaporation_W);
@@ -160,7 +161,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "respiration_g_min", fluxes->respiration_kg_s * g_per_min);
     add_column(out, "uptake_g_min", fluxes->uptake_kg_s * g_per_min);
     add_column(out, "uptake_equilibrium_g_min", fluxes->uptake_equilibrium_kg_s * g_per_min);
-    add_column(out, "soil_conductivity_kg_s_m3", fluxes->soil_conductivity_kg_s_m3);
+    add_column(out, "soil_conductivity_kg_s_per_m3", fluxes->soil_conductivity_kg_s_per_m3);
     add_column(out, "soil_diffusivity_m2_s", fluxes->soil_diffusivity_m2_s);
     add_column(out, "urination_g_min", fluxes->urination_kg_s * g_per_min);
     add_column(out, "storage_g_min", fluxes->storage_kg_s * g_per_min);
