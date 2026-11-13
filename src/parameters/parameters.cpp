@@ -2,7 +2,6 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
-#include <math.h>
 #include <string.h>
 
 #include "../base/files.h"

@@ -2,7 +2,6 @@
 #include "../base/types.h"
 
 #include <assert.h>
-#include <math.h>
 
 #include "../base/arena.h"
 #include "../base/text.h"
@@ -39,14 +38,13 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     const MassBalance *balance = &budget->mass_balance;
     const DebMasses masses = deb_masses(budget, state);
     const f64 volume = state->length_cm * state->length_cm * state->length_cm;
-    const f64 per_s = deb->seconds > 0.0 ? 1.0 / deb->seconds : missing; // totals -> rates
+    const f64 per_s = deb->seconds > 0.0 ? 1.0 / deb->seconds : NAN; // totals -> rates
     const f64 per_min = per_s * seconds_per_minute;
     add_column(out, "stage", (f64)deb_stage(budget, state));
     add_column(out, "structure_cm3", volume);
     add_column(out, "length_mm", state->length_cm / pars->deb_del_M * 10.0); // L / delta_M
     add_column(out, "reserve_J", state->reserve_J);
-    add_column(out, "reserve_scaled",
-               volume > 0.0 ? state->reserve_J / (budget->reserve_density_max * volume) : missing);
+    add_column(out, "reserve_scaled", volume > 0.0 ? state->reserve_J / (budget->reserve_density_max * volume) : NAN);
     add_column(out, "maturity_J", state->maturity_J);
     add_column(out, "reproduction_J", state->reproduction_J);
     add_column(out, "stomach_J", state->stomach_J);
@@ -60,7 +58,7 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     {
         add_column(out, "pregnant", state->pregnant ? 1.0 : 0.0);
         add_column(out, "litter_J", state->litter_J);
-        add_column(out, "young_maturity_J", state->pregnant ? state->young_maturity_J : missing);
+        add_column(out, "young_maturity_J", state->pregnant ? state->young_maturity_J : NAN);
     }
     add_column(out, "mass_structure_g", masses.structure_g);
     add_column(out, "mass_reserve_g", masses.reserve_g);
@@ -104,7 +102,7 @@ static NodeColumns node_columns(const LifeCycle *cycle)
 // the water exchanged since the start (g)
 static f64 total_g(const f64 *state, s32 index)
 {
-    return state ? state[index] * 1000.0 : missing;
+    return state ? state[index] * 1000.0 : NAN;
 }
 
 static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, const Conditions *conditions,
@@ -206,9 +204,9 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     const Choice *choice = behaviour->choice;
     const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
     const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
-    add_column(out, "shade_percent", retreat || in_water ? missing : choice->place.shade_percent);
-    add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : missing);
-    add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : missing);
+    add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
+    add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : NAN);
+    add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
     // 1 normal to the sun, 2 parallel, 0 in between
     const Orientation orientation = choice->posture.orientation;
     add_column(out, "orientation",
@@ -219,8 +217,8 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "body_state", (f64)choice->posture.body_state);
     add_column(out, "active", behaviour->active ? 1.0 : 0.0);
     add_column(out, "in_water", in_water ? 1.0 : 0.0);
-    add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : missing);
-    add_column(out, "temperature_water_C", in_water ? conditions->temperature_water_C : missing);
+    add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : NAN);
+    add_column(out, "temperature_water_C", in_water ? conditions->temperature_water_C : NAN);
 }
 
 static void result_column_names(SimulationResult *result, bool with_behaviour, const DebOutput *deb,
@@ -249,7 +247,7 @@ static void append_result_row(SimulationResult *result, f64 time_s, f64 standard
 static LifeOutput life_output(const LifeAnimals *life, const EnergyBudget *budget, const DebState *state)
 {
     const bool stages = budget != 0 && life->cycle_changes;
-    return LifeOutput{stages, life->cycle->period_count > 0, stages ? (f64)life_stage(budget, state) + 1.0 : missing,
+    return LifeOutput{stages, life->cycle->period_count > 0, stages ? (f64)life_stage(budget, state) + 1.0 : NAN,
                       life->current_set >= Stage_count ? (f64)(life->current_set - Stage_count + 1) : 0.0};
 }
 

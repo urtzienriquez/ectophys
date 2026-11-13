@@ -69,7 +69,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     const LifeOutput first_life = life_output(&life, budget, &deb_state);
     // the hydration is fixed: the animal drinks at a rate when it makes it thirsty
     const bool drinking = drinks(cycle, false);
-    const DrinkingOutput drank = {missing};
+    const DrinkingOutput drank = {NAN};
     const DrinkingOutput *with_drinking = drinking ? &drank : 0;
     const NodeColumns nodes = node_columns(cycle);
     result_column_names(out, behaviour != 0, budget ? &deb_output : 0, &first_life, drinking, &nodes);
@@ -200,7 +200,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             // searched from the previous steady state
             const Fluxes fluxes =
                 fluxes_at_steady_state(animal, &inputs, &conditions, hydration, contact, &choice.posture,
-                                       temperature_core_C <= -998.0 ? missing : temperature_core_C);
+                                       temperature_core_C <= -998.0 ? NAN : temperature_core_C);
             temperature_core_C = fluxes.temperature_core_C;
             const f64 body_mass_kg = hydration * animal->standard_mass_kg;
             const bool active = behaviour ? is_active(behaviour, animal, &choice, temperature_core_C, body_mass_kg)
@@ -216,12 +216,12 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 if (active)
                     hours_active += hours;
                 const BehaviourOutput where = {&choice, retreat_depth_cm(habitat->microclimate, &choice), active};
-                append_result_row(out, t, standard_mass_g, &fluxes, &conditions, 0, missing, missing, &where,
-                                  budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
+                append_result_row(out, t, standard_mass_g, &fluxes, &conditions, 0, NAN, NAN, &where, budget ? &deb : 0,
+                                  &where_in_life, with_drinking, &nodes);
             }
             else
             {
-                append_result_row(out, conditions.time_s, standard_mass_g, &fluxes, &conditions, 0, missing, missing, 0,
+                append_result_row(out, conditions.time_s, standard_mass_g, &fluxes, &conditions, 0, NAN, NAN, 0,
                                   budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
             }
             if (budget)

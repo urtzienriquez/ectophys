@@ -2,8 +2,6 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
-#include <math.h>
-
 #include "../base/profiler.h"
 #include "../numerics/root_finding.h"
 #include "../physics/constants.h"

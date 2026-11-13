@@ -92,7 +92,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     f64 food_f = functional_response(pars, food_density(pars, &environment->rows[0], given_place));
     const DebOutput deb_output = {budget, &state, &step, 0.0, false};
     const bool drinking = with_fluxes && !same_text(pars->drinking, drinking_names[Drinking_none]);
-    const DrinkingOutput drank = {missing};
+    const DrinkingOutput drank = {NAN};
     if (with_fluxes)
     {
         NodeColumns nodes = {};
@@ -162,7 +162,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
             NodeColumns nodes = {};
             add_node_columns(pars, &nodes);
             append_result_row(out, conditions->time_s, animal->standard_mass_kg / kilograms_per_gram, &fluxes_now,
-                              conditions, 0, missing, missing, 0, budget ? &deb : 0, 0, drinking ? &drank : 0, &nodes);
+                              conditions, 0, NAN, NAN, 0, budget ? &deb : 0, 0, drinking ? &drank : 0, &nodes);
         }
         else
         {

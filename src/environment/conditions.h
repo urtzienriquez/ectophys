@@ -49,48 +49,45 @@
 #include "../base/arena.h"
 #include "../base/text.h"
 
-// a value not given
-const f64 missing = NAN;
-
 // The columns, one per member of Conditions, in the order of the members: X(member, default,
 // required), each column named as its member. The default is taken when the column is absent or
-// NA (missing = NaN, not given); a required column is needed by every run with the weather. The
+// NA (NaN: not given); a required column is needed by every run with the weather. The
 // struct below and the column definitions (conditions.cpp) are both made from this list, so they
 // cannot get out of step.
 #define CONDITIONS_COLUMNS(X)                                                                                          \
     X(time_s, 0.0, false)                                                                                              \
-    X(temperature_air_C, missing, true)                                                                                \
-    X(humidity_air_percent, missing, true)                                                                             \
-    X(wind_speed_m_s, missing, true)                                                                                   \
-    X(temperature_substrate_C, missing, false)                                                                         \
+    X(temperature_air_C, NAN, true)                                                                                    \
+    X(humidity_air_percent, NAN, true)                                                                                 \
+    X(wind_speed_m_s, NAN, true)                                                                                       \
+    X(temperature_substrate_C, NAN, false)                                                                             \
     X(pressure_Pa, 101325.0, false)                                                                                    \
-    X(radiation_absorbed_W_m2, missing, false)                                                                         \
+    X(radiation_absorbed_W_m2, NAN, false)                                                                             \
     X(solar_direct_W_m2, 0.0, false)                                                                                   \
     X(solar_scattered_W_m2, 0.0, false)                                                                                \
     X(zenith_deg, 90.0, false)                                                                                         \
-    X(longwave_sky_W_m2, missing, false)                                                                               \
-    X(longwave_ground_W_m2, missing, false)                                                                            \
+    X(longwave_sky_W_m2, NAN, false)                                                                                   \
+    X(longwave_ground_W_m2, NAN, false)                                                                                \
     X(ground_reflectivity, 0.2, false)                                                                                 \
     X(cover_fraction, 0.0, false)                                                                                      \
     X(cover_transmissivity, 0.0, false)                                                                                \
-    X(soil_water_potential_J_kg, missing, false)                                                                       \
-    X(soil_conductivity_kg_s_per_m3, missing, false)                                                                   \
-    X(soil_diffusivity_m2_s, missing, false)                                                                           \
-    X(soil_contact_start_s, missing, false)                                                                            \
-    X(substrate_conductivity_W_m_K, missing, false)                                                                    \
-    X(standard_mass_g, missing, false)                                                                                 \
-    X(hydration, missing, false)                                                                                       \
-    X(temperature_skin_C, missing, false)                                                                              \
-    X(temperature_water_C, missing, false) /* in water: the water temperature; NaN out of water */                     \
-    X(water_depth_fraction, 0.0, false)    /* in water: 0 at the surface, 1 at the bottom */                           \
-    X(submersion_depth_m, missing, false)  /* in water: the depth below the water surface (NaN = not known) */         \
-    X(deb_X, missing, false)               /* food density of the hour (NaN = deb_X_surface, ..., or deb_X) */         \
-    X(rainfall_mm, missing, false)         /* the rain and dew of the hour, */                                         \
-    X(dew_mm_h, missing, false)                                                                                        \
-    X(drinking_water_available, missing, false) /* and the water to drink where the animal is (0-1) */                 \
-    X(day_of_year, missing, false)              /* 1-365 (NaN = not given) */                                          \
-    X(temperature_core_C, missing, false)       /* mode given: the body temperature, */                                \
-    X(foraging, 1.0, false)                     /* and foraging (1) or not (0) */
+    X(soil_water_potential_J_kg, NAN, false)                                                                           \
+    X(soil_conductivity_kg_s_per_m3, NAN, false)                                                                       \
+    X(soil_diffusivity_m2_s, NAN, false)                                                                               \
+    X(soil_contact_start_s, NAN, false)                                                                                \
+    X(substrate_conductivity_W_m_K, NAN, false)                                                                        \
+    X(standard_mass_g, NAN, false)                                                                                     \
+    X(hydration, NAN, false)                                                                                           \
+    X(temperature_skin_C, NAN, false)                                                                                  \
+    X(temperature_water_C, NAN, false)  /* in water: the water temperature; NaN out of water */                        \
+    X(water_depth_fraction, 0.0, false) /* in water: 0 at the surface, 1 at the bottom */                              \
+    X(submersion_depth_m, NAN, false)   /* in water: the depth below the water surface (NaN = not known) */            \
+    X(deb_X, NAN, false)                /* food density of the hour (NaN = deb_X_surface, ..., or deb_X) */            \
+    X(rainfall_mm, NAN, false)          /* the rain and dew of the hour, */                                            \
+    X(dew_mm_h, NAN, false)                                                                                            \
+    X(drinking_water_available, NAN, false) /* and the water to drink where the animal is (0-1) */                     \
+    X(day_of_year, NAN, false)              /* 1-365 (NaN = not given) */                                              \
+    X(temperature_core_C, NAN, false)       /* mode given: the body temperature, */                                    \
+    X(foraging, 1.0, false)                 /* and foraging (1) or not (0) */
 
 #define CONDITIONS_MEMBER(member, default_value, required) f64 member;
 struct Conditions

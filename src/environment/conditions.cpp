@@ -2,17 +2,13 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
-#include <assert.h>
 #include <charconv>
-#include <math.h>
 #include <string.h>
 #include <system_error>
 
 #include "../base/files.h"
 #include "../base/numbers.h"
 #include "../base/profiler.h"
-
-const f64 infinity = INFINITY;
 
 // text without its quotes and its leading and trailing spaces, tabs and line ends, in place
 static void clean(char *text)
@@ -54,11 +50,11 @@ static TextList split(const char *line, Arena *arena)
 static f64 parse_value(const char *text)
 {
     if (!text[0] || same_text(text, "NA") || same_text(text, "NaN") || same_text(text, "nan"))
-        return missing;
+        return NAN;
     if (same_text(text, "Inf") || same_text(text, "inf"))
-        return infinity;
+        return INFINITY;
     if (same_text(text, "-Inf") || same_text(text, "-inf"))
-        return -infinity;
+        return -INFINITY;
     u64 used = 0;
     f64 value = 0.0;
     if (!read_number(text, &value, &used) || used != strlen(text))
@@ -174,7 +170,7 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
         // than the header an error (a decimal comma would shift every column after it)
         for (u64 i = 0; i < header.count; ++i)
         {
-            f64 value = missing;
+            f64 value = NAN;
             if (field <= end)
             {
                 const char *comma = field;
@@ -375,7 +371,7 @@ static Conditions missing_conditions()
 {
     Conditions conditions = {};
     for (u64 c = 0; c < array_count(column_definitions); ++c)
-        conditions.*(column_definitions[c].conditions_member) = missing;
+        conditions.*(column_definitions[c].conditions_member) = NAN;
     return conditions;
 }
 

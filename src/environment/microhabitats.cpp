@@ -316,7 +316,7 @@ static void water_conditions(Conditions *conditions, const Microclimate *climate
     if (has(&climate->deb_X_water))
         conditions->deb_X = climate->deb_X_water.values[i];
     else if (has(&climate->deb_X_surface))
-        conditions->deb_X = missing;
+        conditions->deb_X = NAN;
 }
 
 static void microclimate_conditions(Conditions *conditions, const Microclimate *climate,

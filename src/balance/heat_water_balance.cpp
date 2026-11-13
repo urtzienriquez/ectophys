@@ -2,7 +2,6 @@
 #include "../base/types.h"
 
 #include <assert.h>
-#include <math.h>
 
 #include "../deb/mass_balance.h"
 #include "../numerics/root_finding.h"
