@@ -128,10 +128,10 @@ static Microhabitat parse_microhabitat(const char *name, const Microclimate *cli
     switch (place.kind)
     {
         case MicrohabitatKind_surface:
-            if (substrate_depth_index > 0 && substrate_depth_index >= climate->open_soil.temperature_C.depth_count)
+            if (substrate_depth_index > 0 && substrate_depth_index >= climate->depths_cm.count)
             {
                 fail("substrate_soil_node must be the index of a soil depth of the microclimate (1 to %s)",
-                     count_text(climate->open_soil.temperature_C.depth_count).chars);
+                     count_text(climate->depths_cm.count).chars);
                 return {};
             }
             place.soil_depth_index = substrate_depth_index;
@@ -143,6 +143,8 @@ static Microhabitat parse_microhabitat(const char *name, const Microclimate *cli
             char what[128];
             snprintf(what, sizeof(what), "microhabitat %s", name);
             place.soil_depth_index = find_soil_depth_index(climate, depth, what);
+            if (failed())
+                return {};
             if (place.shaded_ground && !shaded_ground_available(climate))
                 return {};
             break;
