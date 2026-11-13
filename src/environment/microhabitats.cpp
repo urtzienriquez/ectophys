@@ -179,8 +179,8 @@ static void check_shade(const Microclimate *climate, f64 shade)
 }
 
 // The members a microclimate gives the conditions of a place at hour i. Each kind of place writes
-// its own; the caller starts from the defaults (conditions_of_place) or from a row of unset
-// members (place_environment, to know which columns there are).
+// its own; the caller starts from the defaults (conditions_of_place) or from missing values
+// (place_environment: the columns with a value are those the microclimate gives).
 
 static void surface_conditions(Conditions *conditions, const Microclimate *climate, u64 i, f64 shade_wanted,
                                u64 substrate_depth_index)
@@ -332,7 +332,6 @@ static void microclimate_conditions(Conditions *conditions, const Microclimate *
 inline EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
                                             WaterProperties water_properties, Arena *arena)
 {
-    EnvironmentColumns environment = {};
     if (place->microhabitat.kind == MicrohabitatKind_surface)
         check_shade(climate, place->shade_percent);
     if (place->microhabitat.kind == MicrohabitatKind_water &&
@@ -340,16 +339,18 @@ inline EnvironmentColumns place_environment(const Microclimate *climate, const P
         fail("water_depth_fraction must be between 0 and 1: %g", place->water_depth_fraction);
     if (failed())
         return {};
-    const Conditions unset = unset_conditions();
-    for (u64 i = 0; i < climate_hour_count(climate); ++i)
+    // every hour from missing conditions: the columns the microclimate gives are those with a value
+    const u64 hours = climate_hour_count(climate);
+    Conditions *rows = push_array(arena, Conditions, hours);
+    const Conditions none_given = missing_conditions();
+    for (u64 i = 0; i < hours; ++i)
     {
-        Conditions conditions = unset;
-        microclimate_conditions(&conditions, climate, water_properties, place, i);
+        rows[i] = none_given;
+        microclimate_conditions(&rows[i], climate, water_properties, place, i);
         if (failed())
             return {};
-        append_set_columns(&environment, &conditions, arena);
     }
-    return environment;
+    return columns_with_values(rows, hours, arena);
 }
 
 static Habitat make_habitat(const Microclimate *microclimate, WaterProperties water_properties, Arena *arena)

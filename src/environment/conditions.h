@@ -169,10 +169,11 @@ static Conditions conditions_with_defaults();
 // What is not given (NaN) takes its default, and a missing ground temperature the air's, as in
 // an environment table.
 static void fill_defaults(Conditions *conditions);
-// Conditions whose every member is unset (a NaN that no calculation makes), to tell which members
-// a calculation sets; and the set members of a row appended to columns, named as their columns.
-static Conditions unset_conditions();
-static void append_set_columns(EnvironmentColumns *columns, const Conditions *row, Arena *arena);
+// The conditions with every member missing, for a calculation that writes only some of them.
+static Conditions missing_conditions();
+// The columns of rows that have a value (not NaN) in at least one row, named as their columns and in
+// the order of the column definitions, NaN where a row is missing; in the arena.
+static EnvironmentColumns columns_with_values(const Conditions *rows, u64 row_count, Arena *arena);
 
 // The environment of a run: one row of conditions per time, and the times again, contiguous for
 // conditions_at(); in the arena it is made in.

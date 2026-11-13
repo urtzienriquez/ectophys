@@ -373,32 +373,34 @@ static void fill_defaults(Conditions *conditions)
         conditions->temperature_substrate_C = conditions->temperature_air_C;
 }
 
-// a quiet NaN with a payload (the bytes of "unset"): arithmetic makes NaNs without one
-const u64 unset_bits = 0x7ff8756e73657400;
-static Conditions unset_conditions()
+static Conditions missing_conditions()
 {
-    f64 unset = 0.0;
-    memcpy(&unset, &unset_bits, sizeof(unset));
     Conditions conditions = {};
     for (u64 c = 0; c < array_count(column_definitions); ++c)
-        conditions.*(column_definitions[c].conditions_member) = unset;
+        conditions.*(column_definitions[c].conditions_member) = missing;
     return conditions;
 }
 
-static void append_set_columns(EnvironmentColumns *columns, const Conditions *row, Arena *arena)
+static EnvironmentColumns columns_with_values(const Conditions *rows, u64 row_count, Arena *arena)
 {
+    EnvironmentColumns columns = {};
     for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
-        const f64 value = row->*(column_definitions[c].conditions_member);
-        u64 bits = 0;
-        memcpy(&bits, &value, sizeof(bits));
-        if (bits == unset_bits)
+        const ColumnDefinition *definition = &column_definitions[c];
+        bool has_value = false;
+        for (u64 i = 0; i < row_count && !has_value; ++i)
+            has_value = !isnan(rows[i].*(definition->conditions_member));
+        if (!has_value)
             continue;
-        EnvironmentColumn *column = named_column(columns, column_definitions[c].name);
+        EnvironmentColumn *column = named_column(&columns, definition->name);
         if (!column)
-            return;
-        append(arena, &column->list, value);
+            return {};
+        f64 *values = push_array(arena, f64, row_count);
+        for (u64 i = 0; i < row_count; ++i)
+            values[i] = rows[i].*(definition->conditions_member);
+        column->list = {values, row_count, row_count};
     }
+    return columns;
 }
 
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s)
