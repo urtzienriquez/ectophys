@@ -37,8 +37,8 @@ eyes_open_max_C = 34                      # to the voluntary maximum
 water_potential = specific_hydration
 water_potential_full_J_kg = -707
 specific_hydration_per_J_kg = 0.000304
-uptake_conductance_warm = 0               # no liquid uptake through the skin
-uptake_conductance_cold = 0
+uptake_conductance_warm_kg_s_per_m4 = 0   # no liquid uptake through the skin
+uptake_conductance_cold_kg_s_per_m4 = 0
 hydration_lethal = 0.65
 
 # ---- behaviour (only with thermo- or hydroregulation) ----

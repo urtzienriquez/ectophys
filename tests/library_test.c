@@ -98,10 +98,13 @@ static int give_csv(EctophysCall *call, const char *path)
     return 1;
 }
 
-/* the result as the command line writes it: a header, numbers with 10 significant digits, NA */
-static void write_csv(const EctophysCall *call, const char *path)
+/* the result as the command line writes it: a header, numbers with 10 significant digits,
+ * texts as they are, NA */
+static int write_csv(const EctophysCall *call, const char *path)
 {
     FILE *file = fopen(path, "wb");
+    if (!file)
+        return 0;
     const uint64_t columns = ectophys_result_columns(call), rows = ectophys_result_rows(call);
     double *table = malloc(columns * rows * sizeof(double));
     for (uint64_t j = 0; j < columns; ++j)
@@ -117,7 +120,12 @@ static void write_csv(const EctophysCall *call, const char *path)
             const double value = table[j * rows + i];
             if (j)
                 fprintf(file, ",");
-            if (isnan(value))
+            if (ectophys_result_is_text(call, j))
+            {
+                const char *text = ectophys_result_text(call, j, i);
+                fprintf(file, "%s", text ? text : "NA");
+            }
+            else if (isnan(value))
                 fprintf(file, "NA");
             else
                 fprintf(file, "%.10g", value);
@@ -126,6 +134,7 @@ static void write_csv(const EctophysCall *call, const char *path)
     }
     free(table);
     fclose(file);
+    return 1;
 }
 
 int main(int argc, char **argv)
@@ -144,8 +153,24 @@ int main(int argc, char **argv)
     expect(ectophys_result_rows(call) > 0 && ectophys_result_columns(call) > 0, "a run has rows and columns");
     expect(ectophys_result_info_count(call) > 0 && strcmp(ectophys_result_info_name(call, 0), "mode") == 0,
            "the run information starts with the mode");
-    write_csv(call, argv[2]);
+    expect(ectophys_result_is_text(call, 0) && strcmp(ectophys_result_name(call, 0), "date") == 0,
+           "the first column is the date, a text");
+    expect(write_csv(call, argv[2]), "the output file is written");
     ectophys_end(call);
+
+    /* many runs at once: each keeps its own result or error */
+    EctophysCall *calls[3] = {ectophys_begin(), ectophys_begin(), ectophys_begin()};
+    give_csv(calls[0], argv[1]);
+    ectophys_parameter(calls[1], "standard_mass_g", "-1");
+    give_csv(calls[1], argv[1]);
+    give_csv(calls[2], argv[1]);
+    ectophys_parameter(calls[2], "standard_mass_g", "8");
+    expect(ectophys_run_calls(calls, 3, 2) == 1, "of three runs on two threads, one fails");
+    expect(ectophys_result_rows(calls[0]) > 0 && ectophys_result_rows(calls[2]) > 0, "the others have their results");
+    expect(strcmp(ectophys_error(calls[1]), "") != 0 && strcmp(ectophys_error(calls[0]), "") == 0,
+           "the error is the failed run's only");
+    for (int i = 0; i < 3; ++i)
+        ectophys_end(calls[i]);
 
     /* an error is kept, every later function does nothing, and the call ends without a leak */
     call = ectophys_begin();

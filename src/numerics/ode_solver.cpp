@@ -36,8 +36,8 @@ const f64 rodas_state_difference = 1.0e-6;
 // To Rosenbrock at the boundary (tested every 15 steps); a switch back within 30 steps doubles
 // the wait (up to 960), one that pays resets it.
 const f64 to_implicit_above = 3.0;
-const s32 explicit_steps_between_tests = 15;
-const s32 most_explicit_steps_between_tests = 960;
+const s32 first_explicit_steps_between_tests = 15;
+const s32 max_explicit_steps_between_tests = 960;
 // To Dormand-Prince when explicit steps would be cheaper for 15 steps in a row: Rosenbrock costs
 // 6 + m + 1 evaluations (m columns of J, df/dt), so when h |lambda| < 3.3 (6 + m + 1) / 6
 const f64 stability_boundary = 3.3;
@@ -76,7 +76,7 @@ static void start_at_base(OdeIntegrator *integrator, f64 h)
             return; // f is all an explicit step needs
     }
     time_rate_for(integrator, h);
-    integrator->h_factorised = 0.0; // must be factorised again
+    integrator->step_factorised = 0.0; // must be factorised again
 }
 
 static void compute_jacobian(OdeIntegrator *integrator)
@@ -125,7 +125,7 @@ static f64 fastest_rate(OdeIntegrator *integrator)
         v[c] = 1.0;
     }
     f64 rate = 0.0;
-    for (s32 iteration = 0; iteration < 20; ++iteration)
+    for (u64 iteration = 0; iteration < 20; ++iteration)
     {
         // w = J v scaled: J_rc sc_c / sc_r (same eigenvalues)
         for (u64 r = 0; r < m; ++r)
@@ -154,7 +154,6 @@ static void switch_method(OdeIntegrator *integrator, IntegrationMethod method)
 {
     integrator->method = method;
     integrator->implicit_steps = integrator->short_implicit_steps = 0;
-    ++integrator->method_switches;
     integrator->needs_start = true;
 }
 
@@ -177,8 +176,8 @@ static void choose_method(OdeIntegrator *integrator, f64 stiffness)
     {
         const bool paid = integrator->implicit_steps > 2 * implicit_steps_to_switch;
         integrator->explicit_steps_between_tests =
-            paid ? explicit_steps_between_tests
-                 : minimum(2 * integrator->explicit_steps_between_tests, most_explicit_steps_between_tests);
+            paid ? first_explicit_steps_between_tests
+                 : minimum(2 * integrator->explicit_steps_between_tests, max_explicit_steps_between_tests);
         switch_method(integrator, IntegrationMethod_dormand_prince);
     }
 }
@@ -192,7 +191,7 @@ static void time_rate_for(OdeIntegrator *integrator, f64 h)
     evaluate(integrator, t + h, integrator->state, rates);
     for (u64 i = 0; i < integrator->state_count; ++i)
         integrator->time_rate[i] = (rates[i] - integrator->rates[i]) / h;
-    integrator->h_time_rate = h;
+    integrator->step_time_rate = h;
 }
 
 static f64 attempt(OdeIntegrator *integrator, f64 h)
@@ -291,11 +290,11 @@ static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h)
     const f64 t = integrator->base_time;
     const u64 n = integrator->state_count, m = integrator->coupled_count;
     // df/dt again for another step size
-    if (h != integrator->h_time_rate)
+    if (h != integrator->step_time_rate)
         time_rate_for(integrator, h);
     // factorised once per step size
     TemporaryMemory temporary = begin_temporary_memory(integrator->arena);
-    if (h != integrator->h_factorised)
+    if (h != integrator->step_factorised)
     {
         f64 *matrix = push_array(integrator->arena, f64, m * m);
         for (u64 r = 0; r < m; ++r)
@@ -306,9 +305,10 @@ static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h)
                     (r == c ? 1.0 / (gamma * h) : 0.0) - integrator->jacobian[integrator->coupled[r] * m + c];
             }
         }
+        integrator->step_factorised = 0.0; // the old factors are overwritten: none until this succeeds
         lu_factorise(&integrator->implicit_matrix, matrix, m);
         if (!failed()) // singular: factorised again at the next step size
-            integrator->h_factorised = h;
+            integrator->step_factorised = h;
     }
     f64 *coupled_k = push_array(integrator->arena, f64, m); // coupled states of a stage
     f64 *k1 = integrator->k[0], *k2 = integrator->k[1], *k3 = integrator->k[2], *k4 = integrator->k[3],
@@ -370,7 +370,7 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
     integrator.arena = arena;
     integrator.new_state = true;
     integrator.needs_start = true;
-    integrator.explicit_steps_between_tests = 15;
+    integrator.explicit_steps_between_tests = first_explicit_steps_between_tests;
     integrator.derivatives = derivatives;
     integrator.stop_condition = stop_condition;
     integrator.data = data;
@@ -379,13 +379,18 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
     integrator.state_count = state_count;
     memcpy(integrator.state, initial_state, state_count * sizeof(f64));
     integrator.base_time = start_time;
-    integrator.step = minimum(integrator.options.initial_step_s, integrator.options.maximum_step_s);
+    integrator.step = minimum(integrator.options.initial_step, integrator.options.max_step);
     // automatic starts explicit
     integrator.method = integrator.options.method == IntegrationMethod_rosenbrock ? IntegrationMethod_rosenbrock
                                                                                   : IntegrationMethod_dormand_prince;
     const u64 n = state_count;
     if (integrator.options.method != IntegrationMethod_dormand_prince)
     {
+        if (integrator.options.coupled_state_count > n)
+        {
+            fail("coupled_states: more than the %d states", (s32)n);
+            return {};
+        }
         integrator.coupled_count = integrator.options.coupled_state_count;
         memcpy(integrator.coupled, integrator.options.coupled_states, integrator.coupled_count * sizeof(u64));
         if (integrator.coupled_count == 0)
@@ -396,12 +401,12 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
         for (u64 c = 0; c < integrator.coupled_count; ++c)
         {
             const u64 j = integrator.coupled[c];
-            if (j >= n)
+            if (j >= n || integrator.is_coupled[j])
             {
-                fail("coupled_states: no such state");
+                fail("coupled_states: no such state, or a state given twice");
                 return {};
             }
-            integrator.is_coupled[j] = 1;
+            integrator.is_coupled[j] = true;
         }
     }
     return integrator;
@@ -409,7 +414,7 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
 
 static void restart_step(OdeIntegrator *integrator)
 {
-    integrator->step = minimum(integrator->options.initial_step_s, integrator->options.maximum_step_s);
+    integrator->step = minimum(integrator->options.initial_step, integrator->options.max_step);
 }
 
 static void set_state(OdeIntegrator *integrator, const f64 *state)
@@ -420,9 +425,11 @@ static void set_state(OdeIntegrator *integrator, const f64 *state)
     integrator->needs_start = true;
 }
 
-static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
+static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
 {
     TimeBlock("ode solver");
+    if (failed()) // an error before the call is not that of a trial step (taken below)
+        return {};
     if (integrator->new_state)
     {
         if (integrator->stop_condition(integrator->data, integrator->state) < 0.0)
@@ -431,7 +438,7 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
         // dormand_prince: f at the base point now
         if (integrator->method == IntegrationMethod_dormand_prince)
         {
-            start_at_base(integrator, target - integrator->time);
+            start_at_base(integrator, target_time - integrator->time);
             if (failed())
                 return {};
             integrator->needs_start = false;
@@ -440,20 +447,21 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
     f64 *h = &integrator->step;
     bool first_attempt = true;                            // first step after a target
     char last_failure[sizeof(global_error.message)] = {}; // of a trial step whose derivatives failed
-    while (target - integrator->time > integrator->options.time_tolerance_s)
+    while (target_time - integrator->time > integrator->options.time_tolerance)
     {
-        if (++integrator->accepted_steps + integrator->rejected_steps > integrator->options.maximum_steps)
+        if (++integrator->accepted_steps + integrator->rejected_steps > integrator->options.max_step_count)
         {
             fail("integration exceeded the maximum number of steps");
             return {};
         }
-        *h = minimum(*h, integrator->options.maximum_step_s);
+        *h = minimum(*h, integrator->options.max_step);
         // the first step after a target is halved: the inputs change slope at the hourly rows
-        if (first_attempt && integrator->method == IntegrationMethod_dormand_prince && *h < target - integrator->time)
+        if (first_attempt && integrator->method == IntegrationMethod_dormand_prince &&
+            *h < target_time - integrator->time)
             *h *= 0.5;
         first_attempt = false;
-        const bool shortened = *h >= target - integrator->time;
-        const f64 step_size = shortened ? target - integrator->time : *h;
+        const bool shortened = *h >= target_time - integrator->time;
+        const f64 step_size = shortened ? target_time - integrator->time : *h;
         if (integrator->needs_start)
         {
             start_at_base(integrator, step_size);
@@ -476,7 +484,7 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
             ++integrator->rejected_steps;
             // rejected: h_new = h max(0.2, 0.9 err^(-1/q)), q the order of the error estimate
             *h = step_size * maximum(0.2, 0.9 * pow(norm, exponent));
-            if (*h < integrator->options.minimum_step_s)
+            if (*h < integrator->options.min_step)
             {
                 fail("integration step size fell below the minimum%s%s%s", last_failure[0] ? " (" : "", last_failure,
                      last_failure[0] ? ")" : "");
@@ -498,7 +506,7 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
             memcpy(inside, integrator->trial, n * sizeof(f64));
             s32 retained = 0;     // +1: low retained, -1: high retained
             f64 inaccurate = 0.0; // error norm of a trial step that failed the error control
-            for (s32 i = 0; i < 50 && high - low > 1.0e-6 * step_size; ++i)
+            for (u64 i = 0; i < 50 && high - low > 1.0e-6 * step_size; ++i)
             {
                 f64 trial_size = high - high_value * (high - low) / (high_value - low_value);
                 if (!(trial_size > low && trial_size < high))
@@ -543,7 +551,7 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
                 --integrator->accepted_steps;
                 ++integrator->rejected_steps;
                 *h = step_size * maximum(0.2, 0.9 * pow(inaccurate, exponent));
-                if (*h < integrator->options.minimum_step_s)
+                if (*h < integrator->options.min_step)
                 {
                     fail("integration step size fell below the minimum, locating an event%s%s%s",
                          last_failure[0] ? " (" : "", last_failure, last_failure[0] ? ")" : "");
@@ -559,7 +567,7 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
             integrator->needs_start = true;
             return IntegrationOutcome_event;
         }
-        integrator->time = shortened ? target : integrator->time + step_size;
+        integrator->time = shortened ? target_time : integrator->time + step_size;
         memcpy(integrator->state, integrator->trial, integrator->state_count * sizeof(f64));
         integrator->base_time = integrator->time;
         // accepted: h_new = h min(5, max(0.2, 0.9 err^(-1/q)))
@@ -587,6 +595,6 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target)
         // after a shortened step, grow from the step the error control asked for
         *h = shortened ? maximum(*h, step_size * factor) : step_size * factor;
     }
-    integrator->time = target;
+    integrator->time = target_time;
     return IntegrationOutcome_reached_target;
 }

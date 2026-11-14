@@ -1,0 +1,353 @@
+#include "microclimate_input.h"
+#include "../base/types.h"
+#include "../base/errors.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "../base/numbers.h"
+#include "../base/text.h"
+#include "conditions.h"
+
+// The names of the values (struct Microclimate): the food density of each kind of place
+// (deb_X_<kind>, in the order of the kinds), the others, and the sides' after their side.
+#define DEB_X_NAME(type, kind) "deb_X_" #kind,
+const char *const deb_X_names[] = {MICROHABITAT_KIND_VALUES(DEB_X_NAME)};
+#undef DEB_X_NAME
+// clang-format off
+const char *const climate_names[] = {
+    "shade_min_percent", "shade_max_percent", "solar_global_W_m2", "zenith_deg", "elevation_m",
+    "ground_reflectivity", "diffuse_fraction", "depths_cm", "temperature_water_profile_C", "water_depth_cm",
+    "water_ice_m", "rainfall_mm", "dew_mm_h", "drinking_water_available", "day_of_year", "hour", "date_s", "deb_X",
+};
+// clang-format on
+// the soil's Campbell hydraulics, one value per depth (the order of the fields of CampbellSoil)
+const char *const campbell_soil_names[] = {"soil_air_entry_J_kg", "soil_campbell_b",
+                                           "soil_saturated_conductivity_kg_s_per_m3", "soil_bulk_density_Mg_m3",
+                                           "soil_mineral_density_Mg_m3"};
+const char *const climate_sides[] = {"open", "shaded"};
+const char *const side_weather_names[] = {"temperature_air_C", "humidity_air_percent", "wind_speed_m_s",
+                                          "temperature_sky_C"};
+const char *const side_soil_names[] = {"soil_temperature_C", "soil_air_humidity_percent", "soil_water_potential_J_kg",
+                                       "soil_thermal_conductivity_W_m_K"};
+
+static bool name_in_list(const char *name, const char *const *names, u64 count)
+{
+    for (u64 i = 0; i < count; ++i)
+        if (same_text(names[i], name))
+            return true;
+    return false;
+}
+
+static bool is_climate_value(const char *name)
+{
+    if (name_in_list(name, deb_X_names, array_count(deb_X_names)) ||
+        name_in_list(name, climate_names, array_count(climate_names)) ||
+        name_in_list(name, campbell_soil_names, array_count(campbell_soil_names)))
+        return true;
+    for (u64 s = 0; s < array_count(climate_sides); ++s)
+    {
+        const u64 length = strlen(climate_sides[s]);
+        if (strncmp(name, climate_sides[s], length) != 0 || name[length] != '_')
+            continue;
+        const char *element = name + length + 1;
+        if (name_in_list(element, side_weather_names, array_count(side_weather_names)) ||
+            name_in_list(element, side_soil_names, array_count(side_soil_names)))
+            return true;
+    }
+    return false;
+}
+
+static void add_climate_value(ClimateValues *given, const char *name, const f64 *numbers, u64 rows, u64 columns,
+                              Arena *arena)
+{
+    if (!is_climate_value(name))
+        return;
+    // every value is a finite number, but the food and the water to drink may be missing in an
+    // hour (NaN: as when not given), and the food unlimited (Inf)
+    const bool is_food = strncmp(name, "deb_X", 5) == 0;
+    const bool may_be_missing = is_food || same_text(name, "drinking_water_available");
+    for (u64 i = 0; i < rows * columns; ++i)
+    {
+        const f64 number = numbers[i];
+        if (!(isfinite(number) || (may_be_missing && isnan(number)) || (is_food && number == INFINITY)))
+        {
+            fail("microclimate: %s must be a finite number: %g in value %s", name, number, count_text(i + 1).chars);
+            return;
+        }
+    }
+    for (u64 i = 0; i < given->count; ++i)
+    {
+        if (same_text(given->values[i].name, name))
+        {
+            fail("microclimate: %s given twice", name);
+            return;
+        }
+    }
+    if (given->count == array_count(given->values))
+    {
+        fail("microclimate: at most %d values", (s32)array_count(given->values));
+        return;
+    }
+    ClimateValue *value = &given->values[given->count++];
+    value->name = copy_text(arena, name);
+    value->values = copy_numbers(arena, numbers, rows * columns).values;
+    value->rows = rows;
+    value->columns = columns;
+}
+
+// ---- the microclimate, from its values ----
+
+static const ClimateValue *climate_value(const ClimateValues *given, const char *name)
+{
+    for (u64 i = 0; i < given->count; ++i)
+        if (same_text(given->values[i].name, name))
+            return &given->values[i];
+    return 0;
+}
+
+// the values of a name, every one (none when it was not given)
+static Numbers climate_numbers(const ClimateValues *given, const char *name)
+{
+    const ClimateValue *value = climate_value(given, name);
+    if (!value)
+        return {};
+    Numbers numbers = {value->values, value->rows * value->columns};
+    return numbers;
+}
+
+// a table with one row per hour and one column per node (none when it was not given)
+static DepthTable climate_depth_table(const ClimateValues *given, const char *name)
+{
+    const ClimateValue *value = climate_value(given, name);
+    if (!value)
+        return {};
+    DepthTable table = {};
+    table.values = value->values;
+    table.depth_count = value->columns;
+    table.hour_count = value->rows;
+    return table;
+}
+
+static f64 climate_number(const ClimateValues *given, const char *name)
+{
+    const ClimateValue *value = climate_value(given, name);
+    if (!value || value->rows * value->columns != 1)
+    {
+        fail("microclimate: %s needs one number", name);
+        return NAN;
+    }
+    return value->values[0];
+}
+
+// the name of an element of one side of the microclimate (open or shaded), in text
+static const char *microclimate_element_name(char *text, u64 size, const char *side, const char *element)
+{
+    snprintf(text, size, "%s_%s", side, element);
+    return text;
+}
+
+// a vector of the microclimate with one value per hour (or none, when it may be absent)
+static bool check_hourly(const Numbers *values, const char *name, u64 hours, bool needed)
+{
+    if (values->count == hours || (!needed && values->count == 0))
+        return true;
+    fail("microclimate: %s needs one value per hour (%s), not %s", name, count_text(hours).chars,
+         count_text(values->count).chars);
+    return false;
+}
+
+// a soil table of the microclimate with one row per hour and one column per depth (or none)
+static bool check_soil_table(const DepthTable *table, const char *name, u64 hours, u64 depths, bool needed)
+{
+    if ((table->hour_count == hours && table->depth_count == depths) || (!needed && table->depth_count == 0))
+        return true;
+    fail("microclimate: %s needs one row per hour (%s) and one column per depth of depths_cm (%s), not %s x %s", name,
+         count_text(hours).chars, count_text(depths).chars, count_text(table->hour_count).chars,
+         count_text(table->depth_count).chars);
+    return false;
+}
+
+static Microclimate microclimate_from_values(const ClimateValues *given)
+{
+    Microclimate climate = {};
+    climate.shade_min_percent = climate_numbers(given, "shade_min_percent");
+    climate.shade_max_percent = climate_numbers(given, "shade_max_percent");
+    climate.solar_global_W_m2 = climate_numbers(given, "solar_global_W_m2");
+    climate.zenith_deg = climate_numbers(given, "zenith_deg");
+    climate.elevation_m = climate_number(given, "elevation_m");
+    climate.ground_reflectivity = climate_number(given, "ground_reflectivity");
+    climate.diffuse_fraction = climate_number(given, "diffuse_fraction");
+    if (failed())
+        return {};
+    climate.depths_cm = climate_numbers(given, "depths_cm");
+    const u64 hours = climate.solar_global_W_m2.count, depths = climate.depths_cm.count;
+    if (hours == 0 || depths == 0)
+    {
+        fail("microclimate: solar_global_W_m2 and depths_cm need at least one value");
+        return {};
+    }
+    // the pond (optional): water temperature at evenly spaced depth fractions (hour x point) and depth
+    climate.temperature_water_profile_C = climate_depth_table(given, "temperature_water_profile_C");
+    climate.water_depth_cm = climate_numbers(given, "water_depth_cm");
+    climate.water_ice_m = climate_numbers(given, "water_ice_m");
+    const DepthTable *pond = &climate.temperature_water_profile_C;
+    if (pond->depth_count > 0 && pond->hour_count != hours)
+    {
+        fail("microclimate: temperature_water_profile_C needs one row per hour (%s), not %s", count_text(hours).chars,
+             count_text(pond->hour_count).chars);
+        return {};
+    }
+    if ((climate.water_depth_cm.count > 0 || climate.water_ice_m.count > 0) && pond->depth_count == 0)
+    {
+        fail("microclimate: water_depth_cm and water_ice_m need the water temperatures of the pond "
+             "(temperature_water_profile_C)");
+        return {};
+    }
+    // the food density per hour, everywhere and of each kind of place (optional)
+    climate.deb_X = climate_numbers(given, "deb_X");
+    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
+        climate.deb_X_by_kind[kind] = climate_numbers(given, deb_X_names[kind]);
+        if (!check_hourly(&climate.deb_X_by_kind[kind], deb_X_names[kind], hours, false))
+            return {};
+    }
+    // drinking (optional): the rain of the hour, the dew fall and the water to drink given; and
+    // the calendar (optional)
+    climate.rainfall_mm = climate_numbers(given, "rainfall_mm");
+    climate.dew_mm_h = climate_numbers(given, "dew_mm_h");
+    climate.drinking_water_available = climate_numbers(given, "drinking_water_available");
+    climate.day_of_year = climate_numbers(given, "day_of_year");
+    climate.hour = climate_numbers(given, "hour");
+    climate.date_s = climate_numbers(given, "date_s");
+    if (!check_hourly(&climate.water_depth_cm, "water_depth_cm", hours, false) ||
+        !check_hourly(&climate.water_ice_m, "water_ice_m", hours, false) ||
+        !check_hourly(&climate.deb_X, "deb_X", hours, false) ||
+        !check_hourly(&climate.rainfall_mm, "rainfall_mm", hours, false) ||
+        !check_hourly(&climate.dew_mm_h, "dew_mm_h", hours, false) ||
+        !check_hourly(&climate.drinking_water_available, "drinking_water_available", hours, false) ||
+        !check_hourly(&climate.day_of_year, "day_of_year", hours, false) ||
+        !check_hourly(&climate.hour, "hour", hours, false) || !check_hourly(&climate.date_s, "date_s", hours, false))
+        return {};
+    // the soil's hydraulics (optional): one value per depth
+    Numbers *const hydraulics[] = {&climate.campbell_soil.air_entry_J_kg, &climate.campbell_soil.campbell_b,
+                                   &climate.campbell_soil.saturated_conductivity_kg_s_per_m3,
+                                   &climate.campbell_soil.bulk_density_Mg_m3,
+                                   &climate.campbell_soil.mineral_density_Mg_m3};
+    for (u64 i = 0; i < array_count(hydraulics); ++i)
+    {
+        *hydraulics[i] = climate_numbers(given, campbell_soil_names[i]);
+        if (hydraulics[i]->count != 0 && hydraulics[i]->count != depths)
+        {
+            fail("microclimate: %s needs one value per depth of depths_cm (%s), not %s", campbell_soil_names[i],
+                 count_text(depths).chars, count_text(hydraulics[i]->count).chars);
+            return {};
+        }
+    }
+    if (!check_hourly(&climate.zenith_deg, "zenith_deg", hours, true) ||
+        !check_hourly(&climate.shade_min_percent, "shade_min_percent", hours, true) ||
+        !check_hourly(&climate.shade_max_percent, "shade_max_percent", hours, true))
+        return {};
+    for (u64 side_index = 0; side_index < array_count(climate_sides); ++side_index)
+    {
+        const char *side = climate_sides[side_index];
+        SurfaceWeather *weather = &(side_index == 0 ? climate.open : climate.shaded);
+        SoilProfile *soil = &(side_index == 0 ? climate.open_soil : climate.shaded_soil);
+        char name[64]; // the element of the side, as open_temperature_air_C
+        Numbers *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
+                                            &weather->wind_speed_m_s, &weather->temperature_sky_C};
+        DepthTable *const soil_tables[] = {&soil->temperature_C, &soil->humidity_air_percent,
+                                           &soil->water_potential_J_kg, &soil->thermal_conductivity_W_m_K};
+        // the open side is needed, the shaded one optional; of the soil, only the temperature
+        const bool needed = side_index == 0;
+        for (u64 i = 0; i < array_count(weather_columns); ++i)
+        {
+            microclimate_element_name(name, sizeof(name), side, side_weather_names[i]);
+            *weather_columns[i] = climate_numbers(given, name);
+            if (!check_hourly(weather_columns[i], name, hours, needed))
+                return {};
+        }
+        for (u64 i = 0; i < array_count(soil_tables); ++i)
+        {
+            microclimate_element_name(name, sizeof(name), side, side_soil_names[i]);
+            *soil_tables[i] = climate_depth_table(given, name);
+            if (!check_soil_table(soil_tables[i], name, hours, depths, needed && i == 0))
+                return {};
+        }
+    }
+    return climate;
+}
+
+// ---- a microclimate folder (the command line) ----
+
+static const char *folder_file(const char *folder, const char *file, Arena *arena)
+{
+    const u64 size = strlen(folder) + 1 + strlen(file) + 1;
+    char *path = push_array(arena, char, size);
+    snprintf(path, size, "%s/%s", folder, file);
+    return path;
+}
+
+static bool can_open_file(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return false;
+    fclose(file);
+    return true;
+}
+
+// every column of a CSV file of the folder as a value of its own: rows values, one column
+static void add_csv_columns(ClimateValues *given, const char *path, Arena *arena)
+{
+    const EnvironmentColumns columns = read_csv_columns(path, 0, "microclimate", arena);
+    for (u64 j = 0; j < columns.count && !failed(); ++j)
+    {
+        const EnvironmentColumn *column = &columns.columns[j];
+        add_climate_value(given, column->name, column->list.values, column->list.count, 1, arena);
+    }
+}
+
+// a CSV file of the folder as one table named after it: a row per hour, a column per node,
+// stored column after column
+static void add_csv_table(ClimateValues *given, const char *name, const char *path, Arena *arena)
+{
+    const EnvironmentColumns columns = read_csv_columns(path, 0, "microclimate", arena);
+    if (failed() || columns.count == 0)
+        return;
+    const u64 rows = columns.columns[0].list.count, nodes = columns.count;
+    f64 *values = push_array(arena, f64, rows * nodes);
+    for (u64 j = 0; j < nodes; ++j)
+        for (u64 i = 0; i < rows; ++i)
+            values[j * rows + i] = columns.columns[j].list.values[i];
+    add_climate_value(given, name, values, rows, nodes, arena);
+}
+
+static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
+{
+    ClimateValues given = {};
+    // the hourly values, the numbers of the site and the soil depths: a column each
+    const char *const column_files[] = {"climate.csv", "site.csv", "depths_cm.csv"};
+    for (u64 f = 0; f < array_count(column_files) && !failed(); ++f)
+        add_csv_columns(&given, folder_file(folder, column_files[f], arena), arena);
+    // the tables, each in its file when given: the soil of each side, and the pond
+    char name[64];
+    for (u64 s = 0; s < array_count(climate_sides); ++s)
+    {
+        for (u64 i = 0; i < array_count(side_soil_names) && !failed(); ++i)
+        {
+            microclimate_element_name(name, sizeof(name), climate_sides[s], side_soil_names[i]);
+            char file[96];
+            snprintf(file, sizeof(file), "%s.csv", name);
+            const char *path = folder_file(folder, file, arena);
+            if (can_open_file(path))
+                add_csv_table(&given, name, path, arena);
+        }
+    }
+    const char *pond = folder_file(folder, "temperature_water_profile_C.csv", arena);
+    if (!failed() && can_open_file(pond))
+        add_csv_table(&given, "temperature_water_profile_C", pond, arena);
+    if (failed())
+        return {};
+    return given;
+}

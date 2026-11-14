@@ -21,7 +21,7 @@ struct Posture
     Orientation orientation;
     u64 body_state;
 };
-static Posture default_posture(const Parameters *pars, const ModelOptions *opts);
+static Posture default_posture(const ModelOptions *opts);
 // the orientation in the output, as NicheMapR's POSTURE: 1 normal to the sun, 2 parallel, 0 in between
 static f64 posture_code(Orientation orientation)
 {

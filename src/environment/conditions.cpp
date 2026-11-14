@@ -11,7 +11,7 @@
 #include "../base/profiler.h"
 
 // text without its quotes and its leading and trailing spaces, tabs and line ends, in place
-static void clean(char *text)
+static void clean_csv_field(char *text)
 {
     u64 kept = 0;
     for (const char *c = text; *c; ++c)
@@ -31,7 +31,7 @@ static void clean(char *text)
 
 // the fields of a line, cleaned, in the arena (a line that ends with a comma ends with an empty
 // field)
-static TextList split(const char *line, Arena *arena)
+static TextList split_csv_line(const char *line, Arena *arena)
 {
     TextList items = split_text(arena, line, ',');
     const u64 length = strlen(line);
@@ -43,11 +43,11 @@ static TextList split(const char *line, Arena *arena)
         items.texts = texts;
     }
     for (u64 i = 0; i < items.count; ++i)
-        clean((char *)items.texts[i]);
+        clean_csv_field((char *)items.texts[i]);
     return items;
 }
 
-static f64 parse_value(const char *text)
+static f64 csv_value(const char *text)
 {
     if (!text[0] || same_text(text, "NA") || same_text(text, "NaN") || same_text(text, "nan"))
         return NAN;
@@ -67,7 +67,7 @@ static f64 parse_value(const char *text)
 
 // the value of the field [begin, end): a plain number read directly; anything else (NA, Inf,
 // quotes, spaces) cleaned in a copy and read by parse_value
-static f64 parse_field(const char *begin, const char *end)
+static f64 read_csv_field(const char *begin, const char *end)
 {
     f64 value;
     const std::from_chars_result read = std::from_chars(begin, end, value);
@@ -90,8 +90,8 @@ static f64 parse_field(const char *begin, const char *end)
         fail("environment: a field with an unmatched quote (a quoted field may not hold a comma): %s", text);
         return {};
     }
-    clean(text);
-    return parse_value(text);
+    clean_csv_field(text);
+    return csv_value(text);
 }
 
 // The definition of a column ectophys knows (no data): its name, the member of Conditions it
@@ -109,45 +109,36 @@ struct ColumnDefinition
 const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER)};
 #undef COLUMN_OF_MEMBER
 
-// whether the name is a column ectophys knows
-static bool is_known_column(const char *name)
+static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(const char *name), const char *what,
+                                           Arena *arena)
 {
-    for (u64 c = 0; c < array_count(column_definitions); ++c)
-        if (same_text(column_definitions[c].name, name))
-            return true;
-    return false;
-}
-
-inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_time, bool needs_weather, Arena *arena)
-{
-    TimeBlock("read environment");
     const char *text = 0;
     u64 size = 0;
     if (!read_entire_file(csv_path, arena, &text, &size))
     {
-        fail("cannot open environment file: %s", csv_path);
+        fail("cannot open %s file: %s", what, csv_path);
         return {};
     }
     if (size == 0)
     {
-        fail("environment file is empty");
+        fail("%s file is empty: %s", what, csv_path);
         return {};
     }
     const char *at = text, *const text_end = text + size;
     const char *header_end = end_of_line(at, text_end, &at);
-    const TextList header = split(copy_part(arena, text, (u64)(header_end - text)), arena);
-    // the known columns of the header; the fields of the others are not read
+    const TextList header = split_csv_line(copy_part(arena, text, (u64)(header_end - text)), arena);
+    // the columns of the header that are kept; the fields of the others are not read
     EnvironmentColumns data = {};
     F64List **column_of_field = push_array(arena, F64List *, header.count); // the column of each field, or 0
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
         const char *name = header.texts[name_index];
         column_of_field[name_index] = 0;
-        if (!is_known_column(name))
+        if (keep && !keep(name))
             continue;
         if (given_column(&data, name))
         {
-            fail("environment column given twice: %s", name);
+            fail("%s column given twice: %s", what, name);
             return {};
         }
         EnvironmentColumn *column = named_column(&data, name);
@@ -177,18 +168,18 @@ inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_
                 while (comma < end && *comma != ',')
                     ++comma;
                 if (column_of_field[i])
-                    value = parse_field(field, comma);
+                    value = read_csv_field(field, comma);
                 field = comma + 1;
             }
             if (column_of_field[i])
                 append(arena, column_of_field[i], value);
         }
         if (field <= end)
-            fail("environment: a line with more fields than the header: %.*s", (s32)(end - visible), visible);
+            fail("%s: a line with more fields than the header: %.*s", what, (s32)(end - visible), visible);
         if (failed())
             return {};
     }
-    return environment_table(&data, needs_time, needs_weather, arena);
+    return data;
 }
 
 static EnvironmentTable environment_table(const EnvironmentColumns *data, bool needs_time, bool needs_weather,
@@ -196,7 +187,7 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
 {
     EnvironmentTable table = {};
     // the number of rows is that of the known columns given; unknown columns are ignored
-    u64 n = 0;
+    u64 row_count = 0;
     bool first = true;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
@@ -213,30 +204,30 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
         }
         if (first)
         {
-            n = found->list.count;
+            row_count = found->list.count;
             first = false;
         }
-        else if (found->list.count != n)
+        else if (found->list.count != row_count)
         {
             fail("environment columns differ in length: %s", definition->name);
             return {};
         }
     }
-    if (n == 0)
+    if (row_count == 0)
     {
         fail("environment has no rows");
         return {};
     }
-    Conditions *rows = push_array(arena, Conditions, n);
-    for (u64 i = 0; i < n; ++i)
+    Conditions *rows = push_array(arena, Conditions, row_count);
+    for (u64 i = 0; i < row_count; ++i)
         rows[i] = {};
     table.rows = rows;
-    table.row_count = n;
+    table.row_count = row_count;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
         const ColumnDefinition *definition = &column_definitions[c];
         const EnvironmentColumn *found = given_column(data, definition->name);
-        for (u64 i = 0; i < n; ++i)
+        for (u64 i = 0; i < row_count; ++i)
         {
             f64 value = definition->default_value;
             if (found)
@@ -247,9 +238,12 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
                     fail("missing value in required column %s", definition->name);
                     return {};
                 }
-                if (!isfinite(value) && needs_time && same_text(definition->name, "time_s"))
+                // the weather and the time are finite (Inf has a meaning elsewhere: unlimited food, ...)
+                const bool is_time = needs_time && same_text(definition->name, "time_s");
+                if ((isinf(value) && (definition->required || is_time)) || (isnan(value) && is_time))
                 {
-                    fail("time_s must be a finite number in every row");
+                    fail("environment: %s must be a finite number: %g in row %s", definition->name, value,
+                         count_text(i + 1).chars);
                     return {};
                 }
                 if (isnan(value))
@@ -258,9 +252,10 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
             rows[i].*(definition->conditions_member) = value;
         }
     }
-    for (u64 conditions_index = 0; conditions_index < n; ++conditions_index)
+    for (u64 conditions_index = 0; conditions_index < row_count; ++conditions_index)
     {
         Conditions *conditions = &rows[conditions_index];
+        // NaN passes: mode given needs no weather
         if (conditions->humidity_air_percent < 0.0 || conditions->humidity_air_percent > 100.0)
         {
             fail("humidity_air_percent must be between 0 and 100: %g in row %s", conditions->humidity_air_percent,
@@ -278,14 +273,14 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
             conditions->temperature_substrate_C = conditions->temperature_air_C;
         }
     }
-    f64 *times = push_array(arena, f64, n);
-    for (u64 i = 0; i < n; ++i)
+    f64 *times = push_array(arena, f64, row_count);
+    for (u64 i = 0; i < row_count; ++i)
         times[i] = rows[i].time_s;
     table.times.values = times;
-    table.times.count = n;
+    table.times.count = row_count;
     if (needs_time)
     {
-        for (u64 i = 1; i < n; ++i)
+        for (u64 i = 1; i < row_count; ++i)
         {
             if (!(rows[i].time_s > rows[i - 1].time_s))
             {
@@ -300,14 +295,14 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
 static TimeInterval find_time_interval(const Numbers *times, f64 time_s)
 {
     assert(times->count > 0);
-    const u64 n = times->count;
-    if (n == 1 || time_s <= times->values[0])
-        return {0, TimePosition_first_row};
-    if (time_s >= times->values[n - 1])
-        return {n - 1, TimePosition_last_row};
+    const u64 time_count = times->count;
+    if (time_count == 1 || time_s <= times->values[0])
+        return {0, false};
+    if (time_s >= times->values[time_count - 1])
+        return {time_count - 1, false};
     // first row with time_s >= the requested time
-    const u64 upper = 1 + first_not_below(times->values + 1, n - 2, time_s);
-    return {upper, TimePosition_between};
+    const u64 upper = 1 + first_not_below(times->values + 1, time_count - 2, time_s);
+    return {upper, true};
 }
 
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s)
@@ -334,13 +329,16 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
         result.*conditions_member = value;
     }
     result.time_s = time_s;
-    // the water to drink holds over the hour that starts at the row (not interpolated)
+    // the water to drink holds over the hour that starts at the row (not interpolated), and so
+    // does the hour of the day (23 h is followed by 0 h)
     result.drinking_water_available = weight < 1.0 ? a->drinking_water_available : b->drinking_water_available;
+    result.hour = weight < 1.0 ? a->hour : b->hour;
     result.day_of_year = weight < 1.0 ? a->day_of_year : b->day_of_year; // and so does the day
     return result;
 }
 
-// the conditions of a row with every column at its default
+// the conditions of a row with every column at its default (default_conditions, below: the start
+// of the conditions of a place, microhabitats.cpp)
 static Conditions default_conditions_of_columns()
 {
     Conditions conditions = {};
@@ -349,11 +347,6 @@ static Conditions default_conditions_of_columns()
     return conditions;
 }
 const Conditions default_conditions = default_conditions_of_columns();
-
-static Conditions conditions_with_defaults()
-{
-    return default_conditions;
-}
 
 static void fill_defaults(Conditions *conditions)
 {
@@ -400,7 +393,7 @@ static EnvironmentColumns columns_with_values(const Conditions *rows, u64 row_co
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s)
 {
     const TimeInterval interval = find_time_interval(&table->times, time_s);
-    if (interval.position != TimePosition_between)
+    if (!interval.between)
         return table->rows[interval.upper];
     return interpolate_conditions(&table->rows[interval.upper - 1], &table->rows[interval.upper], time_s);
 }

@@ -4,7 +4,7 @@
 \alias{body_geometry}
 \title{Body geometry}
 \usage{
-body_geometry(parameters, standard_mass_g = NULL)
+body_geometry(parameters = model_parameters(), standard_mass_g = NULL)
 }
 \arguments{
 \item{parameters}{the animal, model_parameters().}

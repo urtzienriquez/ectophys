@@ -8,7 +8,7 @@ Performance gives the rules that keep the model fast.
 ## Data and functions
 
 - Every type is a struct with public fields, built by a function named `make_...`, `read_...` or
-  `default_...` (`make_animal()`, `read_environment_table()`, `default_parameters()`). The work
+  `default_...` (`make_animal()`, `read_csv_columns()`, `default_parameters()`). The work
   is done by functions that take the data they need, `fluxes(&animal, &inputs, &conditions, ...)`;
   no struct has a member function.
 - What the parameters fix (the animal, its behaviour rules, the energy budget's constants) is
@@ -26,7 +26,15 @@ Performance gives the rules that keep the model fast.
 - Parameters and locals are named for what they are, the same in the declaration and the
   definition, not by one letter: `budget`, `decision`, `hour_state`, and `pars` and `opts` for
   the parameters and the options (struct fields keep `parameters` and `options`). A symmetric
-  pair stays `a` and `b`, and the state of an integration `y`.
+  pair stays `a` and `b`, and the state of an integration `y`. A symbol of a cited equation or
+  algorithm keeps its letter, so that the code can be read against the source: Brent's `a` to
+  `e`, the step `h` of an integrator, DEB's `e` and `g`, Tracy's `k` and `J`, the indices `c`,
+  `h`, `o`, `n` of a chemical composition.
+- The names the user writes and reads (parameters, settings, environment conditions, the columns
+  of tables and outputs) carry their unit like any other quantity (`standard_mass_g`,
+  `drinking_rate_per_h`, `uptake_conductance_warm_kg_s_per_m4`). The exception is the
+  parameters of the energy budget, `deb_` plus their symbol in Add-my-Pet, in its units, so
+  that an entry maps one to one.
 - A quantity is named as the columns are, quantity then place then unit (`temperature_air_C`,
   `humidity_skin_percent`, `vapour_density_air`), and a field with a unit carries it
   (`total_area_m2`, `initial_step_s`, `start_time_s`).
@@ -56,7 +64,8 @@ Performance gives the rules that keep the model fast.
 - The C library through its C headers (`<math.h>`, `<stdio.h>`, `<string.h>`), its functions
   without `std::` (`sqrt`, `isnan`, `fprintf`), and `NAN` and `INFINITY` for the special values.
   The machine code is the same as with `<cmath>`. Of the C++ library the model keeps only
-  `<charconv>`, for the numbers of the CSV files (section The C++ that stays).
+  `<charconv>`, for the numbers of the CSV files, and `<thread>`, for many runs at once
+  (section The C++ that stays).
 - The small functions that replace `<algorithm>` are in `base/types.h`: `minimum` and `maximum`
   (for f64, s32 and u64; they compare as `std::min` and `std::max` do, so a NaN gives the same
   result), `swap`, `first_not_below` (a bisection, as `std::lower_bound`) and `sort_increasing`
@@ -81,12 +90,12 @@ Performance gives the rules that keep the model fast.
   `run/` only put the topics together, hour by hour, and `run/output.cpp` writes the columns.
   A rule used in two places is one function (`within_voluntary_limits` for `is_active` and
   `forages`).
-- Every function is `static`. A function that the command line or the library does not use is
-  `inline` instead, since an unused `static` function draws the compiler's warning:
-  `read_parameter_file`, `describe_parameters`, `read_environment_table`, `print_profile` and
-  `run_simulation` from a table and `error_message` are the command line's;
-  `place_environment`, `parse_stage`, `run_simulation` from a microclimate and
-  `clear_error` are the library's. No namespaces: the shared library is built with
+- Every function is `static`. The modules hold what the command line and the library both use;
+  what only one of them uses is in its own file (`apps/main.cpp`: the life cycle file, a batch;
+  `apps/ectophys.cpp`), since an unused `static` function draws the compiler's warning. Left
+  `inline` for that reason: `describe_parameters` (the command line's `.info`) and
+  `print_profile` (the profiler's), and the small helpers of `base/types.h` (`minimum`,
+  `maximum`, ...), which not every file uses. No namespaces: the shared library is built with
   `-fvisibility=hidden` and shows only the functions of `ectophys.h` (`ECTOPHYS_API`), so no
   name can clash with another library loaded beside it.
 - Includes: only what a file uses and its own header does not include. First its own header (in
@@ -239,9 +248,10 @@ Performance gives the rules that keep the model fast.
 - `fail()` is marked cold, so the paths to it stay out of the way of the code that runs; the
   state of the errors is one per thread, so that runs on two threads keep their errors apart.
 - Errors reach `main`, which prints them, and the C library, which keeps them in the call:
-  each of its functions clears the state of the thread at its start (`clear_error()`), and at
+  each of its functions clears the state of the thread at its start (`enter_call()`), and at
   its end takes an error out with `take_error()` into the call, whose later functions then do
-  nothing and return 1. `main` prints `error_message()`; the R interface raises the call's
+  nothing and return 1. `main` takes the error out with `take_error()` and prints it (a batch,
+  for each call that failed, with its line); the R interface raises the call's
   error as an R error, after it has ended the call. Nothing throws or catches.
 - Asserts check the code's own invariants (sizes, brackets, interpolation weights); the
   release builds compile them out (the command line's with `-DNDEBUG`, and R's, whose compiler
@@ -344,7 +354,10 @@ Performance gives the rules that keep the model fast.
 - The rule for libraries: the C library, and our own code where a measurement shows it faster
   (the vapour pressure's polynomial, `physics/powers.h`). Of the C++ library only `<charconv>`
   stays, for the numbers of the CSV files, because it is measurably faster than `strtod` and
-  `snprintf` (section Speed decisions).
+  `snprintf` (section Speed decisions), and `<thread>`, which runs many calls at once
+  (`base/threads.h`, for `ectophys_run_calls` and the command line's batch); the model has no
+  state but the error of each thread, so the threads share nothing. A thread that cannot start
+  throws (`std::system_error`): the one `catch` of the code does its work on the calling thread.
 - Not used: containers (`std::vector`, `std::map`, `std::array`, `std::pair`), `std::string`,
   streams, `<algorithm>` (`base/types.h`), `<chrono>` (`clock_gettime`). They were replaced
   step by step with identical results; new code does not bring them back.

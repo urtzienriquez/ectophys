@@ -3,6 +3,16 @@
 # The environments are CSV files in data/ (made once by make_reference.R from NicheMapR),
 # so the tests themselves need only this repository.
 
+# values of any kind split by kind: list(parameters, settings, environment), each a named list
+values_by_kind <- function(values) {
+  table <- model_values()
+  kind <- stats::setNames(table$kind, table$name)[names(values)]
+  unknown <- names(values)[is.na(kind)]
+  if (length(unknown) > 0) stop("unknown name(s): ", paste(unknown, collapse = ", "), call. = FALSE)
+  lapply(c(parameters = "parameters", settings = "settings", environment = "environment"),
+         function(k) values[kind == k])
+}
+
 read_environment <- function(name) utils::read.csv(file.path(test_dir, "data", name))
 
 # the hours `rows` of a microclimate (as r/R/ectophys.R prepares it for the model)
@@ -455,7 +465,7 @@ test_cases <- function() {
 # a case: a run in its mode, or one of the two calculations that are not runs
 run_case <- function(case) {
   # the values of a case are of the three kinds: the animal, the run and the environment
-  values <- .values_by_kind(case$values)
+  values <- values_by_kind(case$values)
   parameters <- model_parameters(case$preset, values$parameters)
   settings <- do.call(model_settings, values$settings)
   conditions <- values$environment
@@ -469,11 +479,16 @@ run_case <- function(case) {
   if (!is.null(case$life)) {
     # a life cycle: the parameters of the case, changed at each stage and period
     periods <- lapply(case$life$periods, function(period) {
-      model_period(period$values, stages = period$stages, day_of_year = period$day_of_year, hours = period$hours)
+      model_period(period$values, stages = period$stages, days = period$day_of_year, hours = period$hours)
     })
     parameters <- do.call(model_life_cycle, c(list(parameters), case$life$stages, list(periods = periods)))
-    return(.run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
-                         case$microclimate, day_of_year = case$life$day_of_year))
+    # the days of the periods: the environment's day_of_year
+    environment <- case$environment
+    microclimate <- case$microclimate
+    if (!is.null(microclimate)) microclimate$day_of_year <- case$life$day_of_year
+    if (!is.null(environment)) environment$day_of_year <- case$life$day_of_year
+    return(.run_ectophys(environment, parameters, model_settings(settings, mode = case$mode), conditions,
+                         microclimate))
   }
   .run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
                 case$microclimate)

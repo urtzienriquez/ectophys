@@ -77,7 +77,7 @@ struct TextBuilder
     u64 length, capacity;
 };
 // room for count more characters and the 0
-static void reserve(TextBuilder *builder, u64 count)
+static void reserve_text(TextBuilder *builder, u64 count)
 {
     if (builder->length + count + 1 > builder->capacity)
     {
@@ -94,7 +94,7 @@ static void reserve(TextBuilder *builder, u64 count)
 }
 static void append_part(TextBuilder *builder, const char *text, u64 count)
 {
-    reserve(builder, count);
+    reserve_text(builder, count);
     memcpy(builder->chars + builder->length, text, count);
     builder->length += count;
     builder->chars[builder->length] = 0;
@@ -113,7 +113,7 @@ __attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *bui
     va_end(values);
     if (length > 0)
     {
-        reserve(builder, (u64)length);
+        reserve_text(builder, (u64)length);
         vsnprintf(builder->chars + builder->length, (u64)length + 1, format, again);
         builder->length += (u64)length;
     }
@@ -127,38 +127,40 @@ static TextBuilder make_text_builder(Arena *arena)
     return builder;
 }
 
-// text without its leading and trailing spaces, tabs and line ends, copied into the arena
+// a space, tab or line end (the whitespace of every text read)
+static bool is_space(char character)
+{
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\v' ||
+           character == '\f';
+}
+
+// text without its leading and trailing whitespace, copied into the arena
 static const char *trimmed(Arena *arena, const char *text)
 {
     const char *first = text;
-    while (*first == ' ' || *first == '\t' || *first == '\r' || *first == '\n')
+    while (is_space(*first))
         ++first;
     const char *end = first + strlen(first);
-    while (end > first && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n'))
+    while (end > first && is_space(end[-1]))
         --end;
     return copy_part(arena, first, (u64)(end - first));
-}
-
-static bool is_space(char c)
-{
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
 }
 
 // the words of text, separated by spaces, tabs or line ends, in the arena
 static TextList split_words(Arena *arena, const char *text)
 {
     TextList words = {push_array(arena, const char *, strlen(text) / 2 + 1), 0};
-    const char *c = text;
+    const char *at = text;
     for (;;)
     {
-        while (is_space(*c))
-            ++c;
-        if (*c == 0)
+        while (is_space(*at))
+            ++at;
+        if (*at == 0)
             break;
-        const char *start = c;
-        while (*c && !is_space(*c))
-            ++c;
-        words.texts[words.count++] = copy_part(arena, start, (u64)(c - start));
+        const char *start = at;
+        while (*at && !is_space(*at))
+            ++at;
+        words.texts[words.count++] = copy_part(arena, start, (u64)(at - start));
     }
     return words;
 }

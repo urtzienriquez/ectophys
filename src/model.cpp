@@ -18,6 +18,7 @@
 #include "parameters/parameters.cpp"
 #include "environment/conditions.cpp"
 #include "environment/microhabitats.cpp"
+#include "environment/microclimate_input.cpp"
 #include "deb/mass_balance.cpp"
 #include "deb/energy_budget.cpp"
 #include "deb/reproduction.cpp"

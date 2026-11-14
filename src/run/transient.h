@@ -8,6 +8,6 @@
 #include "../animal/life_cycle.h"
 #include "simulation.h"
 
-static void run_transient(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *out);
+static void run_transient(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result);
 
 #endif

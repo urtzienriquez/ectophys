@@ -10,22 +10,47 @@
 #include "../physics/constants.h"
 #include "../physics/radiation.h"
 
-static f64 retreat_depth_cm(const Microclimate *climate, const Choice *choice)
+static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate *climate, const Animal *animal,
+                                        bool active)
 {
-    return choice->place.microhabitat.kind == MicrohabitatKind_retreat
-               ? climate->depths_cm.values[choice->place.microhabitat.soil_depth_index]
-               : NAN;
+    BehaviourOutput where = {};
+    where.choice = choice;
+    where.retreat_depth_cm = choice->place.microhabitat.kind == MicrohabitatKind_retreat
+                                 ? climate->depths_cm.values[choice->place.microhabitat.soil_depth_index]
+                                 : NAN;
+    where.active = active;
+    where.microhabitat = microhabitat_name(&choice->place.microhabitat, climate);
+    where.body_state = animal->options.body_states[choice->posture.body_state].name;
+    return where;
 }
 
-static void add_column(ColumnSink *out, const char *name, f64 value)
+// a column of a kind: its name in the header, its cell in a row
+static void add_cell(ColumnSink *out, const char *name, ColumnKind kind, f64 cell)
 {
     if (out->header_into)
     {
-        assert(out->header_into->column_count < array_count(out->header_into->columns));
-        out->header_into->columns[out->header_into->column_count++] = name;
+        SimulationResult *header = out->header_into;
+        assert(header->column_count < array_count(header->columns));
+        header->column_kinds[header->column_count] = kind;
+        header->columns[header->column_count++] = name;
     }
     if (out->row_into)
-        append(out->row_into->arena, &out->row_into->cells, value);
+        append(out->row_into->arena, &out->row_into->cells, cell);
+}
+static void add_column(ColumnSink *out, const char *name, f64 value)
+{
+    add_cell(out, name, ColumnKind_number, value);
+}
+static void add_text_column(ColumnSink *out, const char *name, const char *text)
+{
+    add_cell(out, name, ColumnKind_text, out->row_into ? text_code(out->row_into, text) : 0.0);
+}
+// the calendar of a row: the date (when the environment has dates), the day of the year and the hour
+static void calendar_columns(const Conditions *conditions, ColumnSink *out)
+{
+    add_cell(out, "date", ColumnKind_date, conditions->date_s);
+    add_column(out, "day_of_year", conditions->day_of_year);
+    add_column(out, "hour", conditions->hour);
 }
 
 // state, wet masses, and the mean powers and mass fluxes of the interval that ended at the row
@@ -75,7 +100,7 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     add_column(out, "allocation_W", flows->allocation_J * per_s);
     add_column(out, "oxygen_ml_min", -flows->mass.oxygen_mol * millilitres_per_mol_gas * per_min);
     add_column(out, "carbon_dioxide_ml_min", flows->mass.carbon_dioxide_mol * millilitres_per_mol_gas * per_min);
-    add_column(out, "water_metabolic_g_min", flows->mass.water_mol * grams_per_mol_water * per_min);
+    add_column(out, "water_metabolic_g_min", flows->mass.water_mol * molar_mass_water / kilograms_per_gram * per_min);
     add_column(out, "food_eaten_g_min",
                flows->food_eaten_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X * per_min);
     add_column(out, "food_processed_dry_g_min", -flows->mass.food_mol * balance->molar_mass_food * per_min);
@@ -112,6 +137,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
 {
     const f64 g_per_min = 1000.0 * seconds_per_minute; // kg/s -> g/min
     const AbsorbedRadiation *radiation = &fluxes->skin.radiation;
+    calendar_columns(conditions, out);
     add_column(out, "time_s", time_s);
     add_column(out, "standard_mass_g", standard_mass_g);
     add_column(out, "temperature_core_C", fluxes->temperature_core_C);
@@ -181,8 +207,8 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
         add_column(out, "drinking_g_min", fluxes->drinking_kg_s * g_per_min);
         add_column(out, "drinking_g", drinking->total_g);
     }
-    add_column(out, "heat_transfer_W_m2_K", fluxes->skin.convection.heat_transfer_coefficient);
-    add_column(out, "mass_transfer_m_s", fluxes->skin.convection.mass_transfer_coefficient);
+    add_column(out, "heat_transfer_W_m2_K", fluxes->skin.convection.heat_transfer_coefficient_W_m2_K);
+    add_column(out, "mass_transfer_m_s", fluxes->skin.convection.mass_transfer_coefficient_m_s);
     add_column(out, "reynolds", fluxes->skin.convection.reynolds);
     add_column(out, "time_constant_min", fluxes->time_constant_s / seconds_per_minute);
     add_column(out, "temperature_air_C", conditions->temperature_air_C);
@@ -196,20 +222,20 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
         deb_columns(deb, out);
     }
     if (life && life->has_stage_column)
-        add_column(out, "life_stage", life->stage);
+        add_text_column(out, "life_stage", life->stage);
     if (life && life->has_period_column)
-        add_column(out, "period", life->period);
+        add_text_column(out, "period", life->period);
     if (!behaviour)
         return;
     const Choice *choice = behaviour->choice;
     const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
     const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
+    add_text_column(out, "microhabitat", behaviour->microhabitat.chars);
     add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
     add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : NAN);
     add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
     add_column(out, "orientation", posture_code(choice->posture.orientation));
-    // index in body_states, 0 the usual body
-    add_column(out, "body_state", (f64)choice->posture.body_state);
+    add_text_column(out, "body_state", behaviour->body_state);
     add_column(out, "active", behaviour->active ? 1.0 : 0.0);
     add_column(out, "in_water", in_water ? 1.0 : 0.0);
     add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : NAN);
@@ -220,7 +246,7 @@ static void result_column_names(SimulationResult *result, bool with_behaviour, c
                                 const LifeOutput *life, bool with_drinking, const NodeColumns *nodes)
 {
     const Choice choice = {};
-    const BehaviourOutput behaviour = {&choice, 0.0, false};
+    const BehaviourOutput behaviour = {&choice, 0.0, false, {}, ""};
     const DrinkingOutput drinking = {0.0};
     const Fluxes no_fluxes = {};
     const Conditions no_conditions = {};
@@ -242,13 +268,39 @@ static void append_result_row(SimulationResult *result, f64 time_s, f64 standard
 static LifeOutput life_output(const LifeAnimals *life, const EnergyBudget *budget, const DebState *state)
 {
     const bool stages = budget != 0 && life->cycle_changes;
-    return LifeOutput{stages, life->cycle->period_count > 0, stages ? (f64)life_stage(budget, state) + 1.0 : NAN,
-                      life->current_set >= Stage_count ? (f64)(life->current_set - Stage_count + 1) : 0.0};
+    return LifeOutput{stages, life->cycle->period_count > 0, stages ? stage_names[life_stage(budget, state)] : "",
+                      life->current_set >= Stage_count ? life->cycle->periods[life->current_set - Stage_count].name
+                                                       : ""};
+}
+
+static void option_columns(const BehaviourExplanation::Predicted *option, const Microclimate *climate,
+                           const Animal *animal, bool chosen, ColumnSink *out)
+{
+    const PredictedChoice none = {};
+    const PredictedChoice *predicted = option ? &option->option : &none;
+    const Choice *choice = &predicted->choice;
+    const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
+    const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
+    add_text_column(out, "step", option ? option->step : "");
+    add_text_column(out, "microhabitat", microhabitat_name(&choice->place.microhabitat, climate).chars);
+    add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
+    add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : NAN);
+    add_column(out, "orientation", posture_code(choice->posture.orientation));
+    add_text_column(out, "body_state", animal->options.body_states[choice->posture.body_state].name);
+    add_column(out, "temperature_predicted_C", predicted->temperature_predicted_C);
+    add_column(out, "temperature_steady_C", predicted->temperature_steady_C);
+    add_column(out, "hydration_predicted", predicted->hydration_predicted);
+    // the threshold rules have no targets, so no shortfalls
+    const bool targets = animal->options.behaviour_active != BehaviourActive_thresholds;
+    add_column(out, "temperature_shortfall_C", targets ? predicted->temperature_shortfall_C : NAN);
+    add_column(out, "hydration_shortfall", targets ? predicted->hydration_shortfall : NAN);
+    add_column(out, "chosen", chosen ? 1.0 : 0.0);
 }
 
 static void budget_columns(const DebOutput *deb, const Conditions *conditions, f64 food_f, ColumnSink *out)
 {
     const f64 correction = temperature_correction(deb->budget, conditions->temperature_core_C);
+    calendar_columns(conditions, out);
     add_column(out, "time_s", conditions->time_s);
     add_column(out, "temperature_core_C", conditions->temperature_core_C);
     add_column(out, "temperature_correction", correction);

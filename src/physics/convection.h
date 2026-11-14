@@ -11,8 +11,8 @@
 #include "../base/types.h"
 
 #include "../animal/geometry.h"
-#include "../parameters/options.h"
 #include "../environment/conditions.h"
+#include "../parameters/options.h"
 #include "../parameters/parameters.h"
 #include "air_properties.h"
 
@@ -20,25 +20,23 @@
 // 14, 15). L is the shape's convection length (L_sv for allometric with Tracy's correlations).
 struct ConvectionCoefficients
 {
-    f64 heat_transfer_coefficient; // h_c, W / (m2 K)
-    f64 mass_transfer_coefficient; // h_D, m / s
-    f64 reynolds;                  // Re
-    f64 nusselt;                   // Nu
-    f64 sherwood;                  // Sh
+    f64 heat_transfer_coefficient_W_m2_K; // h_c, W / (m2 K)
+    f64 mass_transfer_coefficient_m_s;    // h_D, m / s
+    f64 reynolds;                         // Re
 };
 // The parts independent of skin temperature, so solving Eq. 6 for T_s only recomputes free
 // convection.
 struct ConvectionInputs
 {
     f64 temperature_air_C;
-    f64 length_m;                 // convection length L, m
-    f64 reynolds;                 // Re
-    f64 prandtl;                  // Pr
-    f64 cube_root_prandtl;        // Pr^(1/3)
-    f64 colburn;                  // (Sc / Pr)^(1/3)
-    f64 grashof_per_K;            // Gr / |T_s - T_a|
-    f64 thermal_conductivity;     // of air, k_a, W / (m K)
-    f64 water_vapour_diffusivity; // D_a, m2 / s
+    f64 length_m;                      // convection length L, m
+    f64 reynolds;                      // Re
+    f64 prandtl;                       // Pr
+    f64 cube_root_prandtl;             // Pr^(1/3)
+    f64 colburn;                       // (Sc / Pr)^(1/3)
+    f64 grashof_per_K;                 // Gr / |T_s - T_a|
+    f64 thermal_conductivity_W_m_K;    // of air, k_a, W / (m K)
+    f64 water_vapour_diffusivity_m2_s; // D_a, m2 / s
     f64 forced_nusselt;
     f64 forced_sherwood;
     bool mixed;                  // mixed free and forced convection

@@ -13,15 +13,18 @@ model_environment(...)
 an object of class ectophys_environment: list(data, conditions).
 }
 \description{
-The first argument is what to start from: a NicheMapR micro output (runs with behaviour
-need one), an environment data frame (the columns of src/environment/conditions.h) or
-another model_environment() object; nothing = only the conditions, for run_deb(). The
-other arguments are the conditions it does not give (model_values("environment")), name =
-value or lists of them; each one value or, where it changes in time, one per hour (food
-deb_X..., water to drink drinking_water_available, the pond: a run of aquaclim,
-run_aqua(), whose water and ice are taken from it, or measured water temperatures as
-temperature_water_profile_C, water_depth_cm and water_ice_m). The soil hydraulic
-parameters of a micro output are taken from it unless given.
+The first argument is what to start from: a microclimate (a NicheMapR micro output, or a
+folder written by write_model_input()), with which the animal has its places, behaviour and
+pond (the habitat route); an environment data frame (the columns of
+src/environment/conditions.h), one place (the table route); or another model_environment()
+object; nothing = only the conditions, for run_deb(). The other arguments are the
+conditions it does not give (model_values("environment")), name = value or lists of them;
+each one value or, where it changes in time, one per hour (food deb_X..., water to drink
+drinking_water_available, the pond: a run of aquaclim, run_aqua(), whose water and ice are
+taken from it, or measured water temperatures as temperature_water_profile_C,
+water_depth_cm and water_ice_m). The soil's hydraulic parameters of a micro output are
+taken from it at every depth (the place's depth applies), unless given (then at every
+depth).
 }
 \examples{
 \dontrun{

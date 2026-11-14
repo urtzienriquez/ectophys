@@ -21,7 +21,7 @@ struct ErrorState
 };
 static thread_local ErrorState global_error;
 
-// records the first error since clear_error(), printf-formatted; cold, so that its path stays out
+// records the first error since it was cleared (take_error()), printf-formatted; cold, so that its path stays out
 // of the way of the code that runs
 __attribute__((cold, noinline, format(printf, 1, 2))) static void fail(const char *format, ...)
 {
@@ -47,20 +47,11 @@ __attribute__((cold, noinline, format(printf, 1, 2))) static void add_to_error(c
     vsnprintf(global_error.message + used, sizeof(global_error.message) - used, format, values);
     va_end(values);
 }
-// the message of the error, until it is cleared (the command line's)
-inline const char *error_message()
-{
-    return global_error.message;
-}
-// copies the message of the error into text (of size bytes), and clears the error
+// copies the message of the error into text (of size bytes), and clears the error (the end of a
+// call, of the library or of the command line)
 static void take_error(char *text, u64 size)
 {
     snprintf(text, size, "%s", global_error.message);
-    global_error = {};
-}
-// clears the error (R's, at the start of each call)
-inline void clear_error()
-{
     global_error = {};
 }
 

@@ -5,23 +5,23 @@
 //   larva     E_Hb <= E_H < E_Hj (with deb_E_Hj > 0; amphibians: the aquatic larva)
 //   juvenile  E_Hj (or E_Hb) <= E_H < E_Hp
 //   adult     E_H >= E_Hp
-// Periods are hours of the microclimate with other parameters, optionally limited to some
-// stages. Every hour the animal is the first period that holds, otherwise its stage; the
-// state carries over. All sets share the settings, the environment conditions and deb_*
-// but deb_K: one budget runs through the life.
+// Periods are hours of the environment with other parameters, optionally limited to some
+// stages: days of the year, hours of the day, or a 0/1 per hour of the environment. Every hour the animal is the first
+// period that holds, otherwise its stage; the state carries over. All sets share the settings, the environment
+// conditions and deb_* but deb_K: one budget runs through the life.
 
 #ifndef ECTOPHYS_ANIMAL_LIFE_CYCLE_H
 #define ECTOPHYS_ANIMAL_LIFE_CYCLE_H
 
 #include "../base/types.h"
 
-#include "../behaviour/behaviour.h"
 #include "animal.h"
 #include "../base/arena.h"
-#include "../parameters/options.h"
+#include "../behaviour/behaviour.h"
 #include "../deb/energy_budget.h"
-#include "../parameters/parameters.h"
 #include "../environment/microhabitats.h"
+#include "../parameters/options.h"
+#include "../parameters/parameters.h"
 
 // in the order of the energy budget (an option family, parameters/options.h)
 #define STAGE_VALUES(X) X(Stage, embryo) X(Stage, larva) X(Stage, juvenile) X(Stage, adult)
@@ -30,15 +30,18 @@ enum Stage : u32
     STAGE_VALUES(OPTION_VALUE) Stage_count
 };
 const char *const stage_names[] = {STAGE_VALUES(OPTION_NAME)};
-inline Stage parse_stage(const char *name); // fails on another name
+static Stage parse_stage(const char *name); // fails on another name
 // for first_difference(): every value counts
 static bool compare_every_value(const char *name);
 
 struct Period
 {
-    char name[name_size];
+    char name[max_name_size];
     Parameters parameters;
-    const u8 *hours; // per hour of the microclimate: 1 in the period
+    // when it holds (every one given must): its days of the year, its hours of the day, and
+    // per hour of the environment not 0 in it
+    Numbers days, hours_of_day, given_hours;
+    const u8 *hours; // per hour of the environment: 1 in the period (resolve_periods)
     u64 hour_count;
     Stage stages[Stage_count]; // the stages it applies to; none = all
     u64 stage_count;
@@ -64,14 +67,26 @@ static const Parameters *parameter_set(const LifeCycle *cycle, u64 index)
 // The same parameters at every stage, no periods.
 static LifeCycle single_set_cycle(const Parameters *pars);
 
+// A period's selection of when it holds, as text (a life cycle file, R, Julia): "80-150, 200",
+// the whole numbers of its ranges and lists, in the arena (none for NULL or ""); `what` names
+// the value in an error.
+static Numbers read_number_ranges(const char *text, const char *what, Arena *arena);
+// The keys of a period that say when it holds, not parameters: stages, days, hours_of_day,
+// hours (a file of a 0 or 1 per hour of the environment).
+static bool is_period_selection(const char *key);
+
 // Whether stages differ or there are periods.
 static bool cycle_changes(const LifeCycle *cycle);
 
 static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 
-// Fails when stages differ or periods name stages without the energy budget, when period
-// hours are not `hours` long, or when shared values differ.
-static void check_life_cycle(const LifeCycle *cycle, u64 hours);
+// The hours of every period, from the calendar of the environment (day_of_year and hour of the
+// day of each of its hours, empty when not given), in the arena.
+static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const Numbers *hour,
+                            u64 environment_hour_count, Arena *arena);
+// Fails when stages differ or periods name stages without the energy budget, when a period's
+// name would break the output, or when shared values differ (after resolve_periods).
+static void check_life_cycle(const LifeCycle *cycle);
 
 // The first period that holds, otherwise the stage (adult when budget and state are null).
 static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state);
@@ -91,9 +106,13 @@ struct LifeAnimals
     u64 animal_of_set[Stage_count + 16]; // per parameter set
     LifeAnimal *animals;                 // never added to after the start: the run points into it
     u64 animal_count;
-    const Parameters *parameters[Stage_count + 16]; // per animal
-    u64 current_animal, current_set;                // the animal and the parameter set of the hour
+    u64 current_animal, current_set; // the animal and the parameter set of the hour
 };
+// the parameters of the animal of the hour
+static const Parameters *current_parameters(const LifeAnimals *life)
+{
+    return &life->animals[life->current_animal].animal.parameters;
+}
 
 // (g) the budget's wet mass, or for a carried embryo the mother's (p->standard_mass_g)
 static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state);

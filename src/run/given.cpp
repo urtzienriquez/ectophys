@@ -16,7 +16,7 @@
 #include "../physiology/drinking.h"
 #include "output.h"
 
-static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *out)
+static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *result)
 {
     const u64 rows = environment->row_count;
     u64 with_weather = 0;
@@ -71,7 +71,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     Animal given_animal = {};
     Animal *animal = 0; // &given_animal, with the weather columns
     const ModelOptions opts = resolve_options(pars);
-    const bool spawns_there = has(&opts.spawning_places, microhabitat_kind(pars->microhabitat));
+    const bool spawns_there = has_option(&opts.spawning_places, microhabitat_kind(pars->microhabitat));
     BodyInputs inputs = default_body_inputs();
     if (with_fluxes)
     {
@@ -93,17 +93,17 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     const DebOutput deb_output = {budget, &state, &step, 0.0, false};
     const bool drinking = with_fluxes && !same_text(pars->drinking, drinking_names[Drinking_none]);
     const DrinkingOutput drank = {NAN};
+    NodeColumns nodes = {}; // the columns of the body's nodes, with the fluxes
+    add_node_columns(pars, &nodes);
     if (with_fluxes)
     {
-        NodeColumns nodes = {};
-        add_node_columns(pars, &nodes);
-        result_column_names(out, false, budget ? &deb_output : 0, 0, drinking, &nodes);
+        result_column_names(result, false, budget ? &deb_output : 0, 0, drinking, &nodes);
     }
     else
     {
         const Conditions no_conditions = {};
         const DebOutput deb_row = {budget, &state, &step, seconds, foraging};
-        ColumnSink sink = {out, 0};
+        ColumnSink sink = {result, 0};
         budget_columns(&deb_row, &no_conditions, food_f, &sink);
     }
     const f64 contact_equilibrium = INFINITY;
@@ -124,8 +124,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
                                        previous->temperature_core_C, seconds / 3600.0);
                 step = advance_energy_budget(budget, &state, correction * seconds / seconds_per_day, foraging,
                                              correction, food_f, previous->temperature_core_C);
-                if (previous->temperature_core_C >= pars->temperature_voluntary_min_C &&
-                    previous->temperature_core_C <= pars->temperature_voluntary_max_C && spawns_there)
+                if (within_voluntary_temperatures(pars, previous->temperature_core_C) && spawns_there)
                 {
                     spawn(budget, &state);
                 }
@@ -153,44 +152,42 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
             if (drinking)
             {
                 inputs.drinking = animal->options.drinking == Drinking_rate &&
-                                  drinking_thirsty(pars, false, hydration, conditions->temperature_core_C);
+                                  is_thirsty(pars, false, hydration, conditions->temperature_core_C);
             }
             const Fluxes fluxes_now =
                 fluxes(animal, &inputs, conditions, contact, conditions->temperature_core_C,
                        hydration * animal->standard_mass_kg, &animal->default_posture, true, 0, 0);
             const DebOutput deb = {budget, &state, &step, seconds, foraging};
-            NodeColumns nodes = {};
-            add_node_columns(pars, &nodes);
-            append_result_row(out, conditions->time_s, animal->standard_mass_kg / kilograms_per_gram, &fluxes_now,
+            append_result_row(result, conditions->time_s, animal->standard_mass_kg / kilograms_per_gram, &fluxes_now,
                               conditions, 0, NAN, NAN, 0, budget ? &deb : 0, 0, drinking ? &drank : 0, &nodes);
         }
         else
         {
             const DebOutput deb_row = {budget, &state, &step, seconds, foraging};
-            ColumnSink sink = {0, out};
+            ColumnSink sink = {0, result};
             budget_columns(&deb_row, conditions, food_f, &sink);
         }
         if (budget && (state.starved || died_of_ageing(budget, &state)))
         {
             stopped = true;
-            out->stopped_early = true;
-            out->stop_time_s = conditions->time_s;
-            out->stop_reason = state.starved ? "starvation" : "ageing";
+            result->stopped_early = true;
+            result->stop_time_s = conditions->time_s;
+            result->stop_reason = state.starved ? "starvation" : "ageing";
             break;
         }
     }
-    add_info(out, "mode", run_mode_names[RunMode_given]);
+    add_info(result, "mode", run_mode_names[RunMode_given]);
     if (budget)
     {
-        add_info(out, "stopped_early", stopped ? "true" : "false");
-        add_info(out, "stop_time_s", stopped ? number_text(out->stop_time_s).chars : "NA");
-        add_info(out, "stop_reason", stopped ? out->stop_reason : "none");
-        add_info(out, "deb_E_0", number_text(budget->egg_reserve_J).chars);
-        add_info(out, "deb_eggs", number_text(state.eggs_laid).chars);
-        add_info(out, "deb_clutches", number_text(state.clutches_laid).chars);
+        add_info(result, "stopped_early", stopped ? "true" : "false");
+        add_info(result, "stop_time_s", stopped ? number_text(result->stop_time_s).chars : "NA");
+        add_info(result, "stop_reason", stopped ? result->stop_reason : "none");
+        add_info(result, "deb_E_0", number_text(budget->egg_reserve_J).chars);
+        add_info(result, "deb_eggs", number_text(state.eggs_laid).chars);
+        add_info(result, "deb_clutches", number_text(state.clutches_laid).chars);
         if (continuous_reproduction(budget))
         {
-            add_info(out, "deb_reproduction_released_J", number_text(state.reproduction_released_J).chars);
+            add_info(result, "deb_reproduction_released_J", number_text(state.reproduction_released_J).chars);
         }
     }
 }

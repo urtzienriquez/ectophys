@@ -15,19 +15,14 @@ static f64 kell_numerator(f64 t)
     return kell[0] + t * (kell[1] + t * (kell[2] + t * (kell[3] + t * (kell[4] + t * kell[5]))));
 }
 
-static f64 kell_numerator_slope(f64 t)
-{
-    return kell[1] + t * (2.0 * kell[2] + t * (3.0 * kell[3] + t * (4.0 * kell[4] + t * 5.0 * kell[5])));
-}
-
 // Kell (1975), as printed in Jones and Harris (1992, Eq. 1, p. 335), t in C, 0-150 C:
 //   rho = (999.83952 + 16.945176 t - 7.9870401e-3 t^2 - 46.170461e-6 t^3
 //          + 105.56302e-9 t^4 - 280.54253e-12 t^5) / (1 + 16.897850e-3 t)
 // evaluated with 16.879850e-3 in the denominator (a transposition: it gives their Table 2,
 // 998.203 kg/m3 at 20 C) and t on ITS-90
-static f64 water_density_kg_m3(f64 t)
+static f64 water_density_kg_m3(f64 temperature_C)
 {
-    return kell_numerator(t) / (1.0 + kell_denominator * t);
+    return kell_numerator(temperature_C) / (1.0 + kell_denominator * temperature_C);
 }
 
 // Jamieson et al. (1969), in Sharqawy et al. (2010, Table 3, Eq. 9, p. 360), 273.15-453.15 K:
@@ -72,8 +67,5 @@ static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C)
     const f64 specific_heat = water_specific_heat_J_kg_K(t);
     result.viscosity_m2_s = viscosity_dynamic / density;
     result.diffusivity_m2_s = result.conductivity_W_m_K / (density * specific_heat);
-    // beta_w = -(1 / rho) d rho / dt with rho = N / (1 + b t): b / (1 + b t) - N' / N (< 0 below 4 C)
-    result.expansion_per_K =
-        kell_denominator / (1.0 + kell_denominator * t) - kell_numerator_slope(t) / kell_numerator(t);
-    return result;
+    return result; // no expansion_per_K: the buoyancy is a difference of densities (Kell)
 }

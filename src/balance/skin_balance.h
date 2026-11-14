@@ -62,17 +62,17 @@ struct SkinBalanceInputs
     f64 temperature_core_C;
     f64 temperature_air_C;
     f64 temperature_substrate_C;
-    f64 core_to_skin_conductance; // K_cs, W / K
+    f64 core_to_skin_conductance_W_K; // K_cs, W / K
     // blood flow, m_b c_b (W/K), while the skin is warmer than the inner node (heating) or cooler
     f64 blood_heating_W_K;
     f64 blood_cooling_W_K;
-    f64 emission_factor; // epsilon sigma F A_s, W / K4
-    f64 exposed_area;    // A_s, m2 (in air)
+    f64 emission_factor_W_K4; // epsilon sigma F A_s, W / K4
+    f64 exposed_area_m2;      // A_s, m2 (in air)
     EvaporationInputs evaporation;
     bool in_water;
     f64 temperature_water_C;
-    f64 submerged_area; // A_w, m2
-    f64 water_length;   // convection length for h_w, m
+    f64 submerged_area_m2; // A_w, m2
+    f64 water_length_m;    // convection length for h_w, m
     f64 water_speed_m_s;
     WaterProperties water_properties; // for h_w
     // share of the absorbed sunlight on the submerged part (0 unless water_light = attenuated)
@@ -85,5 +85,8 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
 static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
 // Solves Eq. 6 for T_s from a guess or, without one, from the inner node's temperature.
 static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const SkinGuess *guess);
+// The net heat into the surface (W): absorbed, from the inner node (with_inner) and from the
+// water, less emitted, convected and evaporated (zero at the surface's temperature).
+static f64 surface_net_W(const SkinBalance *balance, bool with_inner);
 
 #endif

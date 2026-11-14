@@ -162,7 +162,7 @@ const BatchFilling no_batch_filling = {false, 1.0, 0.0};
 // kappa, g and L_m over a step (romoli: kappa(T) from birth to the end of the climax)
 struct Allocation
 {
-    f64 kappa, investment_ratio, length_max;
+    f64 kappa, investment_ratio, length_max_cm;
     bool climax;
 };
 
@@ -174,9 +174,7 @@ struct EnergyBudget
     f64 constant_food_f;
     MassBalance mass_balance;
     f64 reserve_density_max;  // [E_m]
-    f64 investment_ratio;     // g
-    f64 length_max;           // L_m
-    f64 length_heating;       // L_T
+    f64 length_heating_cm;    // L_T
     f64 egg_reserve_J;        // E_0
     bool tempcorr_old;        // deb_c_T = tempcorr_old
     AgeingDeath ageing_death; // deb_ageing_death
@@ -185,7 +183,7 @@ struct EnergyBudget
     ReproductionRules reproduction;
 };
 
-static EnergyBudget make_energy_budget(const Parameters *pars);
+static EnergyBudget make_energy_budget(const Parameters *unzoomed);
 
 static f64 temperature_correction(const EnergyBudget *budget, f64 temperature_C); // c_T
 // the initial state of deb_start
@@ -207,6 +205,12 @@ enum DebStage : u32
     DebStage_adult,
     DebStage_count
 };
+// the maturity that sets the stage and phase: E_H may fall (maturity maintenance above the
+// allocation), but birth, metamorphosis and puberty are not undone
+static f64 stage_maturity(const DebState *state)
+{
+    return maximum(state->maturity_J, state->maturity_reached_J);
+}
 static DebStage deb_stage(const EnergyBudget *budget, const DebState *state);
 static DebMasses deb_masses(const EnergyBudget *budget, const DebState *state);
 
@@ -227,6 +231,15 @@ static bool continuous_reproduction(const EnergyBudget *budget)
 static bool died_of_ageing(const EnergyBudget *budget, const DebState *state)
 {
     return budget->ageing_death == AgeingDeath_median && state->survival < 0.5;
+}
+// With the stomach (deb_gut): filled to deb_stomach_satiation of its room, E_sm L^3 (pars: the
+// shared parameters); a satiated animal does not forage.
+static bool is_satiated(const Parameters *pars, const EnergyBudget *budget, const DebState *state)
+{
+    if (!budget || !pars->deb_gut)
+        return false;
+    const f64 volume = state->length_cm * state->length_cm * state->length_cm;
+    return state->stomach_J >= pars->deb_stomach_satiation * pars->deb_E_sm * volume;
 }
 // A viviparous embryo develops in its mother, at her body temperature.
 static bool carried_by_mother(const EnergyBudget *budget, const DebState *state)

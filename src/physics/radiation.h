@@ -6,8 +6,8 @@
 #include "../base/types.h"
 
 #include "../animal/geometry.h"
-#include "../parameters/options.h"
 #include "../environment/conditions.h"
+#include "../parameters/options.h"
 #include "../parameters/parameters.h"
 #include "air_properties.h"
 
@@ -36,6 +36,10 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
                                             const BodyGeometry *geometry, const Conditions *conditions,
                                             const AirState *air);
 
+// The longwave radiation emitted at a temperature, epsilon sigma T^4 (Stefan-Boltzmann), W/m2:
+// a surface of emissivity epsilon, the clear sky with its effective emissivity (Brunt,
+// Brutsaert), a black body with epsilon 1.
+static f64 emitted_longwave_W_m2(f64 emissivity, f64 temperature_C);
 // Brunt (1932), as Tracy used it: R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)), e_a in mb, W/m2.
 static f64 brunt_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa);
 // Brutsaert (1975) clear sky, as printed by Tracy (1982, Eq. D8), W/m2.

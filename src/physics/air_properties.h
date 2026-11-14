@@ -9,27 +9,24 @@
 
 struct DryAirProperties
 {
-    f64 density;                       // kg / m3
-    f64 dynamic_viscosity;             // kg / (m s)
-    f64 kinematic_viscosity;           // m2 / s
-    f64 water_vapour_diffusivity;      // m2 / s
-    f64 thermal_conductivity;          // W / (m K)
-    f64 latent_heat_of_vaporisation;   // J / kg
-    f64 thermal_expansion_coefficient; // 1 / K
+    f64 density_kg_m3;                 // kg / m3
+    f64 dynamic_viscosity_kg_m_s;      // kg / (m s)
+    f64 kinematic_viscosity_m2_s;      // m2 / s
+    f64 water_vapour_diffusivity_m2_s; // m2 / s
+    f64 thermal_conductivity_W_m_K;    // W / (m K)
+    f64 thermal_expansion_per_K;       // 1 / K
 };
 
-// Gas fractions are percentages (20.95, 79.02, 0.03).
-static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa, f64 oxygen_percent,
-                                           f64 nitrogen_percent, f64 carbon_dioxide_percent);
+// Of dry air (molar_mass_dry_air).
+static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa);
 
 // The air at one moment, computed once per model evaluation.
 struct AirState
 {
     DryAirProperties dry;
-    f64 saturation_vapour_pressure; // Pa, at air temperature
-    f64 vapour_pressure;            // Pa
-    f64 vapour_density;             // kg / m3
-    f64 moist_specific_heat;        // J / (kg K)
+    f64 vapour_pressure_Pa;         // Pa
+    f64 vapour_density_kg_m3;       // kg / m3
+    f64 moist_specific_heat_J_kg_K; // J / (kg K)
 };
 static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa);
 

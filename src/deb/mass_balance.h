@@ -37,7 +37,7 @@ struct MassBalance
     f64 molar_mass_nitrogen_waste;
     f64 structure_mol_cm3;      // M_V
     f64 structure_energy_J_cm3; // mu_V M_V, released by burning structure
-    f64 potential_food, potential_reserve, kappa_food, faeces_yield;
+    f64 potential_food_J_mol, potential_reserve_J_mol, kappa_food, faeces_yield;
     f64 mineral_from_organic[4][4]; // -n_M^-1 n_O
     f64 enthalpy_organic[4];        // h of X, V, E, P
     f64 enthalpy_nitrogen_waste;

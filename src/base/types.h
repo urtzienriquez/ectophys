@@ -55,14 +55,14 @@ inline void swap(f64 *a, f64 *b)
     *b = value;
 }
 
-// the index of the first of count sorted values not below x (count when none), by bisection
-inline u64 first_not_below(const f64 *values, u64 count, f64 x)
+// the index of the first of count sorted values not below value (count when none), by bisection
+inline u64 first_not_below(const f64 *values, u64 count, f64 value)
 {
     u64 first = 0;
     while (count > 0)
     {
         const u64 half = count / 2;
-        if (values[first + half] < x)
+        if (values[first + half] < value)
         {
             first += half + 1;
             count -= half + 1;

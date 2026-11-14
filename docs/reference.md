@@ -35,11 +35,14 @@ with devtools: it is read from its folder every time, with nothing to install, a
   in W and water flux in g/min, and the water exchanged since the start in g);
   `attr(out, "info")` says how the run ended and `attr(out, "parameters")` and
   `attr(out, "settings")` hold the values used.
-- `run_models(environment, parameters, settings, cores)` makes many independent runs at
-  once, in parallel processes: each argument is one object or a list of them, recycled to
-  the longest (sites x sizes x settings), and the result is a list of outputs (a run that
-  fails gives its error, with a warning). Eight frog sizes for a year take a fifth of the
-  time of one run after another on 16 cores.
+- `write_model_input(environment, dir)` writes the microclimate of a `micro` output to a
+  folder, the environment of the command-line program (section Command-line program).
+- `run_models(environment, parameters, settings, threads)` makes many independent runs at
+  once, on `threads` threads of the model (as Julia's `run_models` and the command line's
+  `batch`): each argument is one object or a list of them, recycled to the longest (sites x
+  sizes x settings), and the result is a list of outputs (a run that fails gives its error,
+  with a warning). Eight frog sizes for a year take 0.23 s on 16 threads, against 1.01 s one
+  after another.
 - The usual place of the animal (where it is without behaviour, and returns to with it) is
   a set of parameters: `microhabitat`, `shade_percent` at the surface, and
   `water_depth_fraction` in water.
@@ -52,7 +55,7 @@ with devtools: it is read from its folder every time, with nothing to install, a
   depth, `"retreat_open_10cm"` under open ground or `"retreat_shade_10cm"` under shaded
   ground (any depth of `micro$DEP`): air and substrate at the soil temperature of that depth,
   the humidity of the soil air, still air, the thermal radiation of the soil, no sun.
-- `environment_at(environment, animal, settings)` gives the table of the conditions at the
+- `environment_at(environment, parameters, settings)` gives the table of the conditions at the
   usual place of an animal, the environment of a run without behaviour with those settings
   (`model_settings()` by default), for inspection.
 - Two calculations are not runs: `body_geometry(parameters, standard_mass_g)` (areas,
@@ -74,6 +77,28 @@ with devtools: it is read from its folder every time, with nothing to install, a
 - Without behaviour an amphibian in the open dies of dehydration within hours on a
   sunny day; the setting `on_lethal_dehydration = "rehydrate"` resets it to full hydration and
   counts the event, so a whole year can be simulated.
+
+## The Julia interface
+
+`julia/src/Ectophys.jl` has the functions of R, with the same names, arguments and defaults,
+on the same library: `model_values`, `model_defaults`, `model_presets`, `model_parameters`,
+`model_settings`, `model_environment`, `model_life_cycle`, `model_period`, `body_state`,
+`run_model`, `run_models`, `run_deb`, `run_info`, `body_geometry`, `core_from_skin`,
+`environment_at`, `explain_behaviour` and `write_model_input` (`] dev
+~/Documents/GitHub/ectophys/julia`, then `using Ectophys`). What differs is only the form of
+the language:
+
+- the changes are keywords, `model_parameters("newt"; standard_mass_g = 8)`, and so are the
+  optional arguments (`run_deb(temperatures, animal, settings; foraging = [true, false])`);
+- an output is a DataFrame; its information, parameters and settings are its metadata
+  (`run_info(out)`, as R's attributes); a microclimate is a Dict of its values (or a folder);
+- the named lists of R are NamedTuples (`run_models(site, (small = a, large = b), settings)`
+  gives a NamedTuple of outputs) and a life cycle's periods are pairs, `"breeding" =>
+  model_period(...)`;
+- a table's `date` column of DateTime values is its dates, as a POSIXct column in R;
+- `model_environment(; deb_f = 0.8)`, with no data, holds only conditions (for `run_deb`);
+- the NicheMapR micro output is R's: Julia takes its microclimate as a folder written by
+  `write_model_input()` in R.
 
 ## Names
 
@@ -172,8 +197,9 @@ agree.
 ## Behaviour
 
 With the setting `regulation`, the names of what the animal regulates (`"temperature"`
-and/or `"water"`), and an environment from a `micro` output of NicheMapR's microclimate
-model (from which the microhabitats are built), the animal chooses
+and/or `"water"`), and an environment with a microclimate (a `micro` output of NicheMapR's
+microclimate model, or a folder written from one, from which the microhabitats are built), the
+animal chooses
 every hour where to be:
 its posture, the shade at the surface (any value between the micro run's minimum and
 maximum shade), or a refuge: a retreat at one of `retreat_depths_cm` (empty, the default:
@@ -217,11 +243,14 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
 - Outputs add `microhabitat`, `shade_percent`, `retreat_depth_cm`, `retreat_shaded`,
   `orientation`, `body_state` (its name), `active` and `in_water`; `attr(out, "info")` adds
   `hours_surface`, `hours_retreat`, `hours_water` and `hours_active`.
-- `explain_behaviour(environment, parameters, settings, day_of_year, hour, now = list(temperature_core_C = 30, hydration = 1))`
-  explains one decision: every step of the rules in words (the targets, the period, each check
-  with its numbers and outcome), every option predicted with its step and predictions, and the
-  place chosen. The conditions given hourly (food, water to drink) are passed as `run_model()`
-  passes them.
+- `explain_behaviour(environment, parameters, settings, day_of_year, hour, now)`, `now` the state
+  of the animal (`list(temperature_core_C = 30, hydration = 1)`), explains one decision: every step of the rules in words (the targets, the period, each check
+  with its numbers and outcome), every option predicted with its step and predictions
+  (`chosen` 1 for the one chosen), and the place chosen. The conditions given hourly (food,
+  water to drink) are passed as `run_model()` passes them; what `now` does not give takes the
+  model's defaults (hydration 1, at the surface, 0 shade, 3600 s on its soil). The same in Julia
+  (`explain_behaviour(...; day_of_year, hour, temperature_core_C)`) and on the command line
+  (`ectophys explain`).
 - The voluntary and preferred temperatures and hydration limits default to those of the
   lizard preset (24, 34, 30 C; 0.85): they must be set for amphibians.
 - `active_periods` (default `c("day", "twilight", "night")`) restricts when the animal can
@@ -302,20 +331,20 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
 An animal can drink where and when there is free water (`src/physiology/drinking.*`).
 Whether and how it drinks is the setting `drinking`:
 - `"none"`, the default;
-- `"rate"`, a flux into the body in Eq. 1 at `drinking_rate` (a fraction of the standard
+- `"rate"`, a flux into the body in Eq. 1 at `drinking_rate_per_h` (a fraction of the standard
   mass per hour) times the water available;
 - `"refill"`, the deficit drunk at once at the start of an hour where there is water
   (after NicheMapR's instant refill).
 
-How fast it drinks (`drinking_rate`) and when it is thirsty are parameters of the animal:
+How fast it drinks (`drinking_rate_per_h`) and when it is thirsty are parameters of the animal:
 it drinks below `drinking_hydration_start`, until full, with its body temperature at or
 above CT_min. The water available (0-1) is that of the place: 1 in the
 water, 0 in a retreat. At the surface it comes from the environment condition
 `drinking_water`; water is there when any of these holds:
 - `"always"`, the default;
-- `"rain"`: the rain of the last `drinking_rain_hours` is at least `drinking_rain_mm`. The
+- `"rain"`: the rain of the last `drinking_rain_h` is at least `drinking_rain_mm`. The
   rain is the `RAINFALL` of the micro output, or the column `rainfall_mm`.
-- `"dew"`: from an hour with dew until `drinking_dew_hours` after it. The dew is the `DEW` of
+- `"dew"`: from an hour with dew until `drinking_dew_h` after it. The dew is the `DEW` of
   the micro output or the column `dew_mm_h`, else the ground at or below the dew point.
 - `"hours"`: the hours of the day `drinking_hours`.
 - `"given"`: `drinking_water_available`, one value or one per hour, between 0 and 1 for
@@ -367,7 +396,11 @@ the embryo: an egg of an oviparous species stays at its usual place (that of the
 stage) whatever the behaviour, until it hatches; an embryo of a viviparous species is
 carried by its mother, so until birth the body of the run is hers (the adult's parameters
 at her `standard_mass_g`, her allometric metabolism and behaviour) and the embryo develops
-at her temperature. All its rates share one temperature correction, so it runs in
+at her temperature. The egg's reserve is `deb_E_0` when given (a fixed value, as NicheMapR's
+`E_0`); otherwise the reserve that gives the reserve density f at birth (the maternal effect)
+at the constant food `deb_X`: unlimited by default, so f = `deb_f`, as Add-my-Pet's `E_0`.
+Food given hourly is the food of the run, not that of the mother, so it does not change the
+egg. All its rates share one temperature correction, so it runs in
 physiological time: the heat budget integrates it, and the budget advances once an hour.
 The water balance then includes the free water of the food processed (`deb_d_X`: the
 food's dry density; the rest is water), the metabolic water of the mass balance, and the
@@ -393,7 +426,8 @@ the climax kappa falls with the body temperature (`deb_b_N`); see
 paper/docs/deb_comparison_with_romoli.pdf. The food is a condition of the environment: its
 density `deb_X` where the animal forages (infinite, unlimited, by default), with
 `deb_X_surface`, `deb_X_retreat` and `deb_X_water` where it differs, each a single value or
-one per hour; the animal's half-saturation coefficient `deb_K` (a parameter, in the units
+one per hour (the food of the kind of place comes before `deb_X`, whether given once or
+hourly; in a table, columns of the same names); the animal's half-saturation coefficient `deb_K` (a parameter, in the units
 of X) turns it into the scaled functional response f = deb_f X / (X + K), and `deb_f`
 (1 by default, above 1 for food better than the reference f = 1 of the parameters) scales
 the functional response without changing the food. The temperature
@@ -430,14 +464,14 @@ information `animal_changes`.
     in_pond <- list(microhabitat = "water", active_places = "water", refuges = character(0))
     life <- model_life_cycle(newt, embryo = in_pond, larva = in_pond,
                              periods = list(breeding = model_period(in_pond, stages = "adult",
-                                                                    day_of_year = 80:172)))
+                                                                    days = 80:172)))
     site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()))
     out <- run_model(site, life, model_settings(mode = "steady_state", deb = "std", deb_start = "egg"))
     # a male that releases his buffer only in the pond, in the breeding season
     male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
     male_life <- model_life_cycle(male, adult = list(spawning_places = character(0)),
       periods = list(breeding = model_period(c(in_pond, list(spawning_places = "water")),
-                                             stages = "adult", day_of_year = 80:173)))
+                                             stages = "adult", days = 80:173)))
 
 `run_deb(temperature_C, parameters, settings, model_environment(deb_f = 0.8))` runs the
 energy budget alone (`mode = "given"`, the standard model unless the settings name
@@ -450,22 +484,75 @@ mode. The comparison with NicheMapR's DEB model is in
 
     ./build.sh          # creates bin/ectophys (no dependencies; one call of the compiler)
     ./build.sh debug    # bin/ectophys_debug: unoptimised, with the asserts and the sanitizers
-    bin/ectophys PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
-    bin/ectophys geometry PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [key=value ...]
+    bin/ectophys PARAMETER_FILE ENVIRONMENT OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
+    bin/ectophys geometry PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
     bin/ectophys core_from_skin PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
+    bin/ectophys place PARAMETER_FILE MICROCLIMATE_FOLDER OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
+    bin/ectophys explain PARAMETER_FILE MICROCLIMATE_FOLDER OUTPUT_CSV [SETTINGS_FILE] now.day_of_year=D now.hour=H now.temperature_core_C=T [now.<name>=value ...]
+    bin/ectophys batch BATCH_FILE [threads=N]
     bin/ectophys --defaults
 
 - PARAMETER_FILE holds the parameters of the animal, `key = value` lines (a preset such as
-  `presets/newt.txt`, your own file, or `-` for the built-in defaults); the optional
-  SETTINGS_FILE holds settings; each file may hold only values of its kind. Any value
-  (parameter, setting or environment condition) can be given as `key=value`.
+  `presets/newt.txt`, your own file, or `-` for the built-in defaults), or a life cycle (below);
+  the optional SETTINGS_FILE holds settings; each file may hold only values of its kind. Any
+  value (parameter, setting or environment condition) can be given as `key=value`; the settings
+  and the conditions apply to every stage and period.
+- A life cycle file is the animal, then sections that change it, as `model_life_cycle()` in R
+  and Julia (which read the same files):
+
+      standard_mass_g = 1
+      [stage embryo]
+      microhabitat = water
+      [period breeding]
+      stages = adult
+      days = 80-150
+      hours_of_day = 6-18
+      microhabitat = water
+
+  A period holds where every one of its `days` (of the year), `hours_of_day` and `hours` (a CSV
+  file beside the life cycle file, a 0 or 1 per hour of the environment) holds, and only in its
+  `stages` when given; the days and hours are those of the environment (its `day_of_year` and
+  `hour`). The model reads the days and hours of the day (whole numbers, ranges and lists,
+  `80-150, 200`) for all three front ends: `model_period()` in R and Julia takes them as
+  numbers or as that text.
 - `mode` says how the body temperature is found: `transient`, `steady_state` or `given`
   (columns `time_s`, `temperature_core_C` and `foraging`; with the weather columns the
   heat and water fluxes at that temperature, with `deb=std` the energy budget);
   `deb=std` (or `deb=romoli`) adds the energy budget in any mode.
-- `geometry` and `core_from_skin`, before the files, are the two calculations that are not
-  runs (for `geometry`, ENVIRONMENT_CSV may be `-`, or give a column `standard_mass_g`).
-- ENVIRONMENT_CSV columns are documented in `src/environment/conditions.h` (SI units). Unknown
-  columns are skipped; a line may have fewer fields than the header (the rest are NA), not more.
-- OUTPUT_CSV gets the same columns as `run_model()`; `OUTPUT_CSV.info` records the
-  parameters used and whether the animal reached lethal dehydration.
+- `geometry`, `core_from_skin`, `place` and `explain`, before the files, are the calculations
+  that are not runs (for `geometry`, ENVIRONMENT_CSV may be `-`, or give a column
+  `standard_mass_g`; `place` writes the environment table of the animal's usual place from a
+  microclimate folder, as `environment_at()` in R and Julia; `explain` writes one decision of
+  behaviour, as `explain_behaviour()`: the options in OUTPUT_CSV, the place chosen and the steps
+  in OUTPUT_CSV.info; the moment is `now.day_of_year`, `now.hour`, `now.temperature_core_C`, and
+  optionally `now.hydration` (1), `now.microhabitat` (surface), `now.shade_percent` (0),
+  `now.water_depth_fraction` (0) and `now.time_since_contact_s` (3600)).
+- `batch` makes the calls of BATCH_FILE, one per line (its arguments as above; a value with
+  spaces in double quotes around the whole word, `"key=a b"`; `#` starts a comment), at once on N threads (a whole number; at most 64
+  are used), as `run_models()` in R and Julia; each call writes its own files, a call that fails
+  reports its line, and a run that stops early names its output.
+- Two routes, the same in R, Julia and the command line: an environment table is one place (the
+  table route; `regulation` is an error), a microclimate (a micro output, or a folder) is the
+  habitat route, with the places, behaviour and pond (without behaviour the animal stays at its
+  usual place, its ground at the soil node `substrate_soil_node`). From a microclimate the soil's
+  hydraulic parameters are those of the depth of the place the animal is in.
+- ENVIRONMENT is an environment table, a CSV file whose columns are documented in
+  `src/environment/conditions.h` (SI units; unknown columns are skipped; a line may have fewer
+  fields than the header, the rest NA, not more), or a microclimate folder (below).
+- A microclimate folder is the environment of a NicheMapR micro output, with which the animal
+  has its places, behaviour, pond and hourly food: `write_model_input(environment, dir)` in R
+  (or Julia, from the values of a microclimate) writes it, and any parameters and settings run
+  with it, `bin/ectophys PARAMETER_FILE DIR OUTPUT_CSV [SETTINGS_FILE] [key=value ...]`. It holds
+  `climate.csv` (a column per hourly value), `site.csv` (elevation, ground reflectivity, diffuse
+  fraction), `depths_cm.csv`, a CSV per hours x nodes table (the soil of each side, the pond's
+  water temperatures), and `environment.txt`, the conditions of the site (its latitude from the
+  micro output, and those given; `key = value`, read after the parameter file). The
+  names are those of `src/environment/microclimate_input.h` (`depths_cm.csv` also holds the soil's
+  hydraulic parameters at each depth; `climate.csv` the calendar, `day_of_year`, `hour` and, with
+  real dates, `date_s`). R and Julia take a folder as an environment too, `model_environment(dir)`.
+- OUTPUT_CSV gets the same columns as `run_model()` in R and Julia (made by the model for all
+  three): first `date` (with real dates: `micro$dates`, or a table's `date_s`; on the clock of
+  the site without summer time, as NicheMapR's hours), `day_of_year` and
+  `hour`; the place of a run from a microclimate by name (`microhabitat`), the body state, the
+  life stage and the period by name. `OUTPUT_CSV.info` records the parameters of the first stage and
+  whether the animal reached lethal dehydration.

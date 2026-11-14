@@ -8,23 +8,27 @@
 #include "../base/numbers.h"
 #include "../base/text.h"
 
-// whether text holds nothing but spaces, tabs and line ends
+// whether text holds nothing but whitespace
 static bool is_blank(const char *text)
 {
     for (; *text; ++text)
-        if (!(*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n'))
+        if (!is_space(*text))
             return false;
     return true;
 }
 
-// a finite decimal number (also inf for the parameters whose default is infinite: none of
-// them is a NaN, and hexadecimal is not taken)
-static f64 to_number(const char *key, const char *value, bool infinite_allowed)
+static bool read_decimal(const char *text, bool infinite_allowed, f64 *number)
 {
     u64 used = 0;
+    return read_number(text, number, &used) && is_blank(text + used) && !strpbrk(text, "xX") && !isnan(*number) &&
+           (isfinite(*number) || infinite_allowed);
+}
+
+// a finite decimal number (also inf for the parameters whose default is infinite)
+static f64 to_number(const char *key, const char *value, bool infinite_allowed)
+{
     f64 number = 0.0;
-    if (read_number(value, &number, &used) && is_blank(value + used) && !strpbrk(value, "xX") && !isnan(number) &&
-        (isfinite(number) || infinite_allowed))
+    if (read_decimal(value, infinite_allowed, &number))
         return number;
     fail("parameter %s: not a number: %s", key, value);
     return {};
@@ -112,9 +116,9 @@ struct ParameterEntry
 // generated from the list: entry_set_<name> reads the text of a value into the member,
 // entry_get_<name> writes the member as text
 #define NUMBER(name, kind, group, text, ...)                                                                           \
-    static void entry_set_##name(Parameters *pars, const char *k, const char *v, Arena *)                              \
+    static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
-        pars->name = to_number(k, v, isinf((f64)(__VA_ARGS__)));                                                       \
+        pars->name = to_number(key, value, isinf((f64)(__VA_ARGS__)));                                                 \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
@@ -125,27 +129,27 @@ struct ParameterEntry
         return a->name == b->name;                                                                                     \
     }
 #define FLAG(name, kind, group, text, ...)                                                                             \
-    static void entry_set_##name(Parameters *pars, const char *k, const char *v, Arena *)                              \
+    static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
-        pars->name = to_bool(k, v);                                                                                    \
+        pars->name = to_bool(key, value);                                                                              \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
         append_text(out, pars->name ? "true" : "false");                                                               \
     }
 #define TEXT(name, kind, group, text, ...)                                                                             \
-    static void entry_set_##name(Parameters *pars, const char *, const char *v, Arena *arena)                          \
+    static void entry_set_##name(Parameters *pars, const char *, const char *value, Arena *arena)                      \
     {                                                                                                                  \
-        pars->name = copy_text(arena, v);                                                                              \
+        pars->name = copy_text(arena, value);                                                                          \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
         append_text(out, pars->name);                                                                                  \
     }
 #define NUMBERS(name, kind, group, text, ...)                                                                          \
-    static void entry_set_##name(Parameters *pars, const char *k, const char *v, Arena *arena)                         \
+    static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *arena)                   \
     {                                                                                                                  \
-        pars->name = to_numbers(k, v, arena);                                                                          \
+        pars->name = to_numbers(key, value, arena);                                                                    \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
@@ -156,9 +160,9 @@ struct ParameterEntry
         return same_numbers(&a->name, &b->name);                                                                       \
     }
 #define TEXTS(name, kind, group, text, ...)                                                                            \
-    static void entry_set_##name(Parameters *pars, const char *, const char *v, Arena *arena)                          \
+    static void entry_set_##name(Parameters *pars, const char *, const char *value, Arena *arena)                      \
     {                                                                                                                  \
-        pars->name = to_texts(v, arena);                                                                               \
+        pars->name = to_texts(value, arena);                                                                           \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
@@ -176,10 +180,10 @@ struct ParameterEntry
 #undef ENTRY
 
 // the keys whose value is not one member (ENTRY in parameter_list.h)
-static void set_regulation(Parameters *pars, const char *k, const char *v, Arena *arena)
+static void set_regulation(Parameters *pars, const char *key, const char *value, Arena *arena)
 {
     pars->thermoregulation = pars->hydroregulation = false;
-    const TextList needs = to_texts(v, arena);
+    const TextList needs = to_texts(value, arena);
     for (u64 need_index = 0; need_index < needs.count; ++need_index)
     {
         const char *need = needs.texts[need_index];
@@ -193,7 +197,7 @@ static void set_regulation(Parameters *pars, const char *k, const char *v, Arena
         }
         else
         {
-            fail("%s: %s is not one of temperature and/or water", k, need);
+            fail("%s: %s is not one of temperature and/or water", key, need);
             return;
         }
     }
@@ -208,11 +212,11 @@ static void get_regulation(const Parameters *pars, TextBuilder *out)
 }
 
 // none, or a DEB model (checked with the energy budget's names, deb_model_names)
-static void set_deb(Parameters *pars, const char *, const char *v, Arena *arena)
+static void set_deb(Parameters *pars, const char *, const char *value, Arena *arena)
 {
-    pars->deb = !same_text(v, "none");
+    pars->deb = !same_text(value, "none");
     if (pars->deb)
-        pars->deb_model = copy_text(arena, v);
+        pars->deb_model = copy_text(arena, value);
 }
 
 static void get_deb(const Parameters *pars, TextBuilder *out)
@@ -220,14 +224,14 @@ static void get_deb(const Parameters *pars, TextBuilder *out)
     append_text(out, pars->deb ? pars->deb_model : "none");
 }
 
-static void set_feeding(Parameters *pars, const char *k, const char *v, Arena *)
+static void set_feeding(Parameters *pars, const char *key, const char *value, Arena *)
 {
-    if (!same_text(v, "direct") && !same_text(v, "stomach"))
+    if (!same_text(value, "direct") && !same_text(value, "stomach"))
     {
-        fail("%s must be direct or stomach: %s", k, v);
+        fail("%s must be direct or stomach: %s", key, value);
         return;
     }
-    pars->deb_gut = same_text(v, "stomach");
+    pars->deb_gut = same_text(value, "stomach");
 }
 
 static void get_feeding(const Parameters *pars, TextBuilder *out)
@@ -292,7 +296,7 @@ static const ParameterEntry *find_entry(const char *key)
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
-        if (strcmp(entry->name, key) == 0)
+        if (same_text(entry->name, key))
             return entry;
     }
     return 0;
@@ -312,20 +316,24 @@ static void set_parameter(Parameters *pars, const char *key, const char *value, 
 // what a kind of key (parameter_kind) is, in words
 static const char *kind_text(const char *kind)
 {
-    return strcmp(kind, "parameters") == 0 ? "a parameter of the animal"
-           : strcmp(kind, "settings") == 0 ? "a setting of the run"
-                                           : "a condition of the environment";
+    return same_text(kind, "parameters") ? "a parameter of the animal"
+           : same_text(kind, "settings") ? "a setting of the run"
+                                         : "a condition of the environment";
 }
 
-inline void read_parameter_file(const char *path, Parameters *pars, const char *kind, Arena *arena)
+static ValueLines read_value_lines(const char *path, Arena *arena)
 {
     const char *text = 0;
     u64 size = 0;
     if (!read_entire_file(path, arena, &text, &size))
     {
         fail("cannot open parameter file: %s", path);
-        return;
+        return {};
     }
+    u64 most = 1; // a line per line end, and the last
+    for (u64 i = 0; i < size; ++i)
+        most += text[i] == '\n';
+    ValueLines lines = {push_array(arena, ValueLine, most), 0};
     const char *at = text, *const text_end = text + size;
     s32 line_number = 0;
     while (at < text_end)
@@ -341,25 +349,42 @@ inline void read_parameter_file(const char *path, Parameters *pars, const char *
         const char *content = trimmed(arena, line);
         if (!content[0])
             continue;
+        ValueLine *value_line = &lines.lines[lines.count++];
+        value_line->number = line_number;
+        const u64 length = strlen(content);
+        if (content[0] == '[' && content[length - 1] == ']')
+        {
+            value_line->key = 0;
+            value_line->value = trimmed(arena, copy_part(arena, content + 1, length - 2));
+            continue;
+        }
         const char *equals = strchr(content, '=');
         if (!equals)
         {
             fail("%s:%d: expected key = value", path, line_number);
-            return;
+            return {};
         }
-        const char *key = trimmed(arena, copy_part(arena, content, (u64)(equals - content)));
-        if (!find_entry(key))
-        {
-            fail("%s:%d: unknown parameter: %s", path, line_number, key);
-            return;
-        }
-        if (kind && strcmp(parameter_kind(key), kind) != 0)
-        {
-            fail("%s:%d: %s is %s, not %s", path, line_number, key, kind_text(parameter_kind(key)), kind_text(kind));
-            return;
-        }
-        set_parameter(pars, key, trimmed(arena, equals + 1), arena);
+        value_line->key = trimmed(arena, copy_part(arena, content, (u64)(equals - content)));
+        value_line->value = trimmed(arena, equals + 1);
     }
+    return lines;
+}
+
+static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
+                               Arena *arena)
+{
+    const ParameterEntry *entry = find_entry(line->key);
+    if (!entry)
+    {
+        fail("%s:%d: unknown parameter: %s", path, line->number, line->key);
+        return;
+    }
+    if (kind && !same_text(entry->kind, kind))
+    {
+        fail("%s:%d: %s is %s, not %s", path, line->number, line->key, kind_text(entry->kind), kind_text(kind));
+        return;
+    }
+    entry->set(pars, line->key, line->value, arena);
 }
 
 inline const char *describe_parameters(const Parameters *pars, Arena *arena)

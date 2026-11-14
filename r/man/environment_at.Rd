@@ -4,7 +4,11 @@
 \alias{environment_at}
 \title{The environment of the usual place}
 \usage{
-environment_at(environment, parameters, settings = model_settings())
+environment_at(
+  environment,
+  parameters = model_parameters(),
+  settings = model_settings()
+)
 }
 \arguments{
 \item{environment}{model_environment() of a NicheMapR micro output.}
@@ -14,8 +18,8 @@ environment_at(environment, parameters, settings = model_settings())
 \item{settings}{the run, model_settings().}
 }
 \value{
-a data frame, one row per hour, with the soil hydraulic parameters of its soil
-  as attribute "soil_parameters".
+a data frame, one row per hour (with the soil of the place: its water potential,
+  conductivity and Campbell hydraulics, where the microclimate gives them).
 }
 \description{
 The environment table where an animal is when it does not move (its usual place: the

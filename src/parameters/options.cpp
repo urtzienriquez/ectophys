@@ -16,7 +16,7 @@ static u32 choose_option(const char *parameter, const char *text, const char *co
 {
     for (u64 i = 0; i < count; ++i)
     {
-        if (strcmp(text, names[i]) == 0)
+        if (same_text(text, names[i]))
             return (u32)i;
     }
     fail("%s must be %s%s", parameter, also, names_text(names, count, "or").chars);
@@ -42,7 +42,7 @@ static OptionList choose_list(const char *parameter, const TextList *given, cons
             fail("%s: %s is not one of %s", parameter, text, names_text(names, count, "and/or").chars);
             return {};
         }
-        if (has(&list, value))
+        if (has_option(&list, value))
         {
             fail("%s: %s given more than once", parameter, text);
             return {};
@@ -54,11 +54,8 @@ static OptionList choose_list(const char *parameter, const TextList *given, cons
 
 static f64 body_state_number(const char *state, const char *field, const char *value)
 {
-    u64 used = 0;
     f64 number = 0.0;
-    if (!read_number(value, &number, &used))
-        used = 0;
-    if (used == 0 || used != strlen(value) || !isfinite(number))
+    if (!read_decimal(value, false, &number))
     {
         fail("body_states: %s: %s must be a number, not %s", state, field, value);
         return {};
@@ -81,9 +78,9 @@ static BodyState parse_body_state_in(const char *text, Arena *arena)
         fail("body_states: a body state without a name");
         return {};
     }
-    if (!copy_name(state.name, name_size, words.texts[0]))
+    if (!copy_name(state.name, max_name_size, words.texts[0]))
     {
-        fail("body_states: the name of %s is longer than %d characters", text, (s32)name_size - 1);
+        fail("body_states: the name of %s is longer than %d characters", text, (s32)max_name_size - 1);
         return {};
     }
     if (strchr(state.name, '='))
@@ -199,7 +196,7 @@ static BodyState parse_body_state(const char *text)
 }
 
 // a breeding cue among those allowed (its name only)
-static void cue_name(const char *parameter, const char *name, const CueKind *allowed, u64 count)
+static void check_cue_name(const char *parameter, const char *name, const CueKind *allowed, u64 count)
 {
     const char *names[CueKind_count];
     for (u64 i = 0; i < count; ++i)
@@ -241,9 +238,9 @@ static ModelOptions resolve_options(const Parameters *pars)
              "appendage_diameter_m > 0");
         return {};
     }
-    const f64 inner_fraction = (opts.thermal_layers == ThermalLayers_core_shell ? pars->shell_mass_fraction : 0.0) +
-                               (opts.appendages == Appendages_limbs ? pars->appendage_mass_fraction : 0.0);
-    if (!(inner_fraction < 1.0))
+    const f64 non_core_fraction = (opts.thermal_layers == ThermalLayers_core_shell ? pars->shell_mass_fraction : 0.0) +
+                                  (opts.appendages == Appendages_limbs ? pars->appendage_mass_fraction : 0.0);
+    if (!(non_core_fraction < 1.0))
     {
         fail("shell_mass_fraction and appendage_mass_fraction must leave mass to the core (sum < 1)");
         return {};
@@ -313,8 +310,8 @@ static ModelOptions resolve_options(const Parameters *pars)
         choose_option("deb_reproduction_mode", pars->deb_reproduction_mode, reproduction_mode_names,
                       ReproductionMode_count, "");
         choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names, DebReproduction_count, "");
-        cue_name("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
-        cue_name("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
+        check_cue_name("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
+        check_cue_name("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
         if (failed())
             return {};
     }
@@ -371,15 +368,15 @@ static ModelOptions resolve_options(const Parameters *pars)
         fail("hydration_lethal must be at least 0 and below 1");
         return {};
     }
-    if (opts.drinking != Drinking_none && !(pars->drinking_rate > 0.0))
+    if (opts.drinking != Drinking_none && !(pars->drinking_rate_per_h > 0.0))
     {
-        fail("drinking_rate must be positive");
+        fail("drinking_rate_per_h must be positive");
         return {};
     }
 
     // usual, those of body_states, and pressed (contact x 1.2, NicheMapR) unless defined
     BodyState usual = default_body_state();
-    copy_name(usual.name, name_size, "usual");
+    copy_name(usual.name, max_name_size, "usual");
     opts.body_states[opts.body_state_count++] = usual;
     for (u64 text_index = 0; text_index < pars->body_states.count; ++text_index)
     {
@@ -416,7 +413,7 @@ static ModelOptions resolve_options(const Parameters *pars)
     if (opts.pressed_body_state == opts.body_state_count)
     {
         BodyState pressed = default_body_state();
-        copy_name(pressed.name, name_size, "pressed");
+        copy_name(pressed.name, max_name_size, "pressed");
         pressed.contact = 1.2;
         opts.body_states[opts.body_state_count++] = pressed;
     }

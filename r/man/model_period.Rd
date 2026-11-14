@@ -4,16 +4,27 @@
 \alias{model_period}
 \title{A period of a life cycle}
 \usage{
-model_period(changes, stages = NULL, day_of_year = NULL, hours = NULL)
+model_period(
+  changes,
+  stages = NULL,
+  days = NULL,
+  hours_of_day = NULL,
+  hours = NULL
+)
 }
 \arguments{
 \item{changes}{the changes to the animal, a list.}
 
 \item{stages}{the stages it applies to (NULL = all; needs deb).}
 
-\item{day_of_year}{the days of the year of the period.}
+\item{days}{the days of the year of the period: numbers, or text as in a life cycle
+file ("80-150, 200").}
 
-\item{hours}{TRUE or FALSE for every hour of the environment (any schedule).}
+\item{hours_of_day}{the hours of the day (0-23) of the period, the same way.}
+
+\item{hours}{TRUE or FALSE for every hour of the environment (any schedule).
+Every one given must hold; the days and hours of the day are those of the environment
+(its day_of_year and hour).}
 }
 \value{
 an object of class ectophys_period.

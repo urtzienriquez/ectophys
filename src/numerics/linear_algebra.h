@@ -12,17 +12,17 @@
 
 // LU with partial pivoting, P A = L U (Golub and Van Loan 2013, Alg. 3.4.1; Press et al. 1992
 // ludcmp, lubksb): L (unit diagonal) and U stored in place of A; one factorisation, every stage.
-const u64 lu_rows_most = 16; // states of an integration (ode_solver.h)
+const u64 max_lu_rows = 16; // states of an integration (ode_solver.h)
 struct LuFactors
 {
-    f64 lu[lu_rows_most * lu_rows_most]; // n x n by rows
-    u64 pivot[lu_rows_most];             // row swapped with row k at step k
+    f64 lu[max_lu_rows * max_lu_rows]; // n x n by rows
+    u64 pivot[max_lu_rows];            // row swapped with row k at step k
     u64 n;
 };
 
 static void lu_factorise(LuFactors *factors, const f64 *a, u64 n)
 {
-    assert(n <= lu_rows_most);
+    assert(n <= max_lu_rows);
     memcpy(factors->lu, a, n * n * sizeof(f64));
     factors->n = n;
     f64 *lu = factors->lu; // row i, column j at lu[i * n + j]
@@ -34,7 +34,7 @@ static void lu_factorise(LuFactors *factors, const f64 *a, u64 n)
             if (fabs(lu[i * n + k]) > fabs(lu[largest * n + k]))
                 largest = i;
         }
-        if (!(lu[largest * n + k] != 0.0))
+        if (!(fabs(lu[largest * n + k]) > 0.0)) // zero or NaN
         {
             fail("singular matrix in the implicit stages");
             return;

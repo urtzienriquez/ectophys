@@ -46,18 +46,18 @@ static f64 molar_mass(const Composition *compound)
 static void invert(const f64 a[4][4], f64 inverse[4][4])
 {
     f64 m[4][8];
-    for (s32 i = 0; i < 4; ++i)
+    for (u64 i = 0; i < 4; ++i)
     {
-        for (s32 j = 0; j < 4; ++j)
+        for (u64 j = 0; j < 4; ++j)
         {
             m[i][j] = a[i][j];
             m[i][j + 4] = i == j ? 1.0 : 0.0;
         }
     }
-    for (s32 column = 0; column < 4; ++column)
+    for (u64 column = 0; column < 4; ++column)
     {
         s32 pivot = column;
-        for (s32 i = column + 1; i < 4; ++i)
+        for (u64 i = column + 1; i < 4; ++i)
         {
             if (fabs(m[i][column]) > fabs(m[pivot][column]))
                 pivot = i;
@@ -67,23 +67,23 @@ static void invert(const f64 a[4][4], f64 inverse[4][4])
             fail("deb_n_N: the mineral composition matrix is singular");
             return;
         }
-        for (s32 j = 0; j < 8; ++j)
+        for (u64 j = 0; j < 8; ++j)
             swap(&m[column][j], &m[pivot][j]);
         const f64 scale = m[column][column];
-        for (s32 j = 0; j < 8; ++j)
+        for (u64 j = 0; j < 8; ++j)
             m[column][j] /= scale;
-        for (s32 i = 0; i < 4; ++i)
+        for (u64 i = 0; i < 4; ++i)
         {
             if (i == column)
                 continue;
             const f64 factor = m[i][column];
-            for (s32 j = 0; j < 8; ++j)
+            for (u64 j = 0; j < 8; ++j)
                 m[i][j] -= factor * m[column][j];
         }
     }
-    for (s32 i = 0; i < 4; ++i)
+    for (u64 i = 0; i < 4; ++i)
     {
-        for (s32 j = 0; j < 4; ++j)
+        for (u64 j = 0; j < 4; ++j)
             inverse[i][j] = m[i][j + 4];
     }
 }
@@ -117,40 +117,35 @@ static MassBalance make_mass_balance(const Parameters *pars)
     balance.structure_mol_cm3 = pars->deb_d_V / balance.molar_mass_structure;
     balance.structure_energy_J_cm3 = pars->deb_mu_V * balance.structure_mol_cm3;
 
-    balance.potential_food = pars->deb_mu_X;
-    balance.potential_reserve = pars->deb_mu_E;
+    balance.potential_food_J_mol = pars->deb_mu_X;
+    balance.potential_reserve_J_mol = pars->deb_mu_E;
     balance.kappa_food = pars->deb_kap_X;
     balance.faeces_yield = pars->deb_kap_P * pars->deb_mu_X / pars->deb_mu_P; // y_PX
 
     // n_O: columns X, V, E, P; n_M: columns CO2, H2O, O2, N-waste (rows C, H, O, N)
-    f64 organic[4][4] = {}, mineral[4][4] = {}, mineral_inverse[4][4] = {}; // zero after a singular matrix
+    f64 organic[4][4] = {}, mineral_inverse[4][4] = {}; // zero after a singular matrix
     const Composition *organics[4] = {&food, &structure, &reserve, &faeces};
-    for (s32 i = 0; i < 4; ++i)
+    for (u64 i = 0; i < 4; ++i)
     {
-        for (s32 j = 0; j < 4; ++j)
+        for (u64 j = 0; j < 4; ++j)
             organic[i][j] = organics[j]->n[i];
     }
     const f64 minerals[4][4] = {{1.0, 0.0, 0.0, waste.n[0]},
                                 {0.0, 2.0, 0.0, waste.n[1]},
                                 {2.0, 1.0, 2.0, waste.n[2]},
                                 {0.0, 0.0, 0.0, waste.n[3]}};
-    for (s32 i = 0; i < 4; ++i)
+    invert(minerals, mineral_inverse);
+    for (u64 i = 0; i < 4; ++i)
     {
-        for (s32 j = 0; j < 4; ++j)
-            mineral[i][j] = minerals[i][j];
-    }
-    invert(mineral, mineral_inverse);
-    for (s32 i = 0; i < 4; ++i)
-    {
-        for (s32 j = 0; j < 4; ++j)
+        for (u64 j = 0; j < 4; ++j)
         {
             f64 sum = 0.0;
-            for (s32 k = 0; k < 4; ++k)
+            for (u64 k = 0; k < 4; ++k)
                 sum += mineral_inverse[i][k] * organic[k][j];
             balance.mineral_from_organic[i][j] = -sum;
         }
     }
-    for (s32 j = 0; j < 4; ++j)
+    for (u64 j = 0; j < 4; ++j)
         balance.enthalpy_organic[j] = enthalpy(organics[j]);
     // h_N: given, or of the waste of DEBtool get_N_waste (enthalpies as NicheMapR)
     balance.enthalpy_nitrogen_waste = pars->deb_h_N;
@@ -182,17 +177,17 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
                               f64 structure_change_cm3)
 {
     MassFluxes result = {};
-    result.food_mol = -assimilated_J / (balance->kappa_food * balance->potential_food);
+    result.food_mol = -assimilated_J / (balance->kappa_food * balance->potential_food_J_mol);
     result.faeces_mol = -balance->faeces_yield * result.food_mol;
-    result.reserve_mol = reserve_change_J / balance->potential_reserve;
+    result.reserve_mol = reserve_change_J / balance->potential_reserve_J_mol;
     result.structure_mol = balance->structure_mol_cm3 * structure_change_cm3;
     const f64 organic[4] = {result.food_mol, result.structure_mol, result.reserve_mol, result.faeces_mol};
     // Eq. 4.35: J_M = -n_M^-1 n_O J_O
     f64 mineral[4];
-    for (s32 i = 0; i < 4; ++i)
+    for (u64 i = 0; i < 4; ++i)
     {
         mineral[i] = 0.0;
-        for (s32 j = 0; j < 4; ++j)
+        for (u64 j = 0; j < 4; ++j)
             mineral[i] += balance->mineral_from_organic[i][j] * organic[j];
     }
     result.carbon_dioxide_mol = mineral[0];
@@ -201,7 +196,7 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
     result.nitrogen_waste_mol = mineral[3];
     // Eq. 4.77 in the combustion frame: heat = -sum(h_O J_O) - h_N J_N
     f64 heat = -balance->enthalpy_nitrogen_waste * result.nitrogen_waste_mol;
-    for (s32 j = 0; j < 4; ++j)
+    for (u64 j = 0; j < 4; ++j)
         heat -= balance->enthalpy_organic[j] * organic[j];
     result.heat_J = heat;
     return result;

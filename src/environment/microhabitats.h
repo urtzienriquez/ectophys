@@ -62,6 +62,17 @@ struct SoilProfile
     DepthTable thermal_conductivity_W_m_K;
 };
 
+// The soil's Campbell hydraulics at each depth of depths_cm (empty: the parameters of the same
+// names): what the conditions of a place take at its depth.
+struct CampbellSoil
+{
+    Numbers air_entry_J_kg;
+    Numbers campbell_b;
+    Numbers saturated_conductivity_kg_s_per_m3;
+    Numbers bulk_density_Mg_m3;
+    Numbers mineral_density_Mg_m3;
+};
+
 struct Microclimate
 {
     Numbers shade_min_percent; // per hour
@@ -74,16 +85,19 @@ struct Microclimate
     Numbers depths_cm;           // of the soil (the microclimate model's soil nodes)
     SurfaceWeather open, shaded; // shaded is empty without a shade run
     SoilProfile open_soil, shaded_soil;
+    CampbellSoil campbell_soil; // the same under open and shaded ground
     // empty without water; evenly spaced depth fractions (one point: uniform water)
     DepthTable temperature_water_profile_C;
     Numbers water_depth_cm; // empty: always water; 0: dry
     Numbers water_ice_m;    // empty: none
-    // food density per hour (DEB) of each kind of place, deb_X_<kind>; empty: the scalar environment conditions
-    Numbers deb_X[MicrohabitatKind_count];
+    // food density per hour (DEB) everywhere, deb_X, and at each kind of place, deb_X_<kind>;
+    // empty: not given
+    Numbers deb_X, deb_X_by_kind[MicrohabitatKind_count];
     // empty: not given; dew is DEW of the micro output; drinking_water_available 0-1
     Numbers rainfall_mm, dew_mm_h, drinking_water_available;
-    // DOY of the micro output; empty: not given
-    Numbers day_of_year;
+    // the calendar of the hours (DOY and TIME of the micro output, its dates as seconds since
+    // 1970-01-01 on the clock of the site); empty: not given
+    Numbers day_of_year, hour, date_s;
 };
 
 static u64 climate_hour_count(const Microclimate *climate)
@@ -94,12 +108,12 @@ static bool climate_has_water(const Microclimate *climate)
 {
     return climate->temperature_water_profile_C.depth_count > 0;
 }
-static bool climate_water_present(const Microclimate *climate, u64 hour)
+static bool pond_has_water(const Microclimate *climate, u64 hour)
 {
     return climate_has_water(climate) &&
            (climate->water_depth_cm.count == 0 || climate->water_depth_cm.values[hour] > 0.0);
 }
-static bool climate_water_iced(const Microclimate *climate, u64 hour)
+static bool pond_is_iced(const Microclimate *climate, u64 hour)
 {
     return climate->water_ice_m.count > 0 && climate->water_ice_m.values[hour] > 0.0;
 }
@@ -167,12 +181,16 @@ static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u
 // "surface" (its ground at soil depth substrate_depth_index, 0: the surface), "water", or
 // "retreat_open_<d>cm" / "retreat_shade_<d>cm".
 static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 substrate_depth_index);
+// The ground of the surface, substrate_soil_node (1 = the soil surface), as an index into
+// depths_cm; fails unless it is a whole number from 1.
+static u64 substrate_depth_index(const Parameters *pars);
 // ... and back: its name, as parse_microhabitat reads it
-inline ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
+static ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
 
 // Without a microclimate; fails on an unknown name.
 static MicrohabitatKind microhabitat_kind(const char *name);
-// The food density: of the conditions, else of the kind of place, else deb_X.
+// The food density where the animal is: that of its kind of place (deb_X_<kind>, of the hour,
+// else the parameter), else that of everywhere (deb_X, of the hour, else the parameter).
 static f64 food_density(const Parameters *pars, const Conditions *conditions, MicrohabitatKind kind);
 
 // Fails if the shade is outside the range of every hour (each hour clamps to its own limits).
@@ -181,7 +199,7 @@ static f64 water_temperature_C(const Microclimate *climate, u64 hour, f64 depth_
 
 // The environment of a place, every hour of the microclimate, as columns: those the microclimate
 // gives that kind of place (for R).
-inline EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
+static EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
                                             WaterProperties water_properties, Arena *arena);
 
 // The habitat of a run with a microclimate: the microclimate, and what turns it into the

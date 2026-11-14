@@ -12,7 +12,7 @@ static void compute_geometries(Animal *animal, f64 standard_mass_g)
 {
     for (u64 state = 0; state < animal->options.body_state_count; ++state)
     {
-        for (u32 orientation = 0; orientation < Orientation_count; ++orientation)
+        for (u64 orientation = 0; orientation < Orientation_count; ++orientation)
         {
             Posture posture = {};
             posture.orientation = (Orientation)orientation;
@@ -37,7 +37,7 @@ static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
     Animal animal = {};
     animal.parameters = *pars;
     animal.options = resolve_options(pars);
-    animal.default_posture = default_posture(pars, &animal.options);
+    animal.default_posture = default_posture(&animal.options);
     animal.standard_mass_kg = standard_mass_g * kilograms_per_gram;
     for (u64 state_index = 0; state_index < animal.options.body_state_count; ++state_index)
     {

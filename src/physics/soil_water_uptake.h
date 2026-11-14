@@ -11,8 +11,8 @@
 #include "../base/types.h"
 
 #include "../animal/geometry.h"
-#include "../parameters/options.h"
 #include "../environment/conditions.h"
+#include "../parameters/options.h"
 #include "../parameters/parameters.h"
 
 // Skin hydraulic conductance K_frog (kg / (m2 s (J/kg))): Tracy's 1.3e-5 g/(cm2 min mb) at
@@ -27,19 +27,19 @@ struct SoilUptake
 {
     f64 uptake_kg_s;                   // m_s
     f64 uptake_equilibrium_kg_s;       // m_eq
-    f64 contact_radius_m;              // r0
     f64 soil_conductivity_kg_s_per_m3; // k_soil used
     f64 soil_diffusivity_m2_s;         // D used
 };
 
-// Soil conductivity (kg s / m3) and diffusivity (m2 / s) at a potential, Campbell's relations.
+// Soil conductivity (kg s / m3) and diffusivity (m2 / s) at the potential of the conditions,
+// Campbell's relations, with the soil of the place (the conditions) or else the parameters.
 struct SoilProperties
 {
-    f64 conductivity;  // k_soil
-    f64 diffusivity;   // D
-    f64 water_content; // theta_soil, m3 / m3
+    f64 conductivity_kg_s_per_m3; // k_soil
+    f64 diffusivity_m2_s;         // D
+    f64 water_content;            // theta_soil, m3 / m3
 };
-static SoilProperties campbell_soil_hydraulics(const Parameters *pars, f64 soil_water_potential_J_kg);
+static SoilProperties campbell_soil_hydraulics(const Parameters *pars, const Conditions *conditions);
 static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
                                     const Conditions *conditions, f64 time_since_contact_s,
                                     f64 water_potential_body_J_kg, f64 temperature_core_C);

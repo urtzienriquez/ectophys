@@ -6,35 +6,31 @@
 #include "constants.h"
 #include "powers.h"
 
-static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa, f64 oxygen_percent,
-                                           f64 nitrogen_percent, f64 carbon_dioxide_percent)
+static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa)
 {
     DryAirProperties air = {};
     const f64 temperature_kelvin = celsius_to_kelvin(temperature_air_C);
-    // Tracy et al. 2016, Fig. 2: rho = P / (287.04 T); evaluated as DRYAIR, rho = P M_air / (R T),
-    //   M_air = (0.031998 x_O2 + 0.02802 x_N2 + 0.04401 x_CO2) / 100   (kg/mol, x in %)
-    const f64 molar_mass_air =
-        (0.031998 * oxygen_percent + 0.02802 * nitrogen_percent + 0.04401 * carbon_dioxide_percent) / 100.0; // kg / mol
-    air.density = pressure_Pa * (molar_mass_air / universal_gas_constant) / temperature_kelvin;
+    // Tracy et al. 2016, Fig. 2: rho = P / (287.04 T), the ideal gas rho = P M_air / (R T) with the
+    // molar mass of dry air (R / M_air = 287.06 J/(kg K))
+    air.density_kg_m3 = pressure_Pa * (molar_mass_dry_air / universal_gas_constant) / temperature_kelvin;
     // Sutherland (Tracy et al. 2016, Fig. 5): mu = mu_0 (T_0 + C) / (T + C) (T / T_0)^(3/2),
     //   mu_0 = 1.8325e-5 kg/(m s), T_0 = 296.16 K, C = 120 K
     const f64 reference_viscosity = 1.8325e-5;
     const f64 reference_temperature = 296.16;
     const f64 sutherland_constant = 120.0;
-    air.dynamic_viscosity =
+    air.dynamic_viscosity_kg_m_s =
         reference_viscosity *
         ((reference_temperature + sutherland_constant) / (temperature_kelvin + sutherland_constant)) *
         three_halves_power(temperature_kelvin / reference_temperature);
-    air.kinematic_viscosity = air.dynamic_viscosity / air.density;
+    air.kinematic_viscosity_m2_s = air.dynamic_viscosity_kg_m_s / air.density_kg_m3;
     // Tracy et al. 2016, Fig. 4, with P_0 = 1e5 Pa as DRYAIR (the figure prints "2.26 x 10^5"):
     //   D_a = 2.26e-5 (T / 273.15)^1.81 (1e5 / P)  (m2/s)
-    air.water_vapour_diffusivity = 2.26e-5 * pow(temperature_kelvin / kelvin_offset, 1.81) * (1.0e5 / pressure_Pa);
+    air.water_vapour_diffusivity_m2_s = 2.26e-5 * pow(temperature_kelvin / kelvin_offset, 1.81) * (1.0e5 / pressure_Pa);
     // Tracy et al. 2016, Fig. 14 (printed first term 2.425 x 10^2, read 2.425 x 10^-2):
     //   k_a = 0.02425 + 7.038e-5 T_a  (W/(m K), T_a in C)
-    air.thermal_conductivity = 0.02425 + 7.038e-5 * temperature_air_C;
-    air.latent_heat_of_vaporisation = latent_heat_of_vaporisation(temperature_air_C);
+    air.thermal_conductivity_W_m_K = 0.02425 + 7.038e-5 * temperature_air_C;
     // beta = 1 / T (Tracy et al. 2016, Fig. 13)
-    air.thermal_expansion_coefficient = 1.0 / temperature_kelvin;
+    air.thermal_expansion_per_K = 1.0 / temperature_kelvin;
     return air;
 }
 
@@ -102,26 +98,25 @@ const f64 vapour_pressure_coefficients[vapour_pressure_pieces][vapour_pressure_d
 
 static f64 saturation_vapour_pressure(f64 temperature_C)
 {
-    const f64 s = (temperature_C - vapour_pressure_low_C) / vapour_pressure_piece_C;
-    if (!(s >= 0.0 && s < vapour_pressure_pieces)) // outside -60 to 80 C, or NaN
+    const f64 position = (temperature_C - vapour_pressure_low_C) / vapour_pressure_piece_C;
+    if (!(position >= 0.0 && position < vapour_pressure_pieces)) // outside -60 to 80 C, or NaN
         return goff_gratch_vapour_pressure(temperature_C);
-    const s32 piece = (s32)s;
-    const f64 u = 2.0 * (s - piece) - 1.0;
-    const f64 *c = vapour_pressure_coefficients[piece];
-    f64 y = c[vapour_pressure_degree];
+    const s32 piece = (s32)position;
+    const f64 scaled = 2.0 * (position - piece) - 1.0;
+    const f64 *coefficients = vapour_pressure_coefficients[piece];
+    f64 y = coefficients[vapour_pressure_degree];
     for (s32 i = vapour_pressure_degree - 1; i >= 0; --i)
-        y = y * u + c[i];
+        y = y * scaled + coefficients[i];
     return exp(y);
 }
 
 static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa)
 {
     AirState air = {};
-    air.dry = dry_air_properties(temperature_air_C, pressure_Pa, 20.95, 79.02, 0.03);
-    air.saturation_vapour_pressure = saturation_vapour_pressure(temperature_air_C);
-    air.vapour_pressure = air.saturation_vapour_pressure * humidity_air_percent / 100.0;
-    air.vapour_density = vapour_density_from_pressure(air.vapour_pressure, temperature_air_C);
-    air.moist_specific_heat = moist_air_specific_heat(air.vapour_pressure, pressure_Pa);
+    air.dry = dry_air_properties(temperature_air_C, pressure_Pa);
+    air.vapour_pressure_Pa = saturation_vapour_pressure(temperature_air_C) * humidity_air_percent / 100.0;
+    air.vapour_density_kg_m3 = vapour_density_from_pressure(air.vapour_pressure_Pa, temperature_air_C);
+    air.moist_specific_heat_J_kg_K = moist_air_specific_heat(air.vapour_pressure_Pa, pressure_Pa);
     return air;
 }
 

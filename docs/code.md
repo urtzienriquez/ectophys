@@ -20,6 +20,7 @@ animal and its surroundings.
 |---|---|
 | `src/environment/conditions.*` | the conditions of a moment (`Conditions`), the environment table (from a CSV file or from R), interpolation |
 | `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil depths, from a microclimate model output; the food of each kind of place |
+| `src/environment/microclimate_input.*` | the microclimate as named values (from the C library, or from a folder written by `write_model_input()` for the command line), made into a `Microclimate` and checked by one function |
 | `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes; postures |
 | `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options, body states and the geometry of each, recomputed when the standard mass changes |
 | `src/animal/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal, the parameters of each hour, and the animals of a cycle (`LifeAnimals`) |
@@ -43,7 +44,7 @@ animal and its surroundings.
 | `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water): `BehaviourRules`, `BehaviourMemory`, `make_choice()` (a `Choice`: a place and a posture); the target-range rules and the shelters; activity and foraging (`is_active`, `forages`) |
 | `src/behaviour/thresholds.cpp` | the threshold rules of NicheMapR's ectotherm (`behaviour_active = thresholds`, `behaviour_shelter = thresholds`) |
 | `src/behaviour/decision.h` | what both share: the hour, the decision, a search, the explanation |
-| `src/run/simulation.*` | the entry points: `run_simulation` (a table or a microclimate, one animal or a life cycle) picks the mode; the geometry and core-from-skin calculations; results in memory (`SimulationResult`) |
+| `src/run/simulation.*` | the entry points, the same for every front end: `run_simulation` (a life cycle, one animal being `single_set_cycle()`; from a table's named columns, or a microclimate) resolves the periods and picks the mode; the geometry, core-from-skin and explained-decision (`explain_decision`) calculations; results in memory (`SimulationResult`: numbers, texts and dates by column) |
 | `src/run/transient.*` | mode transient: the run as data (`TransientRun`) and its steps, hour by hour |
 | `src/run/steady_state.*` | mode steady_state |
 | `src/run/given.*` | mode given |
@@ -61,7 +62,8 @@ animal and its surroundings.
 | `src/base/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`, as a `ShortText`) |
 | `src/base/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
 | `src/base/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
-| `src/apps/main.cpp` | command-line program (CSV in, CSV out) |
+| `src/base/threads.h` | work shared between threads (`run_workers`): the command line's batch and `ectophys_run_calls`; a thread that cannot start has its work done on the calling thread, and the profiler's build works on one |
+| `src/apps/main.cpp` | command-line program (CSV in, CSV out): an environment table, or a microclimate folder; a life cycle file; the calculations place and explain; a batch of calls on threads |
 | `src/apps/ectophys.h`, `src/apps/ectophys.cpp` | the model as a C library, for any language that calls C: a call takes its inputs by name (parameters, environment columns, microclimate values), runs a calculation and gives its result back by column (`./build.sh library`: `bin/libectophys.so`) |
 | `src/apps/r_glue.c` | R interface on R's C API (`.Call`, no package), compiled with `ectophys.cpp` by `r/R/ectophys.R` |
 | `r/` | the R package (loaded in development mode, `devtools::load_all("ectophys/r")`): `R/ectophys.R`, the R interface; `man/`, its help pages, and `NAMESPACE`, written from the comments of `R/ectophys.R` by `roxygen2::roxygenise("r")`; `DESCRIPTION`. `./build.sh rpackage` makes it self-contained, `bin/ectophys_<version>.tar.gz` (the sources of `src/` in its `src/`, compiled when it is installed, and `presets/` in `inst/presets`) |
@@ -96,9 +98,10 @@ object; Julia and the other languages call `bin/libectophys.so` through `ectophy
 4. Run `Rscript tests/run_tests.R`: the existing cases must still pass.
 
 A new option family follows the same steps, with a new enum and a field in
-`ModelOptions`. A new kind of place (`MicrohabitatKind`) also needs its food density, a line
-`NUMBER(deb_X_<kind>, ...)` in `parameter_list.h`: the compiler asks for it, and the microclimate's
-hourly food and R take their names from the kinds.
+`ModelOptions`. A new kind of place (`MicrohabitatKind`) also needs its food density: a line
+`NUMBER(deb_X_<kind>, ...)` in `parameter_list.h` and a column `X(deb_X_<kind>, NAN, false)` in
+`conditions.h` (its food of the hour). The compiler asks for both, and the microclimate's hourly
+food and R take their names from the kinds.
 
 ## Data and functions
 

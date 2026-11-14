@@ -1,6 +1,5 @@
-// A profiler of blocks: TimeBlock("name") at the start of a block, or TimeFunction at the start
-// of a function; print_profile() reports for each name the time with and without the blocks
-// inside it, and the hit count.
+// A profiler of blocks: TimeBlock("name") at the start of a block; print_profile() reports for
+// each name the time with and without the blocks inside it, and the hit count.
 //
 // Only with ECTOPHYS_PROFILER=1 (./build.sh profiler); otherwise every macro is empty. Needs one
 // translation unit (src/model.cpp): __COUNTER__ numbers the blocks of one unit.
@@ -62,11 +61,11 @@ static u64 profile_start = read_profile_timer();
 
 struct ProfileBlock
 {
-    ProfileBlock(const char *label_, u32 anchor_index_)
+    ProfileBlock(const char *block_label, u32 block_anchor_index)
     {
         parent_index = profile_parent;
-        anchor_index = anchor_index_;
-        label = label_;
+        anchor_index = block_anchor_index;
+        label = block_label;
         old_elapsed_inclusive = profile_anchors[anchor_index].elapsed_inclusive;
         profile_parent = anchor_index;
         start = read_profile_timer();
@@ -115,13 +114,14 @@ inline void print_profile()
     fprintf(stderr, "\nprofile: %.1f ms in total\n", 1000.0 * (f64)total / frequency);
     for (u64 anchor_index = 0; anchor_index < array_count(profile_anchors); ++anchor_index)
     {
-        const ProfileAnchor &anchor = profile_anchors[anchor_index];
-        if (!anchor.elapsed_inclusive)
+        const ProfileAnchor *anchor = &profile_anchors[anchor_index];
+        if (!anchor->elapsed_inclusive)
             continue;
-        fprintf(stderr, "  %-28s %10s hits %9.2f ms %6.2f%%", anchor.label, count_text(anchor.hit_count).chars,
-                1000.0 * (f64)anchor.elapsed_exclusive / frequency, 100.0 * (f64)anchor.elapsed_exclusive / (f64)total);
-        if (anchor.elapsed_inclusive != anchor.elapsed_exclusive)
-            fprintf(stderr, "  (%6.2f%% with the blocks inside)", 100.0 * (f64)anchor.elapsed_inclusive / (f64)total);
+        fprintf(stderr, "  %-28s %10s hits %9.2f ms %6.2f%%", anchor->label, count_text(anchor->hit_count).chars,
+                1000.0 * (f64)anchor->elapsed_exclusive / frequency,
+                100.0 * (f64)anchor->elapsed_exclusive / (f64)total);
+        if (anchor->elapsed_inclusive != anchor->elapsed_exclusive)
+            fprintf(stderr, "  (%6.2f%% with the blocks inside)", 100.0 * (f64)anchor->elapsed_inclusive / (f64)total);
         fprintf(stderr, "\n");
     }
 }
@@ -129,16 +129,13 @@ inline void print_profile()
 #define ECTOPHYS_NAME_CONCAT2(A, B) A##B
 #define ECTOPHYS_NAME_CONCAT(A, B) ECTOPHYS_NAME_CONCAT2(A, B)
 #define TimeBlock(name) ::ProfileBlock ECTOPHYS_NAME_CONCAT(profile_block_, __LINE__)(name, __COUNTER__ + 1)
-#define TimeFunction TimeBlock(__func__)
 // at the end of the translation unit: every block has a slot
 #define ProfilerEndOfCompilationUnit                                                                                   \
-    static_assert(__COUNTER__ < sizeof(::profile_anchors) / sizeof(::profile_anchors[0]),                              \
-                  "more profiled blocks than slots in profile_anchors")
+    static_assert(__COUNTER__ < array_count(::profile_anchors), "more profiled blocks than slots in profile_anchors")
 
 #else
 
 #define TimeBlock(...)
-#define TimeFunction
 #define ProfilerEndOfCompilationUnit static_assert(true, "")
 inline void print_profile()
 {

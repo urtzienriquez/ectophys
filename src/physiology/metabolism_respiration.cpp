@@ -33,7 +33,7 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     if (!isnan(conditions->temperature_water_C) && conditions->water_depth_fraction > 0.0)
         return result;
 
-    const f64 gas_constant_litres = 8314.46; // R, Pa L / (mol K)
+    const f64 gas_constant_litres = 1000.0 * universal_gas_constant; // R, Pa L / (mol K)
     const f64 oxygen_fraction = 0.2095, nitrogen_fraction = 0.7902, carbon_dioxide_fraction = 0.0003;
     const f64 pressure = conditions->pressure_Pa;
     f64 lung_temperature = minimum(maximum(temperature_core_C, 0.01), 50.0);
@@ -54,7 +54,7 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     const f64 air_in = oxygen_in + nitrogen_in + carbon_dioxide_in; // n_air, mol / s
 
     // n_w,in = n_air e_a / (P - e_a)
-    const f64 ambient_vapour_pressure = air->vapour_pressure;
+    const f64 ambient_vapour_pressure = air->vapour_pressure_Pa;
     const f64 water_in = air_in * ambient_vapour_pressure / (pressure - ambient_vapour_pressure);
     // exhaled dry gas: n_out = (n_O2,in - n_O2) + n_N2,in + (RQ n_O2 + n_CO2,in)
     const f64 air_out =
@@ -72,12 +72,12 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     if (!(exhaled_vapour_pressure < pressure && ambient_vapour_pressure < pressure))
         fail_vapour_pressure(maximum(exhaled_vapour_pressure, ambient_vapour_pressure), pressure);
 
-    // m_o = (n_w,out - n_w,in) 18 g/mol
-    result.water_kg_s = (water_out - water_in) * 18.0 * kilograms_per_gram;
-    // q_resp = L(T_ex) m_o - c_p,air n_air M_air (T_a - T_ex), M_air = 0.0289647 kg/mol
-    const f64 air_specific_heat = air->moist_specific_heat;
+    // m_o = (n_w,out - n_w,in) M_w
+    result.water_kg_s = (water_out - water_in) * molar_mass_water;
+    // q_resp = L(T_ex) m_o - c_p,air n_air M_air (T_a - T_ex)
+    const f64 air_specific_heat = air->moist_specific_heat_J_kg_K;
     const f64 inhaled_air_warming =
-        air_specific_heat * air_in * 0.0289647 * (conditions->temperature_air_C - exhaled_temperature);
+        air_specific_heat * air_in * molar_mass_dry_air * (conditions->temperature_air_C - exhaled_temperature);
     result.heat_W = latent_heat_of_vaporisation(exhaled_temperature) * result.water_kg_s - inhaled_air_warming;
     return result;
 }

@@ -23,16 +23,16 @@ static bool same_posture(const Posture *a, const Posture *b)
     return a->orientation == b->orientation && a->body_state == b->body_state;
 }
 
-static ShortText number(f64 x, s32 decimals)
+static ShortText decimal_text(f64 value, s32 decimals)
 {
     ShortText text;
-    snprintf(text.chars, sizeof(text.chars), "%.*f", decimals, x);
+    snprintf(text.chars, sizeof(text.chars), "%.*f", decimals, value);
     return text;
 }
-static ShortText degrees(f64 x)
+static ShortText degrees_text(f64 value)
 {
     ShortText text;
-    snprintf(text.chars, sizeof(text.chars), "%.2f C", x);
+    snprintf(text.chars, sizeof(text.chars), "%.2f C", value);
     return text;
 }
 
@@ -82,7 +82,7 @@ __attribute__((format(printf, 2, 3))) static void note(Decision *decision, const
     va_end(values);
     explanation->steps[explanation->step_count++] = copy_text(explanation->arena, text.chars);
 }
-static LongText describe(Decision *decision, const Choice *choice)
+static LongText choice_words(Decision *decision, const Choice *choice)
 {
     return describe_choice(choice, decision->habitat->microclimate, &decision->animal->options);
 }
@@ -92,10 +92,10 @@ static Choice refuge_choice(Decision *decision, const Microhabitat *refuge, bool
 static Choice water_choice(Decision *decision, f64 depth_fraction);
 // false for a dry pond, or one under ice the animal cannot enter
 static bool is_available(Decision *decision, const HourState *hour_state, const Choice *choice);
-static PredictedChoice predict(Decision *decision, const HourState *hour_state, const Choice *choice);
+static PredictedChoice predict_option(Decision *decision, const HourState *hour_state, const Choice *choice);
 static PredictedChoice predict_steady_state(Decision *decision, const HourState *hour_state, const Choice *choice);
 static bool meets_targets(const PredictedChoice *option);
-static LongText verdict(Decision *decision, const PredictedChoice *option);
+static LongText option_verdict(Decision *decision, const PredictedChoice *option);
 static LongText describe_period(Decision *decision, u64 hour);
 static bool is_better(Decision *decision, const PredictedChoice *a, const PredictedChoice *b); // strictly
 // true when the place meets the targets
@@ -109,9 +109,9 @@ static bool can_shelter(Decision *decision);
 static bool choose_shelter(Decision *decision, OptionSearch *search, const HourState *hour_state, bool dry,
                            bool usual_first, Choice *chosen);
 static Choice shelter_choice(Decision *decision, const HourState *hour_state);
-static Choice decide(Decision *decision, u64 hour, f64 time_s, f64 next_time_s, f64 temperature_core_C,
-                     f64 body_mass_kg, const Choice *current, f64 time_since_contact_s,
-                     const NodeTemperatures *node_temperatures);
+static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_time_s, f64 temperature_core_C,
+                            f64 body_mass_kg, const Choice *current, f64 time_since_contact_s,
+                            const NodeTemperatures *node_temperatures);
 // target_range options; true when one meets the targets. usual: the usual place's option, if
 // predicted; dry: set when short of water there
 static bool try_surface_places(Decision *decision, OptionSearch *search, const HourState *hour_state,

@@ -23,7 +23,7 @@ function result_columns(call)
     rows = ccall((:ectophys_result_rows, lib), UInt64, (Ptr{Cvoid},), call)
     count = ccall((:ectophys_result_columns, lib), UInt64, (Ptr{Cvoid},), call)
     columns = Dict{String,Vector{Float64}}()
-    for j in 0:count-1
+    for j in 0:Int(count)-1 # count is unsigned: 0:count-1 would wrap at 0
         name = unsafe_string(ccall((:ectophys_result_name, lib), Cstring, (Ptr{Cvoid}, UInt64), call, j))
         values = Vector{Float64}(undef, rows)
         ccall((:ectophys_result_numbers, lib), Cvoid, (Ptr{Cvoid}, UInt64, Ptr{Float64}), call, j, values)

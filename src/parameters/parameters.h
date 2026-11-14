@@ -30,10 +30,27 @@ struct Parameters
 
 // every parameter at its default; texts and lists in the program's permanent memory
 static Parameters default_parameters();
+// A decimal number that fills the text (whitespace may follow): no hexadecimal, no NaN, and
+// inf only when infinite_allowed (a value read from text, style.md).
+static bool read_decimal(const char *text, bool infinite_allowed, f64 *number);
 
-// Reads "key = value" lines ("#" starts a comment); with a kind ("parameters", "settings" or
-// "environment"), every key must be of it. Texts and lists of the values go into the arena.
-inline void read_parameter_file(const char *path, Parameters *pars, const char *kind, Arena *arena);
+// The lines of a file of "key = value" lines and "[section]" headers ("#" starts a comment;
+// blank lines left out), in the arena. A header has no key: its value is its name.
+struct ValueLine
+{
+    const char *key, *value;
+    s32 number; // of the line in the file
+};
+struct ValueLines
+{
+    ValueLine *lines;
+    u64 count;
+};
+static ValueLines read_value_lines(const char *path, Arena *arena);
+// The parameter of a line; with a kind ("parameters", "settings" or "environment") its key must
+// be of it (the errors name the file and the line).
+static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
+                               Arena *arena);
 // fails (base/errors.h) on unknown keys or bad values; texts and lists go into the arena
 static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena);
 // Writes every parameter as "key = value" (used to document a run).

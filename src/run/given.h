@@ -9,6 +9,6 @@
 #include "../parameters/parameters.h"
 #include "simulation.h"
 
-static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *out);
+static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *result);
 
 #endif

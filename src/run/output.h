@@ -9,6 +9,7 @@
 
 #include <math.h>
 
+#include "../animal/animal.h"
 #include "../animal/life_cycle.h"
 #include "../balance/heat_water_balance.h"
 #include "../behaviour/behaviour.h"
@@ -18,12 +19,14 @@
 #include "../parameters/parameters.h"
 #include "simulation.h"
 
-// For the outputs of runs with behaviour.
+// For the outputs of runs with places (from a microclimate).
 struct BehaviourOutput
 {
     const Choice *choice;
     f64 retreat_depth_cm; // of the soil, in a retreat (NaN elsewhere)
     bool active;
+    ShortText microhabitat; // its name: surface, water, retreat_open_10cm, ...
+    const char *body_state; // the name of its body state
 };
 
 // The energy budget for the outputs: the state at a row, and the totals of the interval
@@ -51,11 +54,11 @@ struct DrinkingOutput
     f64 total_g;
 };
 
-// stage: 1 embryo, 2 larva, 3 juvenile, 4 adult; period: 0 none, 1 the first, ...
+// the stage and the period of the hour, by name ("" outside every period)
 struct LifeOutput
 {
     bool has_stage_column, has_period_column; // which columns there are
-    f64 stage, period;
+    const char *stage, *period;
 };
 
 // The columns of the other body nodes (Tracy 1982), when any stage has them.
@@ -64,9 +67,10 @@ struct NodeColumns
     bool shell, blood, limbs;
 };
 
-// the soil depth of a retreat (NaN elsewhere)
-static f64 retreat_depth_cm(const Microclimate *climate, const Choice *choice);
-// the other body nodes of the parameters, added to n
+// the place and posture of an hour, for the output
+static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate *climate, const Animal *animal,
+                                        bool active);
+// the other body nodes of the parameters, added to `columns`
 static void add_node_columns(const Parameters *pars, NodeColumns *columns);
 // the other body nodes of any stage of the cycle
 static NodeColumns node_columns(const LifeCycle *cycle);
@@ -82,6 +86,10 @@ static void append_result_row(SimulationResult *result, f64 time_s, f64 standard
                               const DrinkingOutput *drinking, const NodeColumns *nodes);
 // the stage and period of the hour
 static LifeOutput life_output(const LifeAnimals *life, const EnergyBudget *budget, const DebState *state);
+// An option of an explained decision (behaviour/behaviour.h): its place, posture and predictions,
+// and whether it was chosen (option 0: the names only).
+static void option_columns(const BehaviourExplanation::Predicted *option, const Microclimate *climate,
+                           const Animal *animal, bool chosen, ColumnSink *out);
 // the columns of mode given without the weather
 static void budget_columns(const DebOutput *deb, const Conditions *conditions, f64 food_f, ColumnSink *out);
 

@@ -15,7 +15,7 @@ struct LiquidWater
     f64 conductivity_W_m_K; // k_w
     f64 viscosity_m2_s;     // nu_w, kinematic
     f64 diffusivity_m2_s;   // kappa_w, thermal
-    f64 expansion_per_K;    // beta_w = -(1 / rho) d rho / dT
+    f64 expansion_per_K;    // beta_w = -(1 / rho) d rho / dT (polynomials only)
 };
 
 // At temperature_C, clamped to the formulation's range.

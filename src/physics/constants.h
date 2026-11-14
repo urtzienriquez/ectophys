@@ -7,14 +7,16 @@
 #include "../base/types.h"
 
 const f64 pi = 3.14159265358979323846;
-const f64 stefan_boltzmann_constant = 5.670367e-8; // sigma, W / (m2 K4)
+// the accepted values: CODATA 2018 (the SI of 2019: sigma, R and the molar volume are exact)
+// and IUPAC's standard atomic weights
+const f64 stefan_boltzmann_constant = 5.670374419e-8; // sigma, W / (m2 K4)
 const f64 kelvin_offset = 273.15;
-const f64 universal_gas_constant = 8.31446261815324; // J / (mol K)
-const f64 molar_mass_water = 0.018015;               // kg / mol
-const f64 gravitational_acceleration = 9.80665;      // m / s2
+const f64 universal_gas_constant = 8.31446261815324; // R, J / (mol K)
+const f64 molar_mass_water = 0.01801528;             // kg / mol (2 x 1.00794 + 15.9994 g/mol)
+const f64 molar_mass_dry_air = 0.0289647;            // kg / mol
+const f64 gravitational_acceleration = 9.80665;      // standard, m / s2
 const f64 standard_pressure = 101325.0;              // Pa
-const f64 millilitres_per_mol_gas = 22414.0;         // ideal gas at 0 C and 101.325 kPa
-const f64 grams_per_mol_water = 18.01528;            // for the energy budget outputs
+const f64 millilitres_per_mol_gas = 22413.96954;     // ideal gas at 0 C and 101.325 kPa
 
 const f64 square_metres_per_square_centimetre = 1.0e-4;
 const f64 metres_per_centimetre = 0.01;

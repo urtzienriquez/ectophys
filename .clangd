@@ -6,7 +6,7 @@ If:
 CompileFlags:
   Add: [-xc++, -std=c++17]
 Diagnostics:
-  Suppress: [undefined-internal, unused-function, unused-const-variable]
+  Suppress: [undefined-internal, undefined-inline, unused-function, unused-const-variable]
 ---
 # the R interface needs R's headers (from R: R.home("include"))
 If:

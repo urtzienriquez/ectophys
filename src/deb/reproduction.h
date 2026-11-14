@@ -10,7 +10,7 @@
 //                                 days 173, 266, 357, 80 in the north; the opposite season in the south
 //   warm (start), cool (end)      the mean body temperature crosses deb_breeding_start_C or
 //                                 deb_breeding_end_C within the hour; exponential mean over
-//                                 deb_breeding_temperature_days (trigger T_R, Pecquerie et al. 2009)
+//                                 deb_breeding_temperature_d (trigger T_R, Pecquerie et al. 2009)
 //   buffer_empty (end)            the batch emptied the buffer: the last, smaller batch is laid
 //                                 (internal trigger, Pecquerie et al. 2009; deb_batch = pecquerie)
 // At the start, a calendar season is open between its days, warm is open at its threshold, always

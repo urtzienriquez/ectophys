@@ -4,7 +4,11 @@
 \alias{run_model}
 \title{Run the model}
 \usage{
-run_model(environment, parameters, settings)
+run_model(
+  environment,
+  parameters = model_parameters(),
+  settings = model_settings()
+)
 }
 \arguments{
 \item{environment}{model_environment() of a NicheMapR micro output or an environment table.}

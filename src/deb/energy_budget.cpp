@@ -33,7 +33,7 @@ enum DebPower : u32
 };
 
 // the start states are integrated without the batch buffer (empty there)
-const u32 integrated_variables = DebVariable_batch;
+const u32 integrated_variable_count = DebVariable_batch;
 struct StateWithBatch
 {
     f64 y[DebVariable_count];
@@ -41,29 +41,23 @@ struct StateWithBatch
 static StateWithBatch state_with_batch(const f64 *integrated)
 {
     StateWithBatch result = {};
-    memcpy(result.y, integrated, integrated_variables * sizeof(f64));
+    memcpy(result.y, integrated, integrated_variable_count * sizeof(f64));
     return result;
 }
 
 // physiological days; the fastest rate, v / L, is of the order of days even for a hatchling
-const f64 step_max_d = 1.0 / 24.0;
+const f64 max_step_d = 1.0 / 24.0;
 
 static void check_positive(f64 value, const char *name)
 {
     if (!(value > 0.0))
-    {
         fail("%s must be positive", name);
-        return;
-    }
 }
 
 static void check_fraction(f64 value, const char *name)
 {
     if (!(value > 0.0 && value < 1.0))
-    {
         fail("%s must be between 0 and 1", name);
-        return;
-    }
 }
 
 // DEB covariation rules (Kooijman 2010, section 8.2), zoom factor z: {p_Am}, {p_Xm} times z;
@@ -112,7 +106,7 @@ static Allocation allocation(const EnergyBudget *budget, f64 maturity_J, f64 tem
         allocation_rule.kappa = 1.0 / (1.0 + (1.0 - pars->deb_kap) / pars->deb_kap *
                                                  exp(-pars->deb_b_N * (pars->deb_T_ref - t) / pars->deb_T_ref));
         allocation_rule.investment_ratio = pars->deb_E_G / (allocation_rule.kappa * budget->reserve_density_max);
-        allocation_rule.length_max = allocation_rule.kappa * pars->deb_p_Am / pars->deb_p_M;
+        allocation_rule.length_max_cm = allocation_rule.kappa * pars->deb_p_Am / pars->deb_p_M;
     }
     return allocation_rule;
 }
@@ -124,8 +118,8 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     if (!filling)
         filling = &no_filling;
     const Parameters *pars = &budget->parameters;
-    const f64 em = budget->reserve_density_max, g = allocation_rule->investment_ratio, lm = allocation_rule->length_max,
-              lt = budget->length_heating;
+    const f64 em = budget->reserve_density_max, g = allocation_rule->investment_ratio,
+              lm = allocation_rule->length_max_cm, lt = budget->length_heating_cm;
     const f64 v = pars->deb_v, kappa = allocation_rule->kappa;
     const f64 reserve = maximum(y[DebVariable_reserve], 0.0), length = maximum(y[DebVariable_length], 0.0);
     const f64 l2 = length * length, l3 = l2 * length;
@@ -223,7 +217,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
         const f64 specific_growth = 3.0 * rates.d[DebVariable_length] / length;
         const f64 e = reserve / (em * l3);
         const f64 q = y[DebVariable_ageing], h = y[DebVariable_hazard];
-        const f64 lm_ageing = budget->length_max;
+        const f64 lm_ageing = budget->standard.length_max_cm;
         rates.d[DebVariable_ageing] =
             (q * (l3 / (lm_ageing * lm_ageing * lm_ageing)) * pars->deb_s_G + pars->deb_h_a * c * c) * e *
                 (v / length - specific_growth) -
@@ -292,28 +286,56 @@ static f64 assimilation_and_stomach(const EnergyBudget *budget, DebState *state,
     return pars->deb_kap_X * processed / tau;
 }
 
+// What deb_derivatives is given, held over a Runge-Kutta step (p_A constant over it).
+struct DebStepInputs
+{
+    f64 assimilation;
+    DebStage stage;
+    f64 correction;
+    const Allocation *allocation_rule;
+    const BatchFilling *filling;
+};
+
+// One classical Runge-Kutta step of h days: y advanced, and the energy of each power over the
+// step in power (0: not wanted); returns the rates at the start (k1).
+static DebRates runge_kutta_step(const EnergyBudget *budget, const DebStepInputs *in, f64 h, f64 *y, f64 *power)
+{
+    f64 stage_y[DebVariable_count];
+    const DebRates k1 =
+        deb_derivatives(budget, y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    for (u64 i = 0; i < DebVariable_count; ++i)
+        stage_y[i] = y[i] + 0.5 * h * k1.d[i];
+    const DebRates k2 =
+        deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    for (u64 i = 0; i < DebVariable_count; ++i)
+        stage_y[i] = y[i] + 0.5 * h * k2.d[i];
+    const DebRates k3 =
+        deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    for (u64 i = 0; i < DebVariable_count; ++i)
+        stage_y[i] = y[i] + h * k3.d[i];
+    const DebRates k4 =
+        deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    for (u64 i = 0; i < DebVariable_count; ++i)
+        y[i] += h / 6.0 * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
+    if (power)
+    {
+        for (u64 i = 0; i < DebPower_count; ++i)
+            power[i] = h / 6.0 * (k1.power[i] + 2.0 * k2.power[i] + 2.0 * k3.power[i] + k4.power[i]);
+    }
+    return k1;
+}
+
 // The embryo of a pregnancy over tau physiological days of the mother (classical Runge-Kutta).
 static void develop_young(const EnergyBudget *budget, DebState *state, f64 tau)
 {
-    const s32 steps = maximum(1, (s32)(ceil(tau / step_max_d - 1.0e-9)));
+    const s32 steps = maximum(1, (s32)(ceil(tau / max_step_d - 1.0e-9)));
     const f64 h = tau / steps;
+    const DebStepInputs embryo = {0.0, DebStage_embryo, 1.0, &budget->standard, 0};
     for (s32 k = 0; k < steps; ++k)
     {
         f64 y[DebVariable_count] = {
             state->young_reserve_J, state->young_length_cm, state->young_maturity_J, 0.0, 0.0, 0.0, 1.0, 0.0};
-        f64 stage_y[DebVariable_count];
-        const DebRates k1 = deb_derivatives(budget, y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            stage_y[i] = y[i] + 0.5 * h * k1.d[i];
-        const DebRates k2 = deb_derivatives(budget, stage_y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            stage_y[i] = y[i] + 0.5 * h * k2.d[i];
-        const DebRates k3 = deb_derivatives(budget, stage_y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            stage_y[i] = y[i] + h * k3.d[i];
-        const DebRates k4 = deb_derivatives(budget, stage_y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            y[i] += h / 6.0 * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
+        runge_kutta_step(budget, &embryo, h, y, 0);
         state->young_reserve_J = maximum(y[DebVariable_reserve], 0.0);
         state->young_length_cm = maximum(y[DebVariable_length], 0.0);
         state->young_maturity_J = y[DebVariable_maturity];
@@ -326,7 +348,7 @@ static void embryo_rates(void *data, f64, const f64 *y, f64 *dydt)
     const EnergyBudget *budget = (const EnergyBudget *)data;
     const DebRates rates =
         deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
-    memcpy(dydt, rates.d, integrated_variables * sizeof(f64));
+    memcpy(dydt, rates.d, integrated_variable_count * sizeof(f64));
 }
 static f64 unborn(void *data, const f64 *y)
 {
@@ -334,76 +356,59 @@ static f64 unborn(void *data, const f64 *y)
     return budget->parameters.deb_E_Hb - y[DebVariable_maturity];
 }
 
-// Integrates an egg of reserve E_0 to birth (Dormand-Prince); returns e at birth, 0 if never born.
-static f64 reserve_density_at_birth_in(const EnergyBudget *budget, f64 egg_reserve_J, Arena *arena)
+// The solver of the life before a run (the egg to birth, birth to puberty), in days at T_ref,
+// with the absolute tolerance of each state.
+static SolverOptions development_solver_options(const f64 *absolute_tolerance)
 {
-    const Parameters *pars = &budget->parameters;
     SolverOptions options = default_solver_options();
-    for (u32 i = 0; i < integrated_variables; ++i)
+    for (u64 i = 0; i < integrated_variable_count; ++i)
         options.relative_tolerance[i] = 1.0e-10;
-    {
-        const f64 tolerance[integrated_variables] = {
-            1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * pars->deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
-        memcpy(options.absolute_tolerance, tolerance, sizeof(tolerance));
-    }
-    options.initial_step_s = 1.0e-3;
-    options.maximum_step_s = 5.0;
-    options.minimum_step_s = 1.0e-12;
-    const f64 egg[integrated_variables] = {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
-    OdeIntegrator embryo =
-        make_ode_integrator(embryo_rates, unborn, (void *)budget, egg, integrated_variables, 0.0, &options, arena);
-    if (advance_to(&embryo, 1.0e5) != IntegrationOutcome_event)
+    memcpy(options.absolute_tolerance, absolute_tolerance, integrated_variable_count * sizeof(f64));
+    options.initial_step = 1.0e-3;
+    options.max_step = 5.0;
+    options.min_step = 1.0e-12;
+    return options;
+}
+
+// An egg of reserve E_0 integrated to birth (Dormand-Prince): the state at birth in `born`;
+// false if it is never born.
+static bool integrate_egg(const EnergyBudget *budget, f64 egg_reserve_J, f64 *born)
+{
+    const f64 tolerance[integrated_variable_count] = {
+        1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * budget->parameters.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
+    const SolverOptions options = development_solver_options(tolerance);
+    const f64 egg[integrated_variable_count] = {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+    Arena arena = {};
+    OdeIntegrator embryo = make_ode_integrator(embryo_rates, unborn, (void *)budget, egg, integrated_variable_count,
+                                               0.0, &options, &arena);
+    const bool is_born = advance_to(&embryo, 1.0e5) == IntegrationOutcome_event && !failed();
+    memcpy(born, embryo.state, integrated_variable_count * sizeof(f64));
+    free_arena(&arena);
+    return is_born;
+}
+
+// e at birth of an egg of reserve E_0, 0 if never born
+static f64 reserve_density_at_birth(const EnergyBudget *budget, f64 egg_reserve_J)
+{
+    f64 y[integrated_variable_count];
+    if (!integrate_egg(budget, egg_reserve_J, y))
         return 0.0;
-    if (failed())
-        return {};
-    const f64 *y = embryo.state;
     return y[DebVariable_reserve] /
            (budget->reserve_density_max * y[DebVariable_length] * y[DebVariable_length] * y[DebVariable_length]);
 }
-static f64 reserve_density_at_birth(const EnergyBudget *budget, f64 egg_reserve_J)
-{
-    Arena arena = {};
-    const f64 e = reserve_density_at_birth_in(budget, egg_reserve_J, &arena);
-    free_arena(&arena);
-    return e;
-}
 
-static DebState born_from_egg_in(const EnergyBudget *budget, Arena *arena)
+static DebState born_from_egg(const EnergyBudget *budget)
 {
-    const Parameters *pars = &budget->parameters;
-    SolverOptions options = default_solver_options();
-    for (u32 i = 0; i < integrated_variables; ++i)
-        options.relative_tolerance[i] = 1.0e-10;
-    {
-        const f64 tolerance[integrated_variables] = {
-            1.0e-10 * budget->egg_reserve_J, 1.0e-12, 1.0e-10 * pars->deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
-        memcpy(options.absolute_tolerance, tolerance, sizeof(tolerance));
-    }
-    options.initial_step_s = 1.0e-3;
-    options.maximum_step_s = 5.0;
-    options.minimum_step_s = 1.0e-12;
-    const f64 egg[integrated_variables] = {budget->egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
-    OdeIntegrator embryo =
-        make_ode_integrator(embryo_rates, unborn, (void *)budget, egg, integrated_variables, 0.0, &options, arena);
-    if (advance_to(&embryo, 1.0e5) != IntegrationOutcome_event)
+    f64 y[integrated_variable_count];
+    if (!integrate_egg(budget, budget->egg_reserve_J, y))
     {
         fail("DEB: the egg never reaches birth (deb_E_0 too small)");
         return {};
     }
-    if (failed())
-        return {};
-    const f64 *y = embryo.state;
     DebState state = default_deb_state();
     state.reserve_J = y[DebVariable_reserve];
     state.length_cm = y[DebVariable_length];
-    state.maturity_J = pars->deb_E_Hb;
-    return state;
-}
-static DebState born_from_egg(const EnergyBudget *budget)
-{
-    Arena arena = {};
-    const DebState state = born_from_egg_in(budget, &arena);
-    free_arena(&arena);
+    state.maturity_J = budget->parameters.deb_E_Hb;
     return state;
 }
 
@@ -421,7 +426,7 @@ static void juvenile_rates(void *data, f64, const f64 *y, f64 *dydt)
         allocation_rule.climax ? 0.0 : juvenile->assimilation_per_l2 * y[DebVariable_length] * y[DebVariable_length];
     const DebRates rates = deb_derivatives(juvenile->budget, state_with_batch(y).y, assimilation, DebStage_juvenile,
                                            1.0, &allocation_rule, 0);
-    memcpy(dydt, rates.d, integrated_variables * sizeof(f64));
+    memcpy(dydt, rates.d, integrated_variable_count * sizeof(f64));
 }
 static f64 immature(void *data, const f64 *y)
 {
@@ -439,20 +444,13 @@ static DebState grown_to_puberty_in(const EnergyBudget *budget, Arena *arena)
     const f64 assimilation_per_l2 = pars->deb_p_Am * budget->constant_food_f;
     const f64 reference_C = pars->deb_T_ref - celsius_to_kelvin(0.0);
     Juvenile juvenile_data = {budget, assimilation_per_l2, reference_C};
-    SolverOptions options = default_solver_options();
-    for (u32 i = 0; i < integrated_variables; ++i)
-        options.relative_tolerance[i] = 1.0e-10;
-    {
-        const f64 tolerance[integrated_variables] = {
-            1.0e-10 * budget->egg_reserve_J, 1.0e-12, 1.0e-10 * pars->deb_E_Hp, 1.0, 1.0e-20, 1.0e-16, 1.0e-12};
-        memcpy(options.absolute_tolerance, tolerance, sizeof(tolerance));
-    }
-    options.initial_step_s = 1.0e-3;
-    options.maximum_step_s = 5.0;
-    options.minimum_step_s = 1.0e-12;
-    const f64 born[integrated_variables] = {birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0};
-    OdeIntegrator juvenile =
-        make_ode_integrator(juvenile_rates, immature, &juvenile_data, born, integrated_variables, 0.0, &options, arena);
+    const f64 tolerance[integrated_variable_count] = {
+        1.0e-10 * budget->egg_reserve_J, 1.0e-12, 1.0e-10 * pars->deb_E_Hp, 1.0, 1.0e-20, 1.0e-16, 1.0e-12};
+    const SolverOptions options = development_solver_options(tolerance);
+    const f64 born[integrated_variable_count] = {
+        birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0};
+    OdeIntegrator juvenile = make_ode_integrator(juvenile_rates, immature, &juvenile_data, born,
+                                                 integrated_variable_count, 0.0, &options, arena);
     if (advance_to(&juvenile, 1.0e6) != IntegrationOutcome_event)
     {
         fail("DEB: puberty is never reached at the food of deb_f and deb_X");
@@ -491,10 +489,10 @@ static f64 egg_excess(void *data, f64 egg_reserve_J)
     return reserve_density_at_birth(egg_excess->budget, egg_reserve_J) - egg_excess->target;
 }
 
-static EnergyBudget make_energy_budget(const Parameters *given)
+static EnergyBudget make_energy_budget(const Parameters *unzoomed)
 {
     EnergyBudget budget = {};
-    budget.parameters = zoomed(given);
+    budget.parameters = zoomed(unzoomed);
     budget.mass_balance = make_mass_balance(&budget.parameters);
     const Parameters *pars = &budget.parameters;
     check_positive(pars->deb_p_Am, "deb_p_Am");
@@ -537,9 +535,6 @@ static EnergyBudget make_energy_budget(const Parameters *given)
         fail("deb_clutch_size must be at least 1");
         return {};
     }
-    choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names, DebReproduction_count, "");
-    if (failed())
-        return {};
     budget.tempcorr_old = choose_option("deb_c_T", pars->deb_c_T, temperature_correction_names,
                                         TemperatureCorrection_count, "") == TemperatureCorrection_tempcorr_old;
     if (failed())
@@ -572,10 +567,9 @@ static EnergyBudget make_energy_budget(const Parameters *given)
         }
     }
     budget.reserve_density_max = pars->deb_p_Am / pars->deb_v;
-    budget.investment_ratio = pars->deb_E_G / (pars->deb_kap * budget.reserve_density_max);
-    budget.length_max = pars->deb_kap * pars->deb_p_Am / pars->deb_p_M;
-    budget.length_heating = pars->deb_p_T / pars->deb_p_M;
-    budget.standard = {pars->deb_kap, budget.investment_ratio, budget.length_max, false};
+    budget.length_heating_cm = pars->deb_p_T / pars->deb_p_M;
+    budget.standard = {pars->deb_kap, pars->deb_E_G / (pars->deb_kap * budget.reserve_density_max),
+                       pars->deb_kap * pars->deb_p_Am / pars->deb_p_M, false};
 
     // the egg search integrates the embryo: parameters must be valid first
     if (failed())
@@ -589,7 +583,7 @@ static EnergyBudget make_energy_budget(const Parameters *given)
         EggExcess excess = {&budget, target};
         f64 lower = pars->deb_E_Hb / (1.0 - pars->deb_kap), upper = 2.0 * lower;
         f64 f_lower = egg_excess(&excess, lower), f_upper = egg_excess(&excess, upper);
-        for (s32 i = 0; i < 60 && f_upper < 0.0; ++i)
+        for (u64 i = 0; i < 60 && f_upper < 0.0; ++i)
         {
             lower = upper;
             f_lower = f_upper;
@@ -638,13 +632,6 @@ static f64 temperature_correction(const EnergyBudget *budget, f64 temperature_C)
                           : arrhenius * (1.0 + decline_above(pars, reference)) / (1.0 + decline_above(pars, t));
 }
 
-// the maturity that sets the stage and phase: E_H may fall (maturity maintenance above the
-// allocation), but birth, metamorphosis and puberty are not undone
-static f64 stage_maturity(const DebState *state)
-{
-    return maximum(state->maturity_J, state->maturity_reached_J);
-}
-
 static DebStage deb_stage(const EnergyBudget *budget, const DebState *state)
 {
     const f64 maturity = stage_maturity(state);
@@ -653,19 +640,19 @@ static DebStage deb_stage(const EnergyBudget *budget, const DebState *state)
     return maturity < budget->parameters.deb_E_Hp ? DebStage_juvenile : DebStage_adult;
 }
 
-static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *state, f64 tau, bool foraging,
+static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *state, f64 tau_d, bool foraging,
                                       f64 correction, f64 food_f, f64 temperature_C)
 {
     const Parameters *pars = &budget->parameters;
     DebFlows total = {};
-    if (!(tau > 0.0))
+    if (!(tau_d > 0.0))
         return total;
     state->buffer_exhausted = false;
     // the litter is still the mother's
     const f64 reserve_start = state->reserve_J + state->reproduction_J + state->batch_J + state->litter_J;
     const f64 structure_start = state->length_cm * state->length_cm * state->length_cm;
-    const s32 steps = maximum(1, (s32)(ceil(tau / step_max_d - 1.0e-9)));
-    const f64 h = tau / steps;
+    const s32 steps = maximum(1, (s32)(ceil(tau_d / max_step_d - 1.0e-9)));
+    const f64 h = tau_d / steps;
     for (s32 k = 0; k < steps; ++k)
     {
         state->maturity_reached_J = maximum(state->maturity_reached_J, state->maturity_J);
@@ -683,30 +670,9 @@ static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *stat
                                       state->season_fraction, h};
         if (state->pregnant)
             develop_young(budget, state, h);
-        // classical Runge-Kutta, p_A constant over the step
-        f64 stage_y[DebVariable_count];
-        const DebRates k1 = deb_derivatives(budget, y, assimilation, stage_now, correction, &allocation_rule, &filling);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            stage_y[i] = y[i] + 0.5 * h * k1.d[i];
-        const DebRates k2 =
-            deb_derivatives(budget, stage_y, assimilation, stage_now, correction, &allocation_rule, &filling);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            stage_y[i] = y[i] + 0.5 * h * k2.d[i];
-        const DebRates k3 =
-            deb_derivatives(budget, stage_y, assimilation, stage_now, correction, &allocation_rule, &filling);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-            stage_y[i] = y[i] + h * k3.d[i];
-        const DebRates k4 =
-            deb_derivatives(budget, stage_y, assimilation, stage_now, correction, &allocation_rule, &filling);
-        for (u32 i = 0; i < DebVariable_count; ++i)
-        {
-            y[i] += h / 6.0 * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
-        }
+        const DebStepInputs inputs = {assimilation, stage_now, correction, &allocation_rule, &filling};
         f64 power[DebPower_count];
-        for (u32 i = 0; i < DebPower_count; ++i)
-        {
-            power[i] = h / 6.0 * (k1.power[i] + 2.0 * k2.power[i] + 2.0 * k3.power[i] + k4.power[i]);
-        }
+        const DebRates k1 = runge_kutta_step(budget, &inputs, h, y, power);
         state->reserve_J = maximum(y[DebVariable_reserve], 0.0);
         state->length_cm = maximum(y[DebVariable_length], 0.0);
         state->maturity_J = y[DebVariable_maturity];

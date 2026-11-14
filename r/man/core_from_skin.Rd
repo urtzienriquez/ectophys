@@ -4,7 +4,11 @@
 \alias{core_from_skin}
 \title{Core temperature from a measured skin temperature}
 \usage{
-core_from_skin(environment, parameters, settings)
+core_from_skin(
+  environment,
+  parameters = model_parameters(),
+  settings = model_settings()
+)
 }
 \arguments{
 \item{environment}{model_environment() of a data frame with temperature_skin_C.}

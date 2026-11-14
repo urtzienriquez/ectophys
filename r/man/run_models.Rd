@@ -4,21 +4,25 @@
 \alias{run_models}
 \title{Many runs at once}
 \usage{
-run_models(environment, parameters, settings, cores = parallel::detectCores())
+run_models(
+  environment,
+  parameters,
+  settings,
+  threads = parallel::detectCores()
+)
 }
 \arguments{
 \item{environment, parameters, settings}{as for run_model(), or lists of them.}
 
-\item{cores}{the number of processes.}
+\item{threads}{the number of threads.}
 }
 \value{
 a list of the outputs of run_model(), named as the longest list (or numbered).
 }
 \description{
-Many runs, each independent of the others, spread over `cores` processes. Each of the
-three arguments is one object or a list of them, recycled to the longest (as in mapply):
-for example one environment, a list of animals of several sizes and one settings. A run
-that fails gives its error (a condition) in its place, with a warning that names it. The
-processes are forked copies of this R session (parallel::mclapply); where that is not
-possible (Windows) or with cores = 1, the runs are made one after the other.
+Many runs, each independent of the others, made by the model at once on `threads` threads
+(the same as the command line's batch and Julia's run_models). Each of the three arguments
+is one object or a list of them, recycled to the longest (as in mapply): for example one
+environment, a list of animals of several sizes and one settings. A run that fails gives
+its error (a condition) in its place, with a warning that names it.
 }

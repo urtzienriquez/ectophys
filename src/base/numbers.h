@@ -33,7 +33,7 @@ struct ShortText
 // 10 significant digits (%.10g)
 static ShortText number_text(f64 value)
 {
-    ShortText text;
+    ShortText text = {};
     snprintf(text.chars, sizeof(text.chars), "%.10g", value);
     return text;
 }
@@ -41,7 +41,7 @@ static ShortText number_text(f64 value)
 // an integer, as printf's %lld writes it
 static ShortText integer_text(s64 value)
 {
-    ShortText text;
+    ShortText text = {};
     snprintf(text.chars, sizeof(text.chars), "%lld", (long long)value);
     return text;
 }
@@ -50,7 +50,7 @@ static ShortText integer_text(s64 value)
 // conversion fits it everywhere: the cast is here, once)
 static ShortText count_text(u64 value)
 {
-    ShortText text;
+    ShortText text = {};
     snprintf(text.chars, sizeof(text.chars), "%llu", (unsigned long long)value);
     return text;
 }

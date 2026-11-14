@@ -9,7 +9,8 @@
 //   automatic       switches by stiffness: Dormand-Prince while accuracy limits its steps,
 //                   Rosenbrock while stability would (as LSODA, Petzold 1983)
 //
-//   OdeIntegrator integrator = make_ode_integrator(derivatives, stop_condition, &data, &state, start_time, &options);
+//   OdeIntegrator integrator = make_ode_integrator(derivatives, stop_condition, &data, state, state_count,
+//                                                  start_time, &options, arena);
 //   for (u64 i = 0; i < target_count; ++i) {
 //     while (advance_to(&integrator, targets[i]) == IntegrationOutcome_event) {
 //       ... handle the event, e.g. set_state(&integrator, &changed_state) ...
@@ -23,8 +24,8 @@
 #include "../base/types.h"
 
 #include "../base/arena.h"
-#include "../parameters/options.h"
 #include "linear_algebra.h"
+#include "../parameters/options.h"
 
 // IntegrationMethod is an option family of parameters/options.h (the setting solver)
 
@@ -36,26 +37,27 @@ struct SolverOptions
     IntegrationMethod method;
     f64 relative_tolerance[max_ode_states]; // one per state
     f64 absolute_tolerance[max_ode_states]; // one per state
-    f64 initial_step_s;                     // s
-    f64 maximum_step_s;                     // s
-    f64 minimum_step_s;                     // s
-    f64 time_tolerance_s;                   // times closer than this are the same, s
-    s64 maximum_steps;
+    // in the unit of time of the integration (s for a run, d for the energy budget)
+    f64 initial_step;
+    f64 max_step;
+    f64 min_step;
+    f64 time_tolerance; // times closer than this are the same
+    s64 max_step_count;
     // rosenbrock: the states the rates depend on (Jacobian columns computed); the others only
     // accumulate (zero columns). None: every state.
     u64 coupled_states[max_ode_states];
     u64 coupled_state_count;
 };
 
-// Dormand-Prince, first step 1 s, steps 1e-6 s to 10 min, at most 1e8
+// Dormand-Prince, first step 1, steps 1e-6 to 600, at most 1e8 (a run: seconds)
 static SolverOptions default_solver_options()
 {
     SolverOptions options = {};
     options.method = IntegrationMethod_dormand_prince;
-    options.initial_step_s = 1.0;
-    options.maximum_step_s = 600.0;
-    options.minimum_step_s = 1.0e-6;
-    options.maximum_steps = 100000000;
+    options.initial_step = 1.0;
+    options.max_step = 600.0;
+    options.min_step = 1.0e-6;
+    options.max_step_count = 100000000;
     return options;
 }
 
@@ -88,7 +90,7 @@ struct OdeIntegrator
     bool needs_start; // base-point data must be (re)computed
     // cost: steps, derivative evaluations, Rosenbrock steps, method switches (automatic)
     s64 accepted_steps, rejected_steps, evaluations;
-    s64 rosenbrock_steps, method_switches;
+    s64 rosenbrock_steps;
     // automatic: stiffness-test counters (ode_solver.cpp)
     s32 explicit_steps_since_test, explicit_steps_between_tests;
     s32 implicit_steps, short_implicit_steps;
@@ -99,11 +101,11 @@ struct OdeIntegrator
     // and I / (gamma h) - J factorised for h_factorised
     u64 coupled[max_ode_states];
     u64 coupled_count;
-    u8 is_coupled[max_ode_states]; // 1 for a coupled state
+    bool is_coupled[max_ode_states];
     f64 jacobian[max_ode_states * max_ode_states], time_rate[max_ode_states];
     LuFactors implicit_matrix;
-    f64 h_factorised;
-    f64 h_time_rate; // step size df/dt was computed for
+    f64 step_factorised;
+    f64 step_time_rate; // step size df/dt was computed for
     // temporaries of a step, given back at its end: the owner's arena, which outlives the integrator
     Arena *arena;
 };

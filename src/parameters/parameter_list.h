@@ -285,10 +285,12 @@ NUMBER(water_potential_full_J_kg, "parameters", "water", "specific_hydration: wa
 NUMBER(specific_hydration_per_J_kg, "parameters", "water", "specific_hydration: s, d(psi) = d(m) / (s m) (1/(J/kg))",
        0.000304)
 // Tracy's g / (cm2 min mb) x 1e-3 / (1e-4 x 60 x 0.1); Tracy: 1.3e-5
-NUMBER(uptake_conductance_warm, "parameters", "water",
-       "skin hydraulic conductance K_frog at warm core temperature (kg/(m2 s J/kg)); 0 = no liquid uptake", 2.16667e-5)
+NUMBER(uptake_conductance_warm_kg_s_per_m4, "parameters", "water",
+       "skin hydraulic conductance K_frog at warm core temperature (kg/(m2 s J/kg) = kg s/m4); 0 = no liquid uptake",
+       2.16667e-5)
 // Tracy: 4.0e-6
-NUMBER(uptake_conductance_cold, "parameters", "water", "K_frog at cold core temperature", 6.66667e-6)
+NUMBER(uptake_conductance_cold_kg_s_per_m4, "parameters", "water", "K_frog at cold core temperature (kg s/m4)",
+       6.66667e-6)
 NUMBER(uptake_warm_C, "parameters", "water", "core temperature (C) at and above which the warm K_frog applies", 12.0)
 NUMBER(uptake_cold_C, "parameters", "water", "core temperature (C) at and below which the cold K_frog applies", 6.0)
 // r_0 of Eq. 2: disk, pi r_0^2 = A_v (reproduces Tracy's Table 6 and Fig. 18); printed,
@@ -360,11 +362,11 @@ TEXT(wet_ground, "settings", "drinking",
      "none")
 // physiology/drinking.h
 TEXT(drinking, "settings", "drinking",
-     "none, rate (a flux of water into the body, Eq. 1, at drinking_rate times the water available, where "
+     "none, rate (a flux of water into the body, Eq. 1, at drinking_rate_per_h times the water available, where "
      "there is water to drink) or refill (at the start of an hour where there is water, the deficit drunk at "
      "once, times the water available; after NicheMapR)",
      "none")
-NUMBER(drinking_rate, "parameters", "drinking",
+NUMBER(drinking_rate_per_h, "parameters", "drinking",
        "rate: maximum drinking rate, as a fraction of the standard mass per hour (times the water available; "
        "falls to 0 over the last 1% of hydration)",
        0.5)
@@ -374,19 +376,18 @@ NUMBER(drinking_hydration_start, "parameters", "drinking",
        0.95)
 TEXTS(drinking_water, "environment", "drinking",
       "when there is water to drink at the surface (any of): always; rain (while the rain of the last "
-      "drinking_rain_hours hours is at least drinking_rain_mm); dew (from an hour with dew until "
-      "drinking_dew_hours after; the DEW of a micro output, or the ground at or below the dew point of the "
+      "drinking_rain_h is at least drinking_rain_mm); dew (from an hour with dew until "
+      "drinking_dew_h after; the DEW of a micro output, or the ground at or below the dew point of the "
       "air); hours (the hours of the day drinking_hours); given (drinking_water_available). In the water "
       "always, in retreats never",
       "always")
 NUMBER(drinking_rain_mm, "environment", "drinking",
-       "rain: the rain of the last drinking_rain_hours hours that leaves water to drink (mm; any rain above 0 "
+       "rain: the rain of the last drinking_rain_h that leaves water to drink (mm; any rain above 0 "
        "at 0)",
        1.0)
-NUMBER(drinking_rain_hours, "environment", "drinking",
+NUMBER(drinking_rain_h, "environment", "drinking",
        "rain: the hours over which the rain is summed, and so how long its water lasts (h)", 24.0)
-NUMBER(drinking_dew_hours, "environment", "drinking", "dew: the hours the dew lasts after the last hour with dew (h)",
-       2.0)
+NUMBER(drinking_dew_h, "environment", "drinking", "dew: the hours the dew lasts after the last hour with dew (h)", 2.0)
 NUMBERS(drinking_hours, "environment", "drinking",
         "hours: the hours of the day (0-23) with water to drink, e.g. 5, 6, 7, 8 (dew at dawn)", "5, 6, 7, 8")
 NUMBER(drinking_water_available, "environment", "drinking",
@@ -495,7 +496,7 @@ NUMBER(deb_f, "environment", "deb",
        1.0)
 NUMBER(deb_X, "environment", "deb",
        "X: food density where the animal forages (in the units of deb_K; inf = unlimited, f = deb_f), for the "
-       "places not given below; hourly from R",
+       "places not given below; hourly: a column of the environment or a value of the microclimate",
        INFINITY)
 NUMBER(deb_X_surface, "environment", "deb", "X at the surface; -1 = deb_X", -1.0)
 NUMBER(deb_X_retreat, "environment", "deb", "X in the retreats; -1 = deb_X", -1.0)
@@ -609,7 +610,7 @@ NUMBER(deb_breeding_start_C, "parameters", "deb",
        "deb_breeding_start = warm: the mean body temperature (C; -999 = not given)", -999.0)
 NUMBER(deb_breeding_end_C, "parameters", "deb",
        "deb_breeding_end = cool: the mean body temperature (C; -999 = not given)", -999.0)
-NUMBER(deb_breeding_temperature_days, "parameters", "deb",
+NUMBER(deb_breeding_temperature_d, "parameters", "deb",
        "the time scale of the mean body temperature of the warm and cool cues (d; exponential mean)", 1.0)
 TEXT(deb_batch, "parameters", "deb",
      "the batch buffer: none (clutches from the reproduction buffer) or pecquerie (Pecquerie et al. 2009: in "

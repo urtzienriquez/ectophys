@@ -29,7 +29,7 @@ static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, 
     if (fb == 0.0)
         return b;
     f64 c = a, fc = fa, d = b - a, e = d;
-    for (s32 iteration = 0; iteration < 200; ++iteration)
+    for (u64 iteration = 0; iteration < 200; ++iteration)
     {
         if (fb * fc > 0.0)
         {
@@ -110,7 +110,7 @@ static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f
     assert(!(lower > upper)); // a NaN is handled below
     f64 a = lower, b = upper;
     f64 fa = function(data, a), fb = function(data, b);
-    for (s32 i = 0; i < 20 && fa * fb > 0.0; ++i)
+    for (u64 i = 0; i < 20 && fa * fb > 0.0; ++i)
     {
         const f64 width = b - a;
         a -= width;
@@ -154,7 +154,7 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
     // the bracket, once known (low_x, high_x of opposite sign)
     f64 low_x = NAN, high_x = low_x, low_f = 0.0;
     f64 previous_slope = NAN;
-    for (s32 iteration = 0; iteration < 30; ++iteration)
+    for (u64 iteration = 0; iteration < 30; ++iteration)
     {
         if (isnan(x))
             return secant_fallback(function, data, lower, upper, tolerance, slope);

@@ -7,8 +7,8 @@
 // the values every set must share; deb_K only shapes the functional response of the animal of the hour
 static bool must_be_shared(const char *name)
 {
-    return strcmp(parameter_kind(name), "parameters") != 0 ||
-           (strncmp(name, "deb_", 4) == 0 && strcmp(name, "deb_K") != 0);
+    return !same_text(parameter_kind(name), "parameters") ||
+           (strncmp(name, "deb_", 4) == 0 && !same_text(name, "deb_K"));
 }
 
 static bool compare_every_value(const char *)
@@ -16,7 +16,46 @@ static bool compare_every_value(const char *)
     return true;
 }
 
-inline Stage parse_stage(const char *name)
+static Numbers read_number_ranges(const char *text, const char *what, Arena *arena)
+{
+    F64List numbers = {};
+    if (!text || !text[0])
+        return {};
+    const TextList parts = split_text(arena, text, ',');
+    for (u64 i = 0; i < parts.count; ++i)
+    {
+        const char *part = trimmed(arena, parts.texts[i]);
+        f64 first = 0.0, last = 0.0;
+        u64 used = 0;
+        bool ok = read_number(part, &first, &used);
+        last = first;
+        if (ok && part[used] == '-')
+        {
+            const char *rest = part + used + 1;
+            ok = read_number(rest, &last, &used) && rest[used] == 0;
+        }
+        else
+        {
+            ok = ok && part[used] == 0;
+        }
+        if (!ok || last < first || first != floor(first) || last != floor(last))
+        {
+            fail("%s must be whole numbers and ranges (80-150, 200): %s", what, part);
+            return {};
+        }
+        for (f64 value = first; value <= last; value += 1.0)
+            append(arena, &numbers, value);
+    }
+    return Numbers{numbers.values, numbers.count};
+}
+
+static bool is_period_selection(const char *key)
+{
+    return same_text(key, "stages") || same_text(key, "days") || same_text(key, "hours_of_day") ||
+           same_text(key, "hours");
+}
+
+static Stage parse_stage(const char *name)
 {
     return (Stage)choose_option("stage", name, stage_names, Stage_count, "");
 }
@@ -52,10 +91,55 @@ static Stage life_stage(const EnergyBudget *budget, const DebState *state)
     if (stage == DebStage_adult)
         return Stage_adult;
     const f64 metamorphosis = budget->parameters.deb_E_Hj;
-    return metamorphosis > 0.0 && state->maturity_J < metamorphosis ? Stage_larva : Stage_juvenile;
+    return metamorphosis > 0.0 && stage_maturity(state) < metamorphosis ? Stage_larva : Stage_juvenile;
 }
 
-static void check_life_cycle(const LifeCycle *cycle, u64 hours)
+static bool contains_number(const Numbers *values, f64 value)
+{
+    for (u64 i = 0; i < values->count; ++i)
+        if (values->values[i] == value)
+            return true;
+    return false;
+}
+
+static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const Numbers *hour,
+                            u64 environment_hour_count, Arena *arena)
+{
+    for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)
+    {
+        Period *period = &cycle->periods[period_index];
+        if (period->days.count == 0 && period->hours_of_day.count == 0 && period->given_hours.count == 0)
+        {
+            fail("period %s: give its days of the year, its hours of the day or its hours", period->name);
+            return;
+        }
+        if ((period->days.count > 0 && day_of_year->count != environment_hour_count) ||
+            (period->hours_of_day.count > 0 && hour->count != environment_hour_count))
+        {
+            fail("period %s: its days and hours of the day need an environment with day_of_year and hour",
+                 period->name);
+            return;
+        }
+        if (period->given_hours.count > 0 && period->given_hours.count != environment_hour_count)
+        {
+            fail("period %s: its hours must be one per hour of the environment (%s)", period->name,
+                 count_text(environment_hour_count).chars);
+            return;
+        }
+        u8 *in_period = push_array(arena, u8, environment_hour_count);
+        for (u64 hour_index = 0; hour_index < environment_hour_count; ++hour_index)
+        {
+            in_period[hour_index] =
+                (period->days.count == 0 || contains_number(&period->days, day_of_year->values[hour_index])) &&
+                (period->hours_of_day.count == 0 || contains_number(&period->hours_of_day, hour->values[hour_index])) &&
+                (period->given_hours.count == 0 || period->given_hours.values[hour_index] != 0.0);
+        }
+        period->hours = in_period;
+        period->hour_count = environment_hour_count;
+    }
+}
+
+static void check_life_cycle(const LifeCycle *cycle)
 {
     const Parameters *first = &cycle->stages[0];
     bool staged = false;
@@ -71,9 +155,10 @@ static void check_life_cycle(const LifeCycle *cycle, u64 hours)
     for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)
     {
         const Period *period = &cycle->periods[period_index];
-        if (period->hour_count != hours)
+        // the name is a value of the output's period column (CSV): no commas or quotes
+        if (!period->name[0] || strpbrk(period->name, ",\""))
         {
-            fail("period %s: its hours must be one per hour of the microclimate", period->name);
+            fail("period \"%s\": a period's name must not be empty or hold commas or quotes", period->name);
             return;
         }
         if (period->stage_count > 0 && !first->deb)
@@ -181,7 +266,7 @@ static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habi
         const Parameters *pars = parameter_set(cycle, i);
         LifeAnimal *one = &life.animals[life.animal_count];
         *one = {};
-        life.parameters[life.animal_count++] = pars;
+        ++life.animal_count;
         one->animal = make_animal(pars, budget ? body_standard_mass_g(pars, budget, state) : pars->standard_mass_g);
         if (failed())
             return {};

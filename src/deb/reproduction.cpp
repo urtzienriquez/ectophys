@@ -121,20 +121,17 @@ static f64 *clutch_source(const ReproductionRules *rules, DebState *state)
 static ReproductionRules make_reproduction_rules(const Parameters *pars)
 {
     ReproductionRules rules = {};
-    rules.temperature_mean_days = 1.0;
-    rules.clutch_size = 5.0;
-    rules.kappa_R = 0.95;
     rules.season_fraction = 1.0;
     rules.season_start = parse_cue(pars->deb_breeding_start, true, pars->deb_breeding_start_day,
                                    pars->deb_breeding_start_C, "deb_breeding_start");
     rules.season_end = parse_cue(pars->deb_breeding_end, false, pars->deb_breeding_end_day, pars->deb_breeding_end_C,
                                  "deb_breeding_end");
-    if (!(pars->deb_breeding_temperature_days > 0.0))
+    if (!(pars->deb_breeding_temperature_d > 0.0))
     {
-        fail("deb_breeding_temperature_days must be positive");
+        fail("deb_breeding_temperature_d must be positive");
         return {};
     }
-    rules.temperature_mean_days = pars->deb_breeding_temperature_days;
+    rules.temperature_mean_days = pars->deb_breeding_temperature_d;
     rules.batch = (BatchRule)choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
     if (failed())
         return {};
@@ -156,9 +153,9 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
         return {};
     }
     // a calendar season that opens and closes on the same day is no season (north if no latitude)
+    const bool south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
     if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
-        const bool south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
         if (calendar_day(&rules.season_start, south) == calendar_day(&rules.season_end, south))
         {
             fail("deb_breeding_start and deb_breeding_end fall on the same day of the year");
@@ -181,7 +178,6 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     }
     else if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
-        const bool south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
         const s32 days =
             (calendar_day(&rules.season_end, south) - calendar_day(&rules.season_start, south) + 365) % 365;
         rules.season_fraction = days / 365.0;
@@ -199,7 +195,10 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
                                                  reproduction_mode_names, ReproductionMode_count, "");
     if (failed())
         return {};
-    rules.continuous = same_text(pars->deb_reproduction, deb_reproduction_names[DebReproduction_continuous]);
+    rules.continuous = choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names,
+                                     DebReproduction_count, "") == DebReproduction_continuous;
+    if (failed())
+        return {};
     if (rules.mode == ReproductionMode_viviparous && rules.continuous)
     {
         fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");

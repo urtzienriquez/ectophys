@@ -62,33 +62,33 @@ static f64 turbulence_factor(const Parameters *pars, const ModelOptions *opts, f
     return 1.64 - 0.134 * log(ratio);
 }
 
-static void air_groups(ConvectionInputs *in, f64 length, const Conditions *conditions, const AirState *air_now)
+static void set_air_flow_groups(ConvectionInputs *in, f64 length, const Conditions *conditions, const AirState *air_now)
 {
     in->temperature_air_C = conditions->temperature_air_C;
     const DryAirProperties *air = &air_now->dry;
     in->length_m = length;
     const f64 speed = maximum(conditions->wind_speed_m_s, 1.0e-4);
     // Re = v L / nu
-    in->reynolds = speed * in->length_m / air->kinematic_viscosity;
+    in->reynolds = speed * in->length_m / air->kinematic_viscosity_m2_s;
     // Pr = c_p mu / k_a
-    in->prandtl = dry_air_specific_heat * air->dynamic_viscosity / air->thermal_conductivity;
+    in->prandtl = dry_air_specific_heat * air->dynamic_viscosity_kg_m_s / air->thermal_conductivity_W_m_K;
     in->cube_root_prandtl = cbrt(in->prandtl);
     // Sc = nu / D_a; Colburn factor (Sc / Pr)^(1/3)
-    const f64 schmidt = air->kinematic_viscosity / air->water_vapour_diffusivity;
+    const f64 schmidt = air->kinematic_viscosity_m2_s / air->water_vapour_diffusivity_m2_s;
     in->colburn = cbrt(schmidt / in->prandtl);
     // Gr / |T_s - T_a| = g beta L^3 / nu^2
-    in->grashof_per_K = gravitational_acceleration * air->thermal_expansion_coefficient * cube(in->length_m) /
-                        (air->kinematic_viscosity * air->kinematic_viscosity);
-    in->thermal_conductivity = air->thermal_conductivity;
-    in->water_vapour_diffusivity = air->water_vapour_diffusivity;
+    in->grashof_per_K = gravitational_acceleration * air->thermal_expansion_per_K * cube(in->length_m) /
+                        (air->kinematic_viscosity_m2_s * air->kinematic_viscosity_m2_s);
+    in->thermal_conductivity_W_m_K = air->thermal_conductivity_W_m_K;
+    in->water_vapour_diffusivity_m2_s = air->water_vapour_diffusivity_m2_s;
 }
 
 static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOptions *opts,
                                            const BodyGeometry *geometry, const Conditions *conditions,
-                                           const AirState *air_now)
+                                           const AirState *air)
 {
     ConvectionInputs in = {};
-    air_groups(&in, geometry->characteristic_length_m, conditions, air_now);
+    set_air_flow_groups(&in, geometry->characteristic_length_m, conditions, air);
 
     if (opts->convection == Convection_tracy_frog)
     {
@@ -108,22 +108,17 @@ static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOp
         }
         in.forced_nusselt *= pars->convection_enhancement;
         in.forced_sherwood *= pars->convection_enhancement;
-        if (opts->turbulence != Turbulence_none)
-        {
-            const f64 turbulence = turbulence_factor(pars, opts, in.length_m);
-            in.forced_nusselt *= turbulence;
-            in.forced_sherwood *= turbulence;
-        }
-        in.convection_floor = pars->convection_floor;
-        in.free_convection_sphere = true;
+        const f64 turbulence = turbulence_factor(pars, opts, in.length_m);
+        in.forced_nusselt *= turbulence;
+        in.forced_sherwood *= turbulence;
+        in.convection_floor = pars->convection_floor; // a sphere's free convection (convection_coefficients)
     }
     else
     {
         // Bird, Stewart and Lightfoot (2002) p. 445
         in.mixed = true;
-        in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(opts->shape, in.reynolds);
-        if (opts->turbulence != Turbulence_none)
-            in.forced_nusselt *= turbulence_factor(pars, opts, in.length_m);
+        in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(opts->shape, in.reynolds) *
+                            turbulence_factor(pars, opts, in.length_m);
         in.forced_sherwood = 0.0; // from the mixed Nusselt number
         in.convection_floor = false;
         in.free_convection_sphere = opts->shape == Shape_ellipsoid ||
@@ -133,55 +128,52 @@ static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOp
 }
 
 static ConvectionInputs prepare_limb_convection(const Parameters *pars, const ModelOptions *opts, f64 diameter_m,
-                                                const Conditions *conditions, const AirState *air_now)
+                                                const Conditions *conditions, const AirState *air)
 {
     // a limb: a horizontal cylinder in cross flow (McAdams 1954), mixed, whatever the body's convection
     ConvectionInputs in = {};
-    air_groups(&in, diameter_m, conditions, air_now);
+    set_air_flow_groups(&in, diameter_m, conditions, air);
     in.mixed = true;
-    in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(Shape_cylinder, in.reynolds);
-    if (opts->turbulence != Turbulence_none)
-        in.forced_nusselt *= turbulence_factor(pars, opts, in.length_m);
+    in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(Shape_cylinder, in.reynolds) *
+                        turbulence_factor(pars, opts, in.length_m);
     in.forced_sherwood = 0.0; // from the mixed Nusselt number
     in.convection_floor = false;
     in.free_convection_sphere = false;
     return in;
 }
 
-static ConvectionCoefficients convection_coefficients(const ConvectionInputs *in, f64 temperature_skin_C)
+static ConvectionCoefficients convection_coefficients(const ConvectionInputs *inputs, f64 temperature_skin_C)
 {
-    f64 temperature_difference = temperature_skin_C - in->temperature_air_C;
+    f64 temperature_difference = temperature_skin_C - inputs->temperature_air_C;
     if (temperature_difference == 0.0)
         temperature_difference = 0.01;
     // Gr = g beta L^3 |T_s - T_a| / nu^2
-    const f64 grashof = fabs(in->grashof_per_K * temperature_difference);
+    const f64 grashof = fabs(inputs->grashof_per_K * temperature_difference);
 
-    f64 nusselt = in->forced_nusselt, sherwood = in->forced_sherwood;
-    if (in->mixed)
+    f64 nusselt = inputs->forced_nusselt, sherwood = inputs->forced_sherwood;
+    if (inputs->mixed)
     {
         // Nu = (Nu_free^3 + Nu_forced^3)^(1/3) (Bird, Stewart and Lightfoot 2002 p. 445);
         // Colburn analogy: Sh = Nu (Sc / Pr)^(1/3)
-        const f64 nusselt_free =
-            free_convection_nusselt(in->free_convection_sphere, grashof, in->prandtl, in->cube_root_prandtl);
+        const f64 nusselt_free = free_convection_nusselt(inputs->free_convection_sphere, grashof, inputs->prandtl,
+                                                         inputs->cube_root_prandtl);
         nusselt = cbrt(nusselt_free * nusselt_free * nusselt_free +
-                       in->forced_nusselt * in->forced_nusselt * in->forced_nusselt);
-        sherwood = nusselt * in->colburn;
+                       inputs->forced_nusselt * inputs->forced_nusselt * inputs->forced_nusselt);
+        sherwood = nusselt * inputs->colburn;
     }
-    else if (in->convection_floor)
+    else if (inputs->convection_floor)
     {
         // Nu = max(Nu_forced, Nu_free),  Sh = max(Sh_forced, Nu_free (Sc / Pr)^(1/3))
-        const f64 nusselt_free = free_convection_nusselt(true, grashof, in->prandtl, in->cube_root_prandtl);
+        const f64 nusselt_free = free_convection_nusselt(true, grashof, inputs->prandtl, inputs->cube_root_prandtl);
         nusselt = maximum(nusselt, nusselt_free);
-        sherwood = maximum(sherwood, nusselt_free * in->colburn);
+        sherwood = maximum(sherwood, nusselt_free * inputs->colburn);
     }
 
     ConvectionCoefficients result = {};
-    result.reynolds = in->reynolds;
-    result.nusselt = nusselt;
-    result.sherwood = sherwood;
+    result.reynolds = inputs->reynolds;
     // h_c = Nu k_a / L  (Eq. 15),  h_D = Sh D_a / L  (Eq. 14)
-    result.heat_transfer_coefficient = nusselt * in->thermal_conductivity / in->length_m;
-    result.mass_transfer_coefficient = sherwood * in->water_vapour_diffusivity / in->length_m;
+    result.heat_transfer_coefficient_W_m2_K = nusselt * inputs->thermal_conductivity_W_m_K / inputs->length_m;
+    result.mass_transfer_coefficient_m_s = sherwood * inputs->water_vapour_diffusivity_m2_s / inputs->length_m;
     return result;
 }
 
@@ -197,15 +189,14 @@ static f64 water_nusselt(f64 rayleigh, f64 reynolds, f64 prandtl)
 }
 
 // clamped to the range of the water properties, 0-96.85 C
-static f64 in_water_range(f64 t)
+static f64 clamped_to_water_range(f64 temperature_C)
 {
-    return minimum(maximum(t, 0.0), 96.85);
+    return minimum(maximum(temperature_C, 0.0), 96.85);
 }
 
 static f64 water_heat_transfer_coefficient(WaterProperties properties, f64 length_m, f64 temperature_skin_C,
                                            f64 temperature_water_C, f64 water_speed_m_s)
 {
-    const f64 gravity = 9.80665;
     // film temperature T_f = (T_s + T_w) / 2
     const f64 film = 0.5 * (temperature_skin_C + temperature_water_C);
     const LiquidWater water = liquid_water(properties, film);
@@ -218,17 +209,17 @@ static f64 water_heat_transfer_coefficient(WaterProperties properties, f64 lengt
     {
         // Ra = g beta_w |T_s - T_w| L^3 / (nu_w kappa_w)
         const f64 difference = maximum(fabs(temperature_skin_C - temperature_water_C), 1.0e-3);
-        rayleigh =
-            gravity * water.expansion_per_K * difference * length_m * length_m * length_m / (viscosity * diffusivity);
+        rayleigh = gravitational_acceleration * water.expansion_per_K * difference * length_m * length_m * length_m /
+                   (viscosity * diffusivity);
     }
     else
     {
         // beta |T_s - T_w| evaluated as |rho(T_w) - rho(T_s)| / rho(T_f) (Kell): beta changes sign
         // near 4 C
-        const f64 buoyancy = fabs(water_density_kg_m3(in_water_range(temperature_water_C)) -
-                                  water_density_kg_m3(in_water_range(temperature_skin_C))) /
-                             water_density_kg_m3(in_water_range(film));
-        rayleigh = gravity * buoyancy * length_m * length_m * length_m / (viscosity * diffusivity);
+        const f64 buoyancy = fabs(water_density_kg_m3(clamped_to_water_range(temperature_water_C)) -
+                                  water_density_kg_m3(clamped_to_water_range(temperature_skin_C))) /
+                             water_density_kg_m3(clamped_to_water_range(film));
+        rayleigh = gravitational_acceleration * buoyancy * length_m * length_m * length_m / (viscosity * diffusivity);
     }
     // h_w = Nu k_w / L
     return water_nusselt(rayleigh, reynolds, prandtl) * water.conductivity_W_m_K / length_m;

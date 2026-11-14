@@ -20,6 +20,11 @@
 //   soil       soil_water_potential_J_kg      Psi_soil (NA = no liquid exchange with the soil)
 //              soil_conductivity_kg_s_per_m3  k_soil (NA = soil_hydraulics; Inf = never limits uptake)
 //              soil_diffusivity_m2_s          D (NA = soil_hydraulics; 0 = equilibrium flux of Eq. 2)
+//              soil_air_entry_J_kg, ...       the soil of the place for soil_hydraulics = campbell:
+//                                             soil_campbell_b, soil_saturated_conductivity_kg_s_per_m3,
+//                                             soil_bulk_density_Mg_m3, soil_mineral_density_Mg_m3 (NA = the
+//                                             parameters of the same names; from a microclimate, its soil
+//                                             at the depth of the place)
 //              soil_contact_start_s           start of contact with the soil (start of run; steady_state:
 //                                             contact time = time_s minus this, infinite when NA)
 //   ground     substrate_conductivity_W_m_K   uniform_heat_generation (NA = the parameter)
@@ -30,7 +35,12 @@
 //              water_depth_fraction           0 at the surface (partly emerged) to 1 at the bottom (0)
 //              submersion_depth_m             depth below the surface, for water_light = attenuated
 //                                             (NA; from a microclimate, water_depth_fraction x pond depth)
-//   food       deb_X                          food density of the hour (NA = deb_X_surface, ..., or deb_X)
+//   food       deb_X                          food density of the hour wherever the animal is
+//              deb_X_surface, deb_X_retreat,  and where the place is of that kind, before deb_X (NA, each:
+//              deb_X_water                    the parameter of the same name; see food_density)
+//   calendar   day_of_year, hour, date_s      the day of the year, the hour of the day and the date (seconds
+//                                             since 1970-01-01 on the clock of the site), for the output and
+//                                             the breeding season (NA = not given)
 //   drink      rainfall_mm, dew_mm_h          rain of the hour (mm) and dew fall (mm/h), for drinking_water (NA)
 //              drinking_water_available       water to drink, 0-1 (drinking_water given; NA); holds over the
 //                                             hour that starts at the row, not interpolated
@@ -73,6 +83,11 @@
     X(soil_water_potential_J_kg, NAN, false)                                                                           \
     X(soil_conductivity_kg_s_per_m3, NAN, false)                                                                       \
     X(soil_diffusivity_m2_s, NAN, false)                                                                               \
+    X(soil_air_entry_J_kg, NAN, false)                                                                                 \
+    X(soil_campbell_b, NAN, false)                                                                                     \
+    X(soil_saturated_conductivity_kg_s_per_m3, NAN, false)                                                             \
+    X(soil_bulk_density_Mg_m3, NAN, false)                                                                             \
+    X(soil_mineral_density_Mg_m3, NAN, false)                                                                          \
     X(soil_contact_start_s, NAN, false)                                                                                \
     X(substrate_conductivity_W_m_K, NAN, false)                                                                        \
     X(standard_mass_g, NAN, false)                                                                                     \
@@ -81,11 +96,16 @@
     X(temperature_water_C, NAN, false)  /* in water: the water temperature; NaN out of water */                        \
     X(water_depth_fraction, 0.0, false) /* in water: 0 at the surface, 1 at the bottom */                              \
     X(submersion_depth_m, NAN, false)   /* in water: the depth below the water surface (NaN = not known) */            \
-    X(deb_X, NAN, false)                /* food density of the hour (NaN = deb_X_surface, ..., or deb_X) */            \
-    X(rainfall_mm, NAN, false)          /* the rain and dew of the hour, */                                            \
+    X(deb_X, NAN, false)                /* food density of the hour, everywhere and at each kind of */                 \
+    X(deb_X_surface, NAN, false)        /* place (deb_X_of_kind_conditions, microhabitats.cpp; NaN = */                \
+    X(deb_X_retreat, NAN, false)        /* the parameters; see food_density) */                                        \
+    X(deb_X_water, NAN, false)                                                                                         \
+    X(rainfall_mm, NAN, false) /* the rain and dew of the hour, */                                                     \
     X(dew_mm_h, NAN, false)                                                                                            \
     X(drinking_water_available, NAN, false) /* and the water to drink where the animal is (0-1) */                     \
     X(day_of_year, NAN, false)              /* 1-365 (NaN = not given) */                                              \
+    X(hour, NAN, false)                     /* of the day, 0-23, and the date: seconds since 1970-01-01 */             \
+    X(date_s, NAN, false)                   /* on the clock of the site (NaN = not given) */                           \
     X(temperature_core_C, NAN, false)       /* mode given: the body temperature, */                                    \
     X(foraging, 1.0, false)                 /* and foraging (1) or not (0) */
 
@@ -96,20 +116,13 @@ struct Conditions
 };
 #undef CONDITIONS_MEMBER
 
-// Where a time falls in a list of increasing times: before or at the first (row 0), at or
-// after the last (the last row), or between rows upper - 1 and upper (upper is the first
-// row at or after the time).
-enum TimePosition : u32
-{
-    TimePosition_first_row,
-    TimePosition_between,
-    TimePosition_last_row,
-    TimePosition_count
-};
+// Where a time falls in a list of increasing times: between rows upper - 1 and upper (upper is
+// the first row at or after the time), or not between (upper is the row: the first when at or
+// before it, the last when at or after it).
 struct TimeInterval
 {
     u64 upper;
-    TimePosition position;
+    bool between;
 };
 static TimeInterval find_time_interval(const Numbers *times, f64 time_s);
 
@@ -159,8 +172,6 @@ struct NamedValue
     const char *name;
     f64 value;
 };
-// The conditions with every member at its default (that of its column definition).
-static Conditions conditions_with_defaults();
 // What is not given (NaN) takes its default, and a missing ground temperature the air's, as in
 // an environment table.
 static void fill_defaults(Conditions *conditions);
@@ -178,10 +189,14 @@ struct EnvironmentTable
     u64 row_count;
     Numbers times;
 };
-// from a CSV file; needs_weather = false: the air temperature, humidity and wind are not
+// The numeric columns of a CSV file (a header of names, then rows of numbers; NA, NaN and Inf
+// allowed, a missing trailing field NA) whose names keep() accepts (0: every column), in the
+// arena; `what` names the file in the errors.
+static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(const char *name), const char *what,
+                                           Arena *arena);
+// from named columns (of a CSV file, read_csv_columns(), or given to the library); unknown
+// columns are skipped; needs_weather = false: the air temperature, humidity and wind are not
 // required (mode given)
-inline EnvironmentTable read_environment_table(const char *csv_path, bool needs_time, bool needs_weather, Arena *arena);
-// from named columns in memory (used by the R interface); same names and defaults
 static EnvironmentTable environment_table(const EnvironmentColumns *data, bool needs_time, bool needs_weather,
                                           Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.

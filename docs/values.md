@@ -82,8 +82,8 @@ The animal: its body, skin, physiology, limits, behaviour and energy budget (`mo
 | `water_potential_polynomial` | water | numbers | `214.809, -7.03223, 0.0773427, -0.000284802` | polynomial: suction (bar) = c0 + c1 h + c2 h^2 + c3 h^3, h = hydration (%) |
 | `water_potential_full_J_kg` | water | number | `-707` | specific_hydration: water potential at full hydration (J/kg) |
 | `specific_hydration_per_J_kg` | water | number | `0.000304` | specific_hydration: s, d(psi) = d(m) / (s m) (1/(J/kg)) |
-| `uptake_conductance_warm` | water | number | `2.16667e-05` | skin hydraulic conductance K_frog at warm core temperature (kg/(m2 s J/kg)); 0 = no liquid uptake |
-| `uptake_conductance_cold` | water | number | `6.66667e-06` | K_frog at cold core temperature |
+| `uptake_conductance_warm_kg_s_per_m4` | water | number | `2.16667e-05` | skin hydraulic conductance K_frog at warm core temperature (kg/(m2 s J/kg) = kg s/m4); 0 = no liquid uptake |
+| `uptake_conductance_cold_kg_s_per_m4` | water | number | `6.66667e-06` | K_frog at cold core temperature (kg s/m4) |
 | `uptake_warm_C` | water | number | `12` | core temperature (C) at and above which the warm K_frog applies |
 | `uptake_cold_C` | water | number | `6` | core temperature (C) at and below which the cold K_frog applies |
 | `urination` | water | flag | `true` | void excess water once fully hydrated (Tracy) |
@@ -101,7 +101,7 @@ The animal: its body, skin, physiology, limits, behaviour and energy budget (`mo
 | `hydration_voluntary_min` | behaviour | number | `0.85` | voluntary minimum body mass / standard mass |
 | `hydration_resume` | behaviour | number | `0.95` | after falling below the minimum, regulate until this body mass / standard mass |
 | `regulation_priority` | behaviour | text | `hydration` | need satisfied first when not both can be: hydration or temperature |
-| `drinking_rate` | drinking | number | `0.5` | rate: maximum drinking rate, as a fraction of the standard mass per hour (times the water available; falls to 0 over the last 1% of hydration) |
+| `drinking_rate_per_h` | drinking | number | `0.5` | rate: maximum drinking rate, as a fraction of the standard mass per hour (times the water available; falls to 0 over the last 1% of hydration) |
 | `drinking_hydration_start` | drinking | number | `0.95` | thirst: the animal drinks when its hydration is below this, until full (with its body temperature at or above CT_min) |
 | `refuges` | behaviour | texts | `soil` | refuges the animal can use, in the order it tries them: soil (the retreats) and water (needs the water temperature in the microclimate); none given = no refuges |
 | `retreat_depths_cm` | behaviour | numbers |  | soil depths of the retreats the animal can use (cm), each a depth of the microclimate (DEP of the micro output); empty (the default) = every depth below the surface; no retreats: refuges without soil |
@@ -166,7 +166,7 @@ The animal: its body, skin, physiology, limits, behaviour and energy budget (`mo
 | `deb_breeding_end_day` | deb | number | `0` | deb_breeding_end = day: the day of the year (1-366) |
 | `deb_breeding_start_C` | deb | number | `-999` | deb_breeding_start = warm: the mean body temperature (C; -999 = not given) |
 | `deb_breeding_end_C` | deb | number | `-999` | deb_breeding_end = cool: the mean body temperature (C; -999 = not given) |
-| `deb_breeding_temperature_days` | deb | number | `1` | the time scale of the mean body temperature of the warm and cool cues (d; exponential mean) |
+| `deb_breeding_temperature_d` | deb | number | `1` | the time scale of the mean body temperature of the warm and cool cues (d; exponential mean) |
 | `deb_batch` | deb | text | `none` | the batch buffer: none (clutches from the reproduction buffer) or pecquerie (Pecquerie et al. 2009: in the season a batch is prepared from the buffer at their rate, and clutches come from the batch) |
 | `deb_batch_size` | deb | text | `clutch` | when a batch is complete: clutch (deb_clutch_size eggs of E_0) or structure (deb_batch_J_cm3 per structural volume) |
 | `deb_batch_J_cm3` | deb | number | `0` | [E_B]: the energy of a batch per structural volume (J/cm3), with deb_batch_size = structure |
@@ -207,7 +207,7 @@ How the run is solved, which processes are on and which formulations are used (`
 | `soil_hydraulics` | water | text | `campbell` | campbell (Campbell 1985) or skin_limited |
 | `regulation` | behaviour | texts |  | what the animal regulates by choosing its place every hour (needs a microclimate): temperature (its body temperature in the target range) and/or water (its hydration above the voluntary minimum); none given = no behaviour |
 | `wet_ground` | drinking | text | `none` | the ground at the surface: none (the soil water potential of the environment) or water_available (in the hours with water available at the surface by drinking_water, a > 0, the soil water potential is 0: rain, dew or puddles the skin takes up) |
-| `drinking` | drinking | text | `none` | none, rate (a flux of water into the body, Eq. 1, at drinking_rate times the water available, where there is water to drink) or refill (at the start of an hour where there is water, the deficit drunk at once, times the water available; after NicheMapR) |
+| `drinking` | drinking | text | `none` | none, rate (a flux of water into the body, Eq. 1, at drinking_rate_per_h times the water available, where there is water to drink) or refill (at the start of an hour where there is water, the deficit drunk at once, times the water available; after NicheMapR) |
 | `water_light` | pond | text | `none` | the sunlight on the submerged body: none (none reaches it) or attenuated (the light at the depth of the body, exp(-K_d z), K_d = water_light_attenuation_per_m; at the surface the submerged part has the full sunlight) |
 | `water_properties` | pond | text | `polynomials` | the properties of liquid water in the heat exchange with the water: polynomials or reference (Kell 1975 density and expansion, Kestin et al. 1978 viscosity, Ramires et al. 1995 conductivity, Jamieson et al. 1969 specific heat) |
 | `shade_step_percent` | behaviour | number | `3` | threshold rules: steps in which shade is added (%) |
@@ -242,10 +242,10 @@ What a microclimate or a table does not give: soil, substrate, the pond, food, w
 | `soil_saturated_conductivity_kg_s_per_m3` | water | number | `0.00072` | campbell: saturated conductivity (kg s/m3) |
 | `soil_bulk_density_Mg_m3` | water | number | `1.3` | campbell: bulk density (Mg/m3) |
 | `soil_mineral_density_Mg_m3` | water | number | `2.56` | campbell: mineral density (Mg/m3) |
-| `drinking_water` | drinking | texts | `always` | when there is water to drink at the surface (any of): always; rain (while the rain of the last drinking_rain_hours hours is at least drinking_rain_mm); dew (from an hour with dew until drinking_dew_hours after; the DEW of a micro output, or the ground at or below the dew point of the air); hours (the hours of the day drinking_hours); given (drinking_water_available). In the water always, in retreats never |
-| `drinking_rain_mm` | drinking | number | `1` | rain: the rain of the last drinking_rain_hours hours that leaves water to drink (mm; any rain above 0 at 0) |
-| `drinking_rain_hours` | drinking | number | `24` | rain: the hours over which the rain is summed, and so how long its water lasts (h) |
-| `drinking_dew_hours` | drinking | number | `2` | dew: the hours the dew lasts after the last hour with dew (h) |
+| `drinking_water` | drinking | texts | `always` | when there is water to drink at the surface (any of): always; rain (while the rain of the last drinking_rain_h is at least drinking_rain_mm); dew (from an hour with dew until drinking_dew_h after; the DEW of a micro output, or the ground at or below the dew point of the air); hours (the hours of the day drinking_hours); given (drinking_water_available). In the water always, in retreats never |
+| `drinking_rain_mm` | drinking | number | `1` | rain: the rain of the last drinking_rain_h that leaves water to drink (mm; any rain above 0 at 0) |
+| `drinking_rain_h` | drinking | number | `24` | rain: the hours over which the rain is summed, and so how long its water lasts (h) |
+| `drinking_dew_h` | drinking | number | `2` | dew: the hours the dew lasts after the last hour with dew (h) |
 | `drinking_hours` | drinking | numbers | `5, 6, 7, 8` | hours: the hours of the day (0-23) with water to drink, e.g. 5, 6, 7, 8 (dew at dawn) |
 | `drinking_water_available` | drinking | number | `-1` | given: the water available at the surface, 0-1 (one value, or one per hour from R or the column of an environment table); -1 = none |
 | `temperature_water_profile_C` | pond | numbers |  | the water temperature of the pond at evenly spaced depth fractions (0 surface to 1 bottom), an hour x point matrix: a run of aquaclim (run_aqua()) or measured temperatures (one point = uniform water, two = surface and bottom); the temperature at a depth is linear between its points; none = no pond |
@@ -254,7 +254,7 @@ What a microclimate or a table does not give: soil, substrate, the pond, food, w
 | `water_speed_m_s` | pond | number | `0.01` | in water: speed of the water past the animal (m/s) |
 | `water_light_attenuation_per_m` | pond | number | `-999` | water_light = attenuated: the attenuation coefficient of the light in the water, K_d (1/m; clear water small, turbid or coloured water large); -999 = not given |
 | `deb_f` | deb | number | `1` | f: scaled functional response (usually 0-1; above 1, food better than the reference f = 1 of the parameters, as the f of an Add-my-Pet data set), a multiplier of X / (X + K): the animal assimilates (with a stomach, eats) at f = deb_f X / (X + K) |
-| `deb_X` | deb | number | `inf` | X: food density where the animal forages (in the units of deb_K; inf = unlimited, f = deb_f), for the places not given below; hourly from R |
+| `deb_X` | deb | number | `inf` | X: food density where the animal forages (in the units of deb_K; inf = unlimited, f = deb_f), for the places not given below; hourly: a column of the environment or a value of the microclimate |
 | `deb_X_surface` | deb | number | `-1` | X at the surface; -1 = deb_X |
 | `deb_X_retreat` | deb | number | `-1` | X in the retreats; -1 = deb_X |
 | `deb_X_water` | deb | number | `-1` | X in the water; -1 = deb_X |

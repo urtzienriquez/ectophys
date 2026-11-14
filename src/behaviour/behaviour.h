@@ -117,6 +117,10 @@ static Choice choice_on_dry_pond(const Animal *animal);
 // `to` is water under ice, `from` is not, and enters_water_under_ice is off: it stays put.
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
                            const Choice *to);
+// Within the voluntary temperatures (where a clutch is laid), and at or above the voluntary
+// minimum hydration (where the animal is active or forages).
+static bool within_voluntary_temperatures(const Parameters *pars, f64 temperature_core_C);
+static bool within_voluntary_limits(const Parameters *pars, f64 temperature_core_C, f64 hydration);
 // In an active place, within the voluntary temperatures and above the voluntary minimum hydration.
 static bool is_active(const BehaviourRules *rules, const Animal *animal, const Choice *choice, f64 temperature_core_C,
                       f64 body_mass_kg);

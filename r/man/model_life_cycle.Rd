@@ -36,6 +36,6 @@ share the settings, the environment and the parameters of the energy budget (deb
 \dontrun{
 model_life_cycle(frog, larva = list(microhabitat = "water"),
                  periods = list(breeding = model_period(list(microhabitat = "water"),
-                                                        stages = "adult", day_of_year = 60:120)))
+                                                        stages = "adult", days = 60:120)))
 }
 }

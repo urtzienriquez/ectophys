@@ -239,10 +239,10 @@ const char *const drinking_water_names[] = {DRINKING_WATER_VALUES(OPTION_NAME)};
 //   silhouette  silhouettes x silhouette; not given: x (A_s' + A_v') over the usual body's
 // solar_absorptivity, skin_resistance_s_m, skin_wet_fraction replace the parameter (NaN: not given).
 // when: hot, cold and/or dry joined by +, the needs for which behaviour tries it; not given: never.
-const u64 name_size = 64; // names of body states and periods: 63 characters
+const u64 max_name_size = 64; // names of body states and periods: 63 characters
 struct BodyState
 {
-    char name[name_size];
+    char name[max_name_size];
     f64 exposed;
     f64 contact;
     f64 silhouette;
@@ -316,7 +316,7 @@ struct ModelOptions
     u64 pressed_body_state;
 };
 
-static bool has(const OptionList *list, u32 value)
+static bool has_option(const OptionList *list, u32 value)
 {
     for (u64 i = 0; i < list->count; ++i)
         if (list->values[i] == value)

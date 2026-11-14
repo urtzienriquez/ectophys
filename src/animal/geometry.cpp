@@ -12,21 +12,20 @@
 // coefficients from silhouette_polynomial in increasing powers, z limited to 0-90.
 static f64 tracy_silhouette_percent(const Parameters *pars, f64 zenith_deg)
 {
-    const f64 z = minimum(maximum(zenith_deg, 0.0), 90.0);
+    const f64 zenith = minimum(maximum(zenith_deg, 0.0), 90.0);
     f64 percent = 0.0, power = 1.0;
     for (u64 coefficient_index = 0; coefficient_index < pars->silhouette_polynomial.count; ++coefficient_index)
     {
         f64 coefficient = pars->silhouette_polynomial.values[coefficient_index];
         percent += coefficient * power;
-        power *= z;
+        power *= zenith;
     }
     return percent;
 }
 
-static Posture default_posture(const Parameters *pars, const ModelOptions *opts)
+static Posture default_posture(const ModelOptions *opts)
 {
     Posture posture = {};
-    (void)*pars;
     posture.orientation = opts->orientation;
     posture.body_state = opts->body_state;
     return posture;
@@ -34,7 +33,7 @@ static Posture default_posture(const Parameters *pars, const ModelOptions *opts)
 
 static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g)
 {
-    const Posture posture = default_posture(pars, opts);
+    const Posture posture = default_posture(opts);
     return compute_body_geometry(pars, opts, standard_mass_g, &posture);
 }
 

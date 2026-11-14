@@ -25,7 +25,7 @@ set -e
 cd "$(dirname "$0")"
 CXX=${CXX:-g++}
 CC=${CC:-gcc}
-FLAGS="-std=c++17 -Wall -Wextra"
+FLAGS="-std=c++17 -Wall -Wextra -pthread" # -pthread: the threads of many runs at once
 
 build() # target, then the flags of its build
 {
@@ -51,7 +51,7 @@ library_test)
     echo "$CXX $FLAGS $sanitize src/apps/ectophys.cpp + $CC tests/library_test.c -o bin/library_test"
     $CXX $FLAGS $sanitize -c src/apps/ectophys.cpp -o bin/library_test_ectophys.o
     $CC -std=c11 -Wall -Wextra $sanitize -c tests/library_test.c -o bin/library_test.o
-    $CXX $sanitize bin/library_test.o bin/library_test_ectophys.o -o bin/library_test
+    $CXX -pthread $sanitize bin/library_test.o bin/library_test_ectophys.o -o bin/library_test
     rm -f bin/library_test.o bin/library_test_ectophys.o
     output=$(mktemp -d)
     bin/library_test tests/data/madison_year_open.csv "$output/library.csv"

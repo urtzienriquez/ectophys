@@ -53,10 +53,13 @@ ECTOPHYS_API int ectophys_parameter(EctophysCall *call, const char *key, const c
  * period. ectophys_life_cycle, or the first of the others, makes the run a life cycle, every
  * stage starting from the defaults (not from ectophys_parameter). A period is given by
  * ectophys_period, then its stages (none: all) and its parameters, which apply to the period
- * given last. hours: per hour of the microclimate, not 0 in the period. */
+ * given last. It holds where every selection given holds: its days of the year and its hours
+ * of the day, as text ("80-150, 200"; none: NULL or ""), and per hour of the environment not 0
+ * (hours; none: NULL and 0). */
 ECTOPHYS_API int ectophys_life_cycle(EctophysCall *call);
 ECTOPHYS_API int ectophys_stage_parameter(EctophysCall *call, const char *stage, const char *key, const char *value);
-ECTOPHYS_API int ectophys_period(EctophysCall *call, const char *name, const double *hours, uint64_t hour_count);
+ECTOPHYS_API int ectophys_period(EctophysCall *call, const char *name, const char *days, const char *hours_of_day,
+                                 const double *hours, uint64_t hour_count);
 ECTOPHYS_API int ectophys_period_stage(EctophysCall *call, const char *stage);
 ECTOPHYS_API int ectophys_period_parameter(EctophysCall *call, const char *key, const char *value);
 
@@ -74,28 +77,41 @@ ECTOPHYS_API int ectophys_environment_column(EctophysCall *call, const char *nam
 ECTOPHYS_API int ectophys_microclimate(EctophysCall *call, const char *name, const double *values, uint64_t rows,
                                        uint64_t columns);
 
+/* A microclimate folder written by write_model_input() in R or Julia
+ * (src/environment/microclimate_input.h): its values, as ectophys_microclimate gives them. Its
+ * environment.txt is the caller's to read (as conditions). */
+ECTOPHYS_API int ectophys_microclimate_folder(EctophysCall *call, const char *folder);
+/* A file of "key = value" lines and "[section]" headers (a parameter, settings or life cycle
+ * file; "#" starts a comment), its keys checked, as four columns of texts: section ("" before
+ * the first), key, value, and selection ("true" for a key of a period that says when it holds:
+ * stages, days, hours_of_day, hours). */
+ECTOPHYS_API int ectophys_value_file(EctophysCall *call, const char *path);
 /* ---- the calculations; each one replaces the result of the one before ---- */
 
 /* a run, from the microclimate if one was given (behaviour chooses the place every hour),
  * otherwise from the environment table */
 ECTOPHYS_API int ectophys_run(EctophysCall *call);
-/* the body geometry (areas, lengths, volume, internal conductances) for each standard mass */
+/* Many runs at once: ectophys_run on each call, on `threads` threads (each call has its own
+ * memory and error: read each one's result, or error, after). Returns how many failed. */
+ECTOPHYS_API uint64_t ectophys_run_calls(EctophysCall *const *calls, uint64_t count, uint64_t threads);
+/* the body geometry (areas, lengths, volume, internal conductances) for each standard mass (none:
+ * the standard_mass_g of the parameters) */
 ECTOPHYS_API int ectophys_body_geometry(EctophysCall *call, const double *standard_masses_g, uint64_t count);
 /* T_c from Eq. 7 at steady state with the temperature_skin_C of every row of the environment */
 ECTOPHYS_API int ectophys_core_from_skin(EctophysCall *call);
-/* The environment table of a microhabitat ("surface", "water", "retreat_open_<d>cm",
- * "retreat_shade_<d>cm") of the microclimate; substrate_depth_index: the soil depth of the
- * substrate at the surface, an index into the microclimate's depths (0 = surface).
- * soil_depth_index: the soil depth of the place's substrate (0-based). */
-ECTOPHYS_API int ectophys_place_environment(EctophysCall *call, const char *microhabitat, double shade_percent,
-                                            uint64_t substrate_depth_index, double water_depth_fraction,
-                                            const char *water_properties, uint64_t *soil_depth_index);
-/* One decision of behaviour at an hour (0-based) of the microclimate, for the animal of the
- * parameters with a core temperature and body mass, in a place. The result: every option
- * predicted, a row each; the steps of the rules in words (ectophys_explanation_*). */
-ECTOPHYS_API int ectophys_explain_behaviour(EctophysCall *call, int64_t hour, double temperature_core_C,
-                                            double body_mass_kg, const char *microhabitat, double shade_percent,
-                                            double water_depth_fraction, double time_since_contact_s);
+/* The environment table of the animal's usual place (the parameters microhabitat,
+ * shade_percent and water_depth_fraction; its ground at substrate_soil_node) from the
+ * microclimate: what a run without behaviour takes from it. */
+ECTOPHYS_API int ectophys_place_environment(EctophysCall *call);
+/* One decision of behaviour, at the hour of the microclimate of a day of the year and an hour
+ * of the day, for the animal of the parameters with a core temperature, a hydration (m / W) and
+ * a place (NaN, or NULL for the microhabitat, for the defaults: 1, surface, 0, 0, 3600 s on its
+ * soil). The result: every option predicted, a row each (chosen: 1 for the one chosen); the steps
+ * of the rules in words and the place chosen (ectophys_explanation_*). */
+ECTOPHYS_API int ectophys_explain_behaviour(EctophysCall *call, double day_of_year, double hour,
+                                            double temperature_core_C, double hydration, const char *microhabitat,
+                                            double shade_percent, double water_depth_fraction,
+                                            double time_since_contact_s);
 /* every parameter, setting and environment condition: name, kind, type, group, default,
  * description (all text) */
 ECTOPHYS_API int ectophys_parameter_table(EctophysCall *call);
@@ -109,17 +125,16 @@ ECTOPHYS_API const char *ectophys_result_name(const EctophysCall *call, uint64_t
 ECTOPHYS_API int ectophys_result_is_text(const EctophysCall *call, uint64_t column);
 /* copies the numbers of a column into values (room for ectophys_result_rows; NaN = missing) */
 ECTOPHYS_API void ectophys_result_numbers(const EctophysCall *call, uint64_t column, double *values);
+/* a text of a column of texts (a date is a text, "2015-07-01 13:00"); NULL when missing */
 ECTOPHYS_API const char *ectophys_result_text(const EctophysCall *call, uint64_t column, uint64_t row);
 /* what a run reports besides its rows (how it ended, the solver's steps), as names and texts */
 ECTOPHYS_API uint64_t ectophys_result_info_count(const EctophysCall *call);
 ECTOPHYS_API const char *ectophys_result_info_name(const EctophysCall *call, uint64_t index);
 ECTOPHYS_API const char *ectophys_result_info_value(const EctophysCall *call, uint64_t index);
 
-/* of ectophys_explain_behaviour: the steps in words, the row of the option chosen (1-based; 0
- * when it was not predicted) and the place chosen, in words */
+/* of ectophys_explain_behaviour: the steps in words, and the place chosen, in words */
 ECTOPHYS_API uint64_t ectophys_explanation_step_count(const EctophysCall *call);
 ECTOPHYS_API const char *ectophys_explanation_step(const EctophysCall *call, uint64_t index);
-ECTOPHYS_API uint64_t ectophys_explanation_chosen(const EctophysCall *call);
 ECTOPHYS_API const char *ectophys_explanation_place(const EctophysCall *call);
 
 #endif
