@@ -276,7 +276,7 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
     // the ground radiates from its surface, whatever the node it conducts through (as NicheMapR)
     conditions->temperature_ground_C =
         mix_soil_shade(weight, 0, hour, &open_soil->temperature_C, &shaded_soil->temperature_C);
-    conditions->pressure_Pa = pressure_at_elevation(climate->elevation_m);
+    conditions->pressure_Pa = climate->pressure_Pa;
     conditions->solar_direct_W_m2 = minimum(direct_normal, 1367.0) * open_sky;
     conditions->solar_scattered_W_m2 = solar * climate->diffuse_fraction * open_sky;
     conditions->zenith_deg = zenith;
@@ -318,7 +318,7 @@ static void retreat_conditions(Conditions *conditions, const Microclimate *clima
     conditions->humidity_air_percent = humidity;
     conditions->wind_speed_m_s = 0.01; // still air (the surface minimum)
     conditions->temperature_substrate_C = temperature;
-    conditions->pressure_Pa = pressure_at_elevation(climate->elevation_m);
+    conditions->pressure_Pa = climate->pressure_Pa;
     conditions->solar_direct_W_m2 = 0.0;
     conditions->solar_scattered_W_m2 = 0.0;
     conditions->zenith_deg = 90.0;
@@ -438,9 +438,10 @@ static Habitat make_habitat(const Microclimate *microclimate, WaterProperties wa
 
 static Conditions conditions_of_place(const Habitat *habitat, const Place *place, u64 hour)
 {
+    // from the defaults: what the microclimate writes is a finite number (microclimate_from_values),
+    // or NaN where the default is NaN, so no default needs filling in again
     Conditions conditions = default_conditions;
     microclimate_conditions(&conditions, habitat->microclimate, habitat->water_properties, place, hour);
-    fill_defaults(&conditions);
     if (habitat->drinking_surface.count > 0)
     {
         const MicrohabitatKind kind = place->microhabitat.kind;
@@ -489,7 +490,7 @@ static const Conditions *cached_conditions(const Habitat *habitat, ConditionsCac
 
 static Conditions conditions_at(const Habitat *habitat, ConditionsCache *cache, const Place *place, f64 time_s)
 {
-    const TimeInterval interval = find_time_interval(&habitat->times, time_s);
+    const TimeInterval interval = find_time_interval(&habitat->times, time_s, &cache->time_hint);
     if (!interval.between)
         return *cached_conditions(habitat, cache, place, interval.upper);
     // copied: the second lookup can evict it

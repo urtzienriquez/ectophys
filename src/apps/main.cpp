@@ -150,6 +150,30 @@ static Numbers number_ranges(const char *path, const ValueLine *line, Arena *are
     return read_number_ranges(line->value, what, arena);
 }
 
+// the words of a line (of a batch file, or a section header; a word in double quotes may hold
+// spaces), in the arena
+static TextList line_words(const char *line, Arena *arena)
+{
+    const char **words = push_array(arena, const char *, strlen(line) / 2 + 1);
+    u64 count = 0;
+    const char *at = line;
+    while (*at)
+    {
+        while (*at == ' ' || *at == '\t')
+            ++at;
+        if (!*at)
+            break;
+        const bool quoted = *at == '"';
+        const char *start = quoted ? at + 1 : at;
+        const char *end = start;
+        while (*end && (quoted ? *end != '"' : (*end != ' ' && *end != '\t')))
+            ++end;
+        words[count++] = copy_part(arena, start, (u64)(end - start));
+        at = quoted && *end ? end + 1 : end;
+    }
+    return TextList{words, count};
+}
+
 // A parameter file, or a life cycle file (animal/life_cycle.h): the animal, then sections that
 // change it, [stage larva] and [period breeding] (with stages, days, hours_of_day, and hours: a
 // CSV file of a 0 or 1 per hour of the environment, beside the life cycle file).
@@ -170,7 +194,7 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
         const ValueLine *line = &lines.lines[line_index];
         if (!line->key)
         {
-            const TextList words = split_words(arena, line->value);
+            const TextList words = line_words(line->value, arena);
             period = 0;
             if (words.count == 2 && same_text(words.texts[0], "stage"))
             {
@@ -425,35 +449,10 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
 
 // ---- many calls at once (batch) ----
 
-// the words of a line of a batch file (a word in double quotes may hold spaces), in the arena
-static TextList line_words(const char *line, Arena *arena)
-{
-    const char **words = push_array(arena, const char *, strlen(line) / 2 + 1);
-    u64 count = 0;
-    const char *at = line;
-    while (*at)
-    {
-        while (*at == ' ' || *at == '\t')
-            ++at;
-        if (!*at)
-            break;
-        const bool quoted = *at == '"';
-        const char *start = quoted ? at + 1 : at;
-        const char *end = start;
-        while (*end && (quoted ? *end != '"' : (*end != ' ' && *end != '\t')))
-            ++end;
-        words[count++] = copy_part(arena, start, (u64)(end - start));
-        at = quoted && *end ? end + 1 : end;
-    }
-    return TextList{words, count};
-}
-
 struct BatchCalls
 {
     const char *path;
-    const char *const *texts; // a call per line, and the number of its line
-    s32 *numbers;
-    u64 count;
+    ContentLines calls;                 // a call per line
     u64 failed_count[max_worker_count]; // per worker
 };
 
@@ -461,15 +460,15 @@ struct BatchCalls
 static void run_batch_calls(void *data, u64 first, u64 step)
 {
     BatchCalls *batch = (BatchCalls *)data;
-    for (u64 i = first; i < batch->count; i += step)
+    for (u64 i = first; i < batch->calls.count; i += step)
     {
         Arena arena = {};
-        const TextList words = line_words(batch->texts[i], &arena);
+        const TextList words = line_words(batch->calls.lines[i].text, &arena);
         if (!run_call((s32)words.count, words.texts, &arena))
         {
             char message[sizeof(global_error.message)];
             take_error(message, sizeof(message)); // and the next call starts without it
-            fprintf(stderr, "ectophys: %s:%d: %s\n", batch->path, batch->numbers[i], message);
+            fprintf(stderr, "ectophys: %s:%d: %s\n", batch->path, batch->calls.lines[i].number, message);
             ++batch->failed_count[first];
         }
         free_arena(&arena);
@@ -480,37 +479,14 @@ static void run_batch_calls(void *data, u64 first, u64 step)
 // run on `threads` threads (each call writes its own files). Returns the calls that failed.
 static u64 run_batch(const char *path, u64 threads, Arena *arena)
 {
-    const char *text = 0;
-    u64 size = 0;
-    if (!read_entire_file(path, arena, &text, &size))
+    BatchCalls batch = {};
+    batch.path = path;
+    if (!read_content_lines(path, arena, &batch.calls))
     {
         fail("cannot open batch file: %s", path);
         return 0;
     }
-    BatchCalls batch = {};
-    batch.path = path;
-    u64 most = 1;
-    for (u64 i = 0; i < size; ++i)
-        most += text[i] == '\n';
-    const char **texts = push_array(arena, const char *, most);
-    batch.numbers = push_array(arena, s32, most);
-    const char *at = text, *const text_end = text + size;
-    for (s32 number = 1; at < text_end; ++number)
-    {
-        const char *start = at;
-        const char *end = end_of_line(start, text_end, &at);
-        char *line = (char *)copy_part(arena, start, (u64)(end - start));
-        char *comment = strchr(line, '#');
-        if (comment)
-            *comment = 0;
-        const char *call = trimmed(arena, line);
-        if (!call[0])
-            continue;
-        batch.numbers[batch.count] = number;
-        texts[batch.count++] = call;
-    }
-    batch.texts = texts;
-    const u64 workers = worker_count(threads, batch.count);
+    const u64 workers = worker_count(threads, batch.calls.count);
     run_workers(run_batch_calls, &batch, workers);
     u64 failed_calls = 0;
     for (u64 worker = 0; worker < workers; ++worker)

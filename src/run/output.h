@@ -70,6 +70,8 @@ struct NodeColumns
 // the place and posture of an hour, for the output
 static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate *climate, const Animal *animal,
                                         bool active);
+// room for row_count rows of the result's columns (its header made), in one request
+static void reserve_rows(SimulationResult *result, u64 row_count);
 // the other body nodes of the parameters, added to `columns`
 static void add_node_columns(const Parameters *pars, NodeColumns *columns);
 // the other body nodes of any stage of the cycle
@@ -90,6 +92,14 @@ static LifeOutput life_output(const LifeAnimals *life, const EnergyBudget *budge
 // and whether it was chosen (option 0: the names only).
 static void option_columns(const BehaviourExplanation::Predicted *option, const Microclimate *climate,
                            const Animal *animal, bool chosen, ColumnSink *out);
+// The run information of behaviour: the hours in each kind of place, active, the place changes
+// and the predictions made, and where the climate has them, the hours on a dry pond's bed and
+// waiting at the ice.
+static void add_behaviour_info(SimulationResult *result, const BehaviourCounts *counts, s64 predictions,
+                               const Microclimate *climate);
+// The run information of the budget, if any: the egg's reserve, the eggs and clutches laid, and
+// with continuous reproduction the energy released.
+static void add_budget_info(SimulationResult *result, const EnergyBudget *budget, const DebState *state);
 // the columns of mode given without the weather
 static void budget_columns(const DebOutput *deb, const Conditions *conditions, f64 food_f, ColumnSink *out);
 

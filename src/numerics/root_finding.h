@@ -129,8 +129,7 @@ static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f
 // the secant method gives up: root between the limits, no slope
 static f64 secant_fallback(RootFunction *function, void *data, f64 lower, f64 upper, f64 tolerance, f64 *slope)
 {
-    if (slope)
-        *slope = NAN;
+    *slope = NAN;
     return find_root(function, data, lower, upper, tolerance);
 }
 
@@ -152,7 +151,7 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
     const bool newton = isfinite(slope_guess) && slope_guess != 0.0;
     f64 x = newton ? x0 - f_previous / slope_guess : x0 + step;
     // the bracket, once known (low_x, high_x of opposite sign)
-    f64 low_x = NAN, high_x = low_x, low_f = 0.0;
+    f64 low_x = NAN, high_x = low_x, low_f = 0.0, high_f = 0.0;
     f64 previous_slope = NAN;
     for (u64 iteration = 0; iteration < 30; ++iteration)
     {
@@ -171,6 +170,7 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
             low_x = x_previous;
             low_f = f_previous;
             high_x = x;
+            high_f = f;
         }
         else if (!isnan(low_x) && f * low_f > 0.0)
         {
@@ -180,10 +180,10 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
         else if (!isnan(low_x))
         {
             high_x = x;
+            high_f = f;
         }
         const f64 secant_slope = (f - f_previous) / (x - x_previous);
-        if (slope)
-            *slope = secant_slope;
+        *slope = secant_slope;
         f64 next = x - f / secant_slope;
         if (!isnan(low_x) && !(next > minimum(low_x, high_x) && next < maximum(low_x, high_x)))
         {
@@ -194,9 +194,7 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
         const bool smooth = isnan(reference_slope) || (ratio > 0.5 && ratio < 2.0);
         if (!smooth && !isnan(low_x))
         {
-            if (slope)
-                *slope = NAN;
-            const f64 high_f = high_x == x ? f : function(data, high_x);
+            *slope = NAN;
             return brent_root(function, data, low_x, low_f, high_x, high_f, tolerance);
         }
         if (fabs(next - x) < tolerance && smooth)

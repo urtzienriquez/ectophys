@@ -121,13 +121,14 @@ struct Conditions
 
 // Where a time falls in a list of increasing times: between rows upper - 1 and upper (upper is
 // the first row at or after the time), or not between (upper is the row: the first when at or
-// before it, the last when at or after it).
+// before it, the last when at or after it). *hint: the upper row of the last search, tried first
+// with the row after it (times are mostly asked in order); a search updates it.
 struct TimeInterval
 {
     u64 upper;
     bool between;
 };
-static TimeInterval find_time_interval(const Numbers *times, f64 time_s);
+static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hint);
 
 // Linear interpolation between two rows (missing and infinite values are not
 // interpolated: the nearer row is used), at time_s.
@@ -175,9 +176,6 @@ struct NamedValue
     const char *name;
     f64 value;
 };
-// What is not given (NaN) takes its default, and a missing ground temperature the air's, as in
-// an environment table.
-static void fill_defaults(Conditions *conditions);
 // The conditions with every member missing, for a calculation that writes only some of them.
 static Conditions missing_conditions();
 // The columns of rows that have a value (not NaN) in at least one row, named as their columns and in
@@ -203,7 +201,7 @@ static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(co
 static EnvironmentTable environment_table(const EnvironmentColumns *data, bool needs_time, bool needs_weather,
                                           Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.
-static Conditions conditions_at(const EnvironmentTable *table, f64 time_s);
+static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *time_hint);
 // A column of the table, in the arena; none if every_row and a row lacks it, or if no row
 // gives it.
 static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,

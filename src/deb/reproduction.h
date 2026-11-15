@@ -15,8 +15,8 @@
 //                                 (internal trigger, Pecquerie et al. 2009; deb_batch = pecquerie)
 // At the start, a calendar season is open between its days, warm is open at its threshold, always
 // is open.
-// New cue: CueKind value, parse_cue(), its parameter, a case in cue_fires(), and any new input in
-// BreedingContext.
+// New cue: CueKind value, start_cues or end_cues, parse_cue(), its parameter, a case in cue_fires(), and any new input
+// in BreedingContext.
 //
 // Batch buffer (deb_batch = pecquerie; Pecquerie et al. 2009, J. Sea Res. 62: 93-105, App. B).
 // As printed (Eqs. B1-B4): from the season start a batch is drawn from the buffer at
@@ -67,6 +67,9 @@ const CueKind start_cues[] = {
 const CueKind end_cues[] = {
     CueKind_never,          CueKind_day,  CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
     CueKind_spring_equinox, CueKind_cool, CueKind_buffer_empty};
+// the cue of a name among those allowed at the start (or the end) of a season; CueKind_count, and
+// it fails (base/errors.h), for another name
+static CueKind find_cue_kind(const char *parameter, const char *name, bool start);
 
 // day of the year (day) or temperature, C (warm, cool)
 struct Cue
@@ -77,7 +80,7 @@ struct Cue
 struct BreedingContext
 {
     f64 day_of_year;               // 1-365 (NaN: not given)
-    f64 latitude_deg;              // -999: not given
+    bool south;                    // the hemisphere of the solstices and equinoxes
     f64 temperature_mean_C;        // mean body temperature of the temperature cues
     f64 temperature_mean_before_C; // an hour before
     bool buffer_exhausted;         // in the last hour
@@ -130,6 +133,7 @@ struct ReproductionRules
     ReproductionMode mode;
     f64 young_birth_maturity_J; // E_H at the birth of the young (viviparous)
     bool continuous;            // deb_reproduction = continuous (males)
+    bool south;                 // latitude_deg < 0: the solstices and equinoxes of the south
 };
 static ReproductionRules make_reproduction_rules(const Parameters *pars);
 
@@ -137,7 +141,7 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars);
 static bool cue_fires(const Cue *cue, const BreedingContext *context);
 // Hourly: the mean body temperature, then the season opens or closes (the first update sets
 // the starting season).
-static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year, f64 latitude_deg,
+static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year,
                                    f64 temperature_body_C, f64 hours);
 
 // n E_0, or [E_B] L^3.

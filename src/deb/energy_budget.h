@@ -158,7 +158,7 @@ struct BatchFilling
     f64 season_fraction, step_d;
 };
 
-const BatchFilling no_batch_filling = {false, 1.0, 0.0};
+const BatchFilling no_batch_filling = {}; // off (its other fields are read only when on)
 
 // kappa, g and L_m over a step (romoli: kappa(T) from birth to the end of the climax)
 struct Allocation
@@ -198,6 +198,13 @@ static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *st
                                   f64 temperature_C);
 // A clutch, a birth or the males' release (reproduction.h). Returns whether it happened.
 static bool spawn(const EnergyBudget *budget, DebState *state);
+// A step of the budget as a run takes it (every run mode): the breeding season of its hours at
+// the body temperature of the season, the budget over tau_d physiological days, then a clutch
+// laid (viviparous: the young born) if it can spawn (the caller's test: its place and
+// temperature).
+static DebFlows advance_budget_step(const EnergyBudget *budget, DebState *state, f64 day_of_year,
+                                    f64 temperature_season_C, f64 hours, f64 tau_d, bool foraging, f64 correction,
+                                    f64 food_f, f64 temperature_C, bool can_spawn);
 // the stage of the energy budget by maturity (Stage, animal/life_cycle.h, adds the larva)
 enum DebStage : u32
 {

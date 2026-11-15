@@ -31,7 +31,7 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
                                             const BodyGeometry *geometry, const Conditions *conditions,
                                             const AirState *air)
 {
-    AbsorbedRadiation result = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    AbsorbedRadiation result = {};
     if (!isnan(conditions->radiation_absorbed_W_m2))
     {
         // Q_abs = q F A_s

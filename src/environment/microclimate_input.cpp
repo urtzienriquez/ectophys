@@ -7,6 +7,7 @@
 
 #include "../base/numbers.h"
 #include "../base/text.h"
+#include "../physics/air_properties.h"
 #include "conditions.h"
 
 // The names of the values (struct Microclimate): the food density of each kind of place
@@ -91,7 +92,7 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
     }
     ClimateValue *value = &given->values[given->count++];
     value->name = copy_text(arena, name);
-    value->values = copy_numbers(arena, numbers, rows * columns).values;
+    value->values = numbers; // already in the arena (the library copies what R or Julia gives)
     value->rows = rows;
     value->columns = columns;
 }
@@ -176,6 +177,7 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
     climate.solar_global_W_m2 = climate_numbers(given, "solar_global_W_m2");
     climate.zenith_deg = climate_numbers(given, "zenith_deg");
     climate.elevation_m = climate_number(given, "elevation_m");
+    climate.pressure_Pa = pressure_at_elevation(climate.elevation_m);
     climate.ground_reflectivity = climate_number(given, "ground_reflectivity");
     climate.diffuse_fraction = climate_number(given, "diffuse_fraction");
     if (failed())

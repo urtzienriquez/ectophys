@@ -80,6 +80,7 @@ struct Microclimate
     Numbers solar_global_W_m2; // SOLR, unshaded horizontal plane
     Numbers zenith_deg;        // ZEN
     f64 elevation_m;
+    f64 pressure_Pa; // of the air at the elevation, the same every hour
     f64 ground_reflectivity;
     f64 diffuse_fraction;        // of the global solar radiation
     Numbers depths_cm;           // of the soil (the microclimate model's soil nodes)
@@ -223,8 +224,9 @@ struct ConditionsCache
     Place places[64];
     Conditions conditions[64];
     u64 count;
-    u64 next; // the slot replaced next, once 64 are kept
-    u64 last; // the slot found or computed last
+    u64 next;      // the slot replaced next, once 64 are kept
+    u64 last;      // the slot found or computed last
+    u64 time_hint; // where the last time fell (find_time_interval)
 };
 
 // The conditions of a place at an hour of the habitat.

@@ -64,6 +64,10 @@ struct OptionSearch
 {
     PredictedChoice best, current;
     bool have_best, have_current;
+    // the first options predicted in the decision, reused when their choice comes back (the shade
+    // search ends at shades the usual place or a posture already tried)
+    PredictedChoice predicted[8];
+    u64 predicted_count;
 };
 
 static bool is_explaining(Decision *decision)

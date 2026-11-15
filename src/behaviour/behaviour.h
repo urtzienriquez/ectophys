@@ -117,6 +117,20 @@ static Choice choice_on_dry_pond(const Animal *animal);
 // `to` is water under ice, `from` is not, and enters_water_under_ice is off: it stays put.
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
                            const Choice *to);
+// What behaviour did over a run, for its information (run/output.h add_behaviour_info).
+struct BehaviourCounts
+{
+    f64 hours_by_kind[MicrohabitatKind_count]; // in each kind of place
+    f64 hours_active, hours_dry_bed, hours_waiting_ice;
+    s64 place_changes;
+    bool on_dry_bed; // on the bed of a dried pond now
+};
+// The place chosen for an hour, as it can be taken: on the bed of a dried pond (on_dry_pond =
+// surface) instead of the water, and where it is (`current`) instead of water under ice. The
+// hours on a dry bed and waiting at the ice are counted. False when a dried pond stops the run
+// (on_dry_pond = stop).
+static bool settle_choice(const BehaviourRules *rules, const Animal *animal, const Microclimate *climate, u64 hour,
+                          f64 hours, const Choice *current, Choice *next, BehaviourCounts *counts);
 // Within the voluntary temperatures (where a clutch is laid), and at or above the voluntary
 // minimum hydration (where the animal is active or forages).
 static bool within_voluntary_temperatures(const Parameters *pars, f64 temperature_core_C);

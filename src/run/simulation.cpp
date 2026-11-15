@@ -39,6 +39,7 @@ static SimulationResult columns_result(const EnvironmentColumns *columns, Arena 
     const u64 rows = columns->count > 0 ? columns->columns[0].list.count : 0;
     for (u64 j = 0; j < columns->count; ++j)
         result.columns[j] = columns->columns[j].name;
+    reserve_rows(&result, rows);
     for (u64 i = 0; i < rows; ++i)
         for (u64 j = 0; j < columns->count; ++j)
             append(arena, &result.cells, columns->columns[j].list.values[i]);
@@ -98,6 +99,18 @@ static const char *cell_text(const SimulationResult *result, u64 row, u64 column
             return copy_text(arena, date_text(cell).chars);
     }
     return 0;
+}
+
+static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state)
+{
+    *state = default_deb_state();
+    if (!pars->deb)
+        return 0;
+    *energy_budget = make_energy_budget(pars);
+    if (failed())
+        return 0;
+    *state = initial_deb_state(energy_budget);
+    return energy_budget;
 }
 
 static f64 row_or_default(f64 row_value, f64 default_value)
@@ -306,7 +319,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     const Choice chosen =
         make_choice(&rules, &memory, &animal, &inputs, &habitat, &cache, (s32)hour, habitat.times.values[hour],
                     habitat.times.values[hour + 1], now->temperature_core_C, now->hydration * animal.standard_mass_kg,
-                    &current, now->time_since_contact_s, 0);
+                    &current, now->time_since_contact_s, &no_node_temperatures);
     free_arena(&decision);
     if (failed())
         return {};
@@ -317,6 +330,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
             chosen_row = i;
     ColumnSink header = {&result, 0};
     option_columns(0, climate, &animal, false, &header);
+    reserve_rows(&result, explanation->option_count);
     ColumnSink row = {0, &result};
     for (u64 i = 0; i < explanation->option_count; ++i)
         option_columns(&explanation->options[i], climate, &animal, i == chosen_row, &row);
@@ -354,6 +368,7 @@ static SimulationResult run_body_geometry(const Parameters *pars, const Numbers 
     ColumnSink header = {&result, 0}; // the names, from the first mass
     geometry_columns(pars, &opts, standard_masses_g->count > 0 ? standard_masses_g->values[0] : pars->standard_mass_g,
                      &header);
+    reserve_rows(&result, standard_masses_g->count);
     ColumnSink row = {0, &result};
     for (u64 mass_index = 0; mass_index < standard_masses_g->count; ++mass_index)
         geometry_columns(pars, &opts, standard_masses_g->values[mass_index], &row);
@@ -363,18 +378,20 @@ static SimulationResult run_body_geometry(const Parameters *pars, const Numbers 
     return result;
 }
 
-// T_c from the measured skin temperature of one row, as columns
-static void core_from_skin_columns(const Parameters *pars, const Conditions *conditions, ColumnSink *out)
+// T_c from the measured skin temperature of one row, as columns (the animal at the row's mass)
+static void core_from_skin_columns(Animal *animal, const Conditions *conditions, ColumnSink *out)
 {
+    const Parameters *pars = &animal->parameters;
     const f64 mass = row_or_default(conditions->standard_mass_g, pars->standard_mass_g);
     const f64 hydration = row_or_default(conditions->hydration, pars->hydration_initial);
-    const Animal animal = make_animal(pars, mass);
+    if (mass * kilograms_per_gram != animal->standard_mass_kg)
+        set_standard_mass(animal, mass);
     add_column(out, "time_s", conditions->time_s);
     add_column(out, "standard_mass_g", mass);
     add_column(out, "temperature_skin_C", conditions->temperature_skin_C);
     add_column(out, "temperature_substrate_C", conditions->temperature_substrate_C);
     add_column(out, "temperature_core_C",
-               core_from_skin(&animal, conditions, conditions->temperature_skin_C, hydration, &animal.default_posture));
+               core_from_skin(animal, conditions, conditions->temperature_skin_C, hydration, &animal->default_posture));
 }
 
 static SimulationResult run_core_from_skin(const Parameters *pars, const EnvironmentTable *environment, Arena *arena)
@@ -394,11 +411,15 @@ static SimulationResult run_core_from_skin(const Parameters *pars, const Environ
             return {};
         }
     }
+    Animal animal = make_animal(pars, pars->standard_mass_g);
+    if (failed())
+        return {};
     ColumnSink header = {&result, 0};
-    core_from_skin_columns(pars, &environment->rows[0], &header);
+    core_from_skin_columns(&animal, &environment->rows[0], &header);
+    reserve_rows(&result, environment->row_count);
     ColumnSink row = {0, &result};
     for (u64 i = 0; i < environment->row_count; ++i)
-        core_from_skin_columns(pars, &environment->rows[i], &row);
+        core_from_skin_columns(&animal, &environment->rows[i], &row);
     if (failed())
         return {};
     add_info(&result, "calculation", "core_from_skin");

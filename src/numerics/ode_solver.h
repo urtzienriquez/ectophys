@@ -10,7 +10,7 @@
 //                   Rosenbrock while stability would (as LSODA, Petzold 1983)
 //
 //   OdeIntegrator integrator = make_ode_integrator(derivatives, stop_condition, &data, state, state_count,
-//                                                  start_time, &options, arena);
+//                                                  start_time, &options);
 //   for (u64 i = 0; i < target_count; ++i) {
 //     while (advance_to(&integrator, targets[i]) == IntegrationOutcome_event) {
 //       ... handle the event, e.g. set_state(&integrator, &changed_state) ...
@@ -23,7 +23,6 @@
 
 #include "../base/types.h"
 
-#include "../base/arena.h"
 #include "linear_algebra.h"
 #include "../parameters/options.h"
 
@@ -106,13 +105,11 @@ struct OdeIntegrator
     LuFactors implicit_matrix;
     f64 step_factorised;
     f64 step_time_rate; // step size df/dt was computed for
-    // temporaries of a step, given back at its end: the owner's arena, which outlives the integrator
-    Arena *arena;
 };
 
 static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFunction *stop_condition, void *data,
                                          const f64 *initial_state, u64 state_count, f64 start_time,
-                                         const SolverOptions *options, Arena *arena);
+                                         const SolverOptions *options);
 // Integrates to target_time (steps never cross it). Returns event, with time and state at the
 // event, if the stop condition becomes negative first or is negative at the start. A step whose
 // derivative function fails is rejected and retried shorter.

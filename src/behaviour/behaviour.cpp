@@ -264,7 +264,6 @@ static Choice surface_choice(f64 shade_percent, const Posture *posture)
 {
     Choice choice = {};
     choice.place.microhabitat.kind = MicrohabitatKind_surface;
-    choice.place.microhabitat.soil_depth_index = 0;
     choice.place.shade_percent = shade_percent;
     choice.posture = *posture;
     return choice;
@@ -334,8 +333,10 @@ static PredictedChoice predict_option(Decision *decision, const HourState *hour_
     // Eq. 7 linearised at T, dT/dt = (T_ss - T) / tau:
     //   T_ss = T + tau dT/dt,  T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau)
     //   T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau))
-    const Fluxes now = fluxes(decision->animal, decision->inputs, &conditions, contact, hour_state->temperature_core_C,
-                              hour_state->body_mass_kg, &choice->posture, true, 0, &hour_state->node_temperatures);
+    const ConditionsTerms terms = conditions_terms(decision->animal, &conditions, &choice->posture);
+    const Fluxes now =
+        fluxes(decision->animal, decision->inputs, &conditions, &terms, contact, hour_state->temperature_core_C,
+               hour_state->body_mass_kg, &choice->posture, true, &no_skin_guess, &hour_state->node_temperatures);
     const f64 tau = now.time_constant_s;
     f64 end_temperature = hour_state->temperature_core_C, mean_temperature = hour_state->temperature_core_C;
     f64 steady_temperature = hour_state->temperature_core_C;
@@ -351,8 +352,8 @@ static PredictedChoice predict_option(Decision *decision, const HourState *hour_
     // theta(t + dt) = (m + m_st dt) / W, m_st at T_mean
     const SkinGuess guess = guess_from(&now.skin);
     const Fluxes mean =
-        fluxes(decision->animal, decision->inputs, &conditions, contact, mean_temperature, hour_state->body_mass_kg,
-               &choice->posture, false, &guess, &hour_state->node_temperatures);
+        fluxes(decision->animal, decision->inputs, &conditions, &terms, contact, mean_temperature,
+               hour_state->body_mass_kg, &choice->posture, false, &guess, &hour_state->node_temperatures);
     PredictedChoice option = {};
     option.choice = *choice;
     option.temperature_predicted_C = end_temperature;
@@ -385,8 +386,7 @@ static PredictedChoice predict_steady_state(Decision *decision, const HourState 
     option.temperature_predicted_C = steady.temperature_core_C;
     option.temperature_steady_C = steady.temperature_core_C;
     option.hydration_predicted = hour_state->hydration;
-    option.temperature_shortfall_C = 0.0;
-    option.hydration_shortfall = 0.0;
+    // the shortfalls stay 0: the steady state is where it ends up
     record_option(decision, &option);
     return option;
 }
@@ -465,10 +465,36 @@ static bool is_better(Decision *decision, const PredictedChoice *a, const Predic
     return a2 < b2 - tie2;
 }
 
+// the option of a choice predicted before in the search, or 0
+static const PredictedChoice *predicted_before(const OptionSearch *search, const Choice *choice)
+{
+    for (u64 i = 0; i < search->predicted_count; ++i)
+    {
+        if (same_choice(&search->predicted[i].choice, choice))
+            return &search->predicted[i];
+    }
+    return 0;
+}
+
 static bool consider_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, const Choice *choice,
                             PredictedChoice *result)
 {
-    const PredictedChoice option = predict_option(decision, hour_state, choice);
+    const PredictedChoice *before = predicted_before(search, choice);
+    PredictedChoice option;
+    if (before)
+    {
+        // counted and explained as a prediction: the same as predicting it again
+        option = *before;
+        option.choice = *choice; // as asked (a retreat's shade, which does not count, may differ)
+        ++decision->memory->prediction_count;
+        record_option(decision, &option);
+    }
+    else
+    {
+        option = predict_option(decision, hour_state, choice);
+        if (search->predicted_count < array_count(search->predicted))
+            search->predicted[search->predicted_count++] = option;
+    }
     if (!search->have_best || is_better(decision, &option, &search->best))
     {
         search->best = option;
@@ -1200,9 +1226,6 @@ static Choice make_choice(const BehaviourRules *rules, BehaviourMemory *memory, 
                           f64 time_since_contact_s, const NodeTemperatures *node_temperatures)
 {
     TimeBlock("behaviour decision");
-    const NodeTemperatures no_nodes = no_node_temperatures;
-    if (!node_temperatures)
-        node_temperatures = &no_nodes;
     TemporaryMemory temporary = begin_temporary_memory(memory->arena);
     Decision decision = {rules, memory, animal, inputs, habitat, cache, ""};
     const Choice chosen = decide_choice(&decision, hour, time_s, next_time_s, temperature_core_C, body_mass_kg, current,
@@ -1222,4 +1245,30 @@ static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u6
 static Choice choice_on_dry_pond(const Animal *animal)
 {
     return surface_choice(animal->parameters.shade_percent, &animal->default_posture);
+}
+
+static bool settle_choice(const BehaviourRules *rules, const Animal *animal, const Microclimate *climate, u64 hour,
+                          f64 hours, const Choice *current, Choice *next, BehaviourCounts *counts)
+{
+    const bool dry = !pond_has_water(climate, hour);
+    const Choice bed = choice_on_dry_pond(animal);
+    if (next->place.microhabitat.kind == MicrohabitatKind_water && dry)
+    {
+        if (animal->options.on_dry_pond == OnDryPond_stop)
+            return false;
+        *next = bed;
+        counts->on_dry_bed = true;
+    }
+    else if (!dry || !same_choice(next, &bed))
+    {
+        counts->on_dry_bed = false;
+    }
+    if (counts->on_dry_bed)
+        counts->hours_dry_bed += hours;
+    // it does not enter a pond under ice (enters_water_under_ice)
+    if (blocked_by_ice(animal, climate, hour, current, next))
+        *next = *current;
+    if (blocked_by_ice(animal, climate, hour, next, &rules->default_choice))
+        counts->hours_waiting_ice += hours; // its usual place is the water
+    return true;
 }

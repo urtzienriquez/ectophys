@@ -94,6 +94,10 @@ struct RunEnvironment
 #define HOURS_NAME(type, kind) "hours_" #kind,
 const char *const hours_names[] = {MICROHABITAT_KIND_VALUES(HOURS_NAME)};
 #undef HOURS_NAME
+// The budget of a run, in *energy_budget, from the shared parameters: its address, or 0 without
+// the DEB model (or when its parameters fail). The state starts as the budget's (or as the
+// default one, without it).
+static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state);
 // the value of the row, or the default when the row does not give it (NaN)
 static f64 row_or_default(f64 row_value, f64 default_value);
 // whether any parameter set drinks (at a rate: the water drunk is then a state)

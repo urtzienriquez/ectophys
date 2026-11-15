@@ -58,16 +58,10 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
         return;
     }
     EnergyBudget energy_budget = {};
-    EnergyBudget *budget = 0; // &energy_budget with the DEB model
-    DebState state = default_deb_state();
-    if (pars->deb)
-    {
-        energy_budget = make_energy_budget(pars);
-        budget = &energy_budget;
-        if (failed())
-            return;
-        state = initial_deb_state(budget);
-    }
+    DebState state = {};
+    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &state); // &energy_budget with the DEB model
+    if (failed())
+        return;
     Animal given_animal = {};
     Animal *animal = 0; // &given_animal, with the weather columns
     const ModelOptions opts = resolve_options(pars);
@@ -106,6 +100,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
         ColumnSink sink = {result, 0};
         budget_columns(&deb_row, &no_conditions, food_f, &sink);
     }
+    reserve_rows(result, rows);
     const f64 contact_equilibrium = INFINITY;
     bool stopped = false;
     for (u64 i = 0; i < rows && !failed(); ++i)
@@ -120,14 +115,10 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
             if (budget)
             {
                 const f64 correction = temperature_correction(budget, previous->temperature_core_C);
-                update_breeding_season(&budget->reproduction, &state, previous->day_of_year, pars->latitude_deg,
-                                       previous->temperature_core_C, seconds / 3600.0);
-                step = advance_energy_budget(budget, &state, correction * seconds / seconds_per_day, foraging,
-                                             correction, food_f, previous->temperature_core_C);
-                if (within_voluntary_temperatures(pars, previous->temperature_core_C) && spawns_there)
-                {
-                    spawn(budget, &state);
-                }
+                step = advance_budget_step(
+                    budget, &state, previous->day_of_year, previous->temperature_core_C, seconds / 3600.0,
+                    correction * seconds / seconds_per_day, foraging, correction, food_f, previous->temperature_core_C,
+                    within_voluntary_temperatures(pars, previous->temperature_core_C) && spawns_there);
             }
         }
         if (with_fluxes)
@@ -154,9 +145,10 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
                 inputs.drinking = animal->options.drinking == Drinking_rate &&
                                   is_thirsty(pars, false, hydration, conditions->temperature_core_C);
             }
-            const Fluxes fluxes_now =
-                fluxes(animal, &inputs, conditions, contact, conditions->temperature_core_C,
-                       hydration * animal->standard_mass_kg, &animal->default_posture, true, 0, 0);
+            const ConditionsTerms terms = conditions_terms(animal, conditions, &animal->default_posture);
+            const Fluxes fluxes_now = fluxes(animal, &inputs, conditions, &terms, contact,
+                                             conditions->temperature_core_C, hydration * animal->standard_mass_kg,
+                                             &animal->default_posture, true, &no_skin_guess, &no_node_temperatures);
             const DebOutput deb = {budget, &state, &step, seconds, foraging};
             append_result_row(result, conditions->time_s, animal->standard_mass_kg / kilograms_per_gram, &fluxes_now,
                               conditions, 0, NAN, NAN, 0, budget ? &deb : 0, 0, drinking ? &drank : 0, &nodes);
@@ -182,12 +174,6 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
         add_info(result, "stopped_early", stopped ? "true" : "false");
         add_info(result, "stop_time_s", stopped ? number_text(result->stop_time_s).chars : "NA");
         add_info(result, "stop_reason", stopped ? result->stop_reason : "none");
-        add_info(result, "deb_E_0", number_text(budget->egg_reserve_J).chars);
-        add_info(result, "deb_eggs", number_text(state.eggs_laid).chars);
-        add_info(result, "deb_clutches", number_text(state.clutches_laid).chars);
-        if (continuous_reproduction(budget))
-        {
-            add_info(result, "deb_reproduction_released_J", number_text(state.reproduction_released_J).chars);
-        }
     }
+    add_budget_info(result, budget, &state);
 }

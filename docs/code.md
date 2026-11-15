@@ -58,7 +58,7 @@ animal and its surroundings.
 | `src/base/types.h` | the sized types, with short names (`f64`, `u64`, `s32`, ...), and `minimum`, `maximum`, `swap`, `first_not_below`, `sort_increasing` |
 | `src/base/errors.h` | errors as values: `fail()`, `failed()`, `take_error()` |
 | `src/base/arena.h` | arenas: blocks from `malloc` given out in pieces and freed together, temporary memory, `F64List`, `copy_numbers` |
-| `src/base/text.h` | text in arenas: copies (`copy_text`, `copy_part`, `trimmed`), lists (`split_text`, `split_words`), `TextBuilder`, `LongText`, `same_text`, `names_text` |
+| `src/base/text.h` | text in arenas: copies (`copy_text`, `copy_part`, `trimmed`), lists (`split_text`), `TextBuilder`, `LongText`, `same_text`, `names_text` |
 | `src/base/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`, as a `ShortText`) |
 | `src/base/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
 | `src/base/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
@@ -160,7 +160,14 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   enums (`parameters/options`); the air properties of the moment are computed once
   (`AirState`, `physics/air_properties.h`) and shared by convection, evaporation,
   radiation and respiration; the parts of Eq. 6 that do not depend on T_s are prepared
-  once per solution (`prepare_skin_balance`). Only what depends on T_s goes into
+  once per solution (`prepare_skin_balance`).
+- What the conditions and the posture alone set (the air, the radiation absorbed, the
+  convection inputs: `ConditionsTerms`, `conditions_terms()`) is built once for conditions
+  that come back, and passed to `fluxes()`: once per steady-state search, once for the two
+  balances of a prediction, and in a transient run once per time (the last stages of a step
+  and the columns of a Jacobian fall at the same time). A decision of behaviour reuses an
+  option it already predicted (`OptionSearch`), and the time search starts from the
+  interval found last (`find_time_interval`). Only what depends on T_s goes into
   `evaluate_skin_balance`, which runs 3-4 times per evaluation.
 - Every root search starts from the last solution: the skin balance from the previous
   T_s and the slope of the balance there (`find_root_secant`, a first Newton step), a
@@ -190,7 +197,8 @@ The code follows a few rules so that it stays fast; keep them when changing it:
   shortens the steps around it.
 - A life cycle builds its animals (and their behaviour) once, one per distinct parameter
   set; the animal of the hour is a pointer, changed only when the stage or period changes.
-  Each run keeps the conditions of the place-hours it computed last (`ConditionsCache`).
+  Each run keeps the conditions of the place-hours it computed last (`ConditionsCache`); the
+  air pressure at the elevation is computed once per microclimate.
 - The transient run owns its loop: the integrator (`numerics/ode_solver.h`) is advanced to
   each output and environment time (`advance_to(integrator, t)`) and returns at lethal
   dehydration, where the run rehydrates the animal (`set_state`) and continues, without

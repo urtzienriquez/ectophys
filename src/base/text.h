@@ -146,25 +146,6 @@ static const char *trimmed(Arena *arena, const char *text)
     return copy_part(arena, first, (u64)(end - first));
 }
 
-// the words of text, separated by spaces, tabs or line ends, in the arena
-static TextList split_words(Arena *arena, const char *text)
-{
-    TextList words = {push_array(arena, const char *, strlen(text) / 2 + 1), 0};
-    const char *at = text;
-    for (;;)
-    {
-        while (is_space(*at))
-            ++at;
-        if (*at == 0)
-            break;
-        const char *start = at;
-        while (*at && !is_space(*at))
-            ++at;
-        words.texts[words.count++] = copy_part(arena, start, (u64)(at - start));
-    }
-    return words;
-}
-
 // A longer text held by value (a list of names in a message, a place described).
 struct LongText
 {

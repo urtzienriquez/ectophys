@@ -146,6 +146,20 @@ static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(co
             return {};
         column_of_field[name_index] = &column->list;
     }
+    // every kept column sized once, for a row per line left
+    u64 line_count = 1;
+    for (const char *line_end = at; (line_end = (const char *)memchr(line_end, '\n', (u64)(text_end - line_end)));
+         ++line_end)
+        ++line_count;
+    for (u64 name_index = 0; name_index < header.count; ++name_index)
+    {
+        F64List *list = column_of_field[name_index];
+        if (list)
+        {
+            list->values = push_array(arena, f64, line_count);
+            list->capacity = line_count;
+        }
+    }
     while (at < text_end)
     {
         const char *field = at;
@@ -292,16 +306,25 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
     return table;
 }
 
-static TimeInterval find_time_interval(const Numbers *times, f64 time_s)
+static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hint)
 {
     assert(times->count > 0);
     const u64 time_count = times->count;
-    if (time_count == 1 || time_s <= times->values[0])
+    const f64 *values = times->values;
+    if (time_count == 1 || time_s <= values[0])
         return {0, false};
-    if (time_s >= times->values[time_count - 1])
+    if (time_s >= values[time_count - 1])
         return {time_count - 1, false};
-    // first row with time_s >= the requested time
-    const u64 upper = 1 + first_not_below(times->values + 1, time_count - 2, time_s);
+    // first row with time_s >= the requested time: that of the last search, the one after it, or
+    // searched
+    u64 upper = *hint;
+    if (!(upper >= 1 && upper < time_count && values[upper - 1] < time_s && time_s <= values[upper]))
+    {
+        ++upper;
+        if (!(upper >= 1 && upper < time_count && values[upper - 1] < time_s && time_s <= values[upper]))
+            upper = 1 + first_not_below(values + 1, time_count - 2, time_s);
+    }
+    *hint = upper;
     return {upper, true};
 }
 
@@ -350,18 +373,6 @@ static Conditions default_conditions_of_columns()
 }
 const Conditions default_conditions = default_conditions_of_columns();
 
-static void fill_defaults(Conditions *conditions)
-{
-    for (u64 c = 0; c < array_count(column_definitions); ++c)
-    {
-        f64 *value = &(conditions->*(column_definitions[c].conditions_member));
-        if (isnan(*value))
-            *value = column_definitions[c].default_value;
-    }
-    if (isnan(conditions->temperature_substrate_C))
-        conditions->temperature_substrate_C = conditions->temperature_air_C;
-}
-
 static Conditions missing_conditions()
 {
     Conditions conditions = {};
@@ -392,9 +403,9 @@ static EnvironmentColumns columns_with_values(const Conditions *rows, u64 row_co
     return columns;
 }
 
-static Conditions conditions_at(const EnvironmentTable *table, f64 time_s)
+static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *time_hint)
 {
-    const TimeInterval interval = find_time_interval(&table->times, time_s);
+    const TimeInterval interval = find_time_interval(&table->times, time_s, time_hint);
     if (!interval.between)
         return table->rows[interval.upper];
     return interpolate_conditions(&table->rows[interval.upper - 1], &table->rows[interval.upper], time_s);

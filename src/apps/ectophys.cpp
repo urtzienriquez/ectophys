@@ -231,7 +231,9 @@ extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const
     if (!enter_call(call))
         return 1;
     call->microclimate_given = true;
-    add_climate_value(&call->climate, name, values, rows, columns, &call->arena);
+    // the values, R's or Julia's, copied into the call's memory
+    add_climate_value(&call->climate, name, copy_numbers(&call->arena, values, rows * columns).values, rows, columns,
+                      &call->arena);
     return leave_call(call);
 }
 

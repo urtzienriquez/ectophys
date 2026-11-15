@@ -120,24 +120,27 @@ struct TransientRun
     s64 full_hydration_event_count;
     f64 rehydration_water_kg;
     F64List event_times;
-    f64 hours_by_kind[MicrohabitatKind_count]; // in each kind of place
-    f64 hours_active, hours_dry_bed, hours_waiting_ice;
+    BehaviourCounts behaviour_counts;
     bool has_output;
     f64 last_output_s;
-    bool on_dry_bed;
-    s64 place_change_count;
     bool stopped;
     f64 stop_time_s;
     const char *stop_reason; // a text of the code
     NodeColumns node_columns;
     SimulationResult result;
+    u64 table_time_hint; // where the last time fell in the table (find_time_interval)
+    // the conditions and their terms at the time of the last evaluation, for the next at the same
+    // time (the last stages of a step, the columns of a Jacobian); forgotten at every advance
+    f64 terms_time_s;
+    Conditions terms_conditions;
+    ConditionsTerms terms;
 };
 
 static Conditions conditions_now(TransientRun *run, f64 time_s)
 {
     return run->behaviour_rules
                ? conditions_at(run->environment.habitat, &run->conditions_cache, &run->choice.place, time_s)
-               : conditions_at(run->environment.table, time_s);
+               : conditions_at(run->environment.table, time_s, &run->table_time_hint);
 }
 static f64 contact_time(const TransientRun *run, const Conditions *conditions, f64 time_s)
 {
@@ -150,9 +153,15 @@ static void transient_rates(void *data, f64 time_s, const f64 *y, f64 *dydt)
 {
     TimeBlock("derivatives");
     TransientRun *run = (TransientRun *)data;
-    const Conditions conditions = conditions_now(run, time_s);
-    body_derivatives(run->animal, &run->inputs, &run->layout, &conditions, contact_time(run, &conditions, time_s), y,
-                     &run->choice.posture, dydt, &run->skin_guess);
+    if (!(time_s == run->terms_time_s))
+    {
+        run->terms_conditions = conditions_now(run, time_s);
+        run->terms = conditions_terms(run->animal, &run->terms_conditions, &run->choice.posture);
+        run->terms_time_s = time_s;
+    }
+    const Conditions *conditions = &run->terms_conditions;
+    body_derivatives(run->animal, &run->inputs, &run->layout, conditions, &run->terms,
+                     contact_time(run, conditions, time_s), y, &run->choice.posture, dydt, &run->skin_guess);
 }
 // Events: lethal dehydration (m / W - hydration_lethal crosses zero) and full hydration
 // (1 - m / W crosses a little below zero, so a long step cannot carry the body past m = W,
@@ -178,10 +187,11 @@ static void record_output(TransientRun *run, f64 time_s, const f64 *y)
     run->last_output_s = time_s;
     const StateLayout *layout = &run->layout;
     const Conditions conditions = conditions_now(run, time_s);
+    const ConditionsTerms terms = conditions_terms(run->animal, &conditions, &run->choice.posture);
     const NodeTemperatures nodes = node_temperatures_in_state(run->animal, layout, y);
     const Fluxes fluxes_now =
-        fluxes(run->animal, &run->inputs, &conditions, contact_time(run, &conditions, time_s),
-               y[layout->temperature_core], y[layout->body_mass], &run->choice.posture, true, 0, &nodes);
+        fluxes(run->animal, &run->inputs, &conditions, &terms, contact_time(run, &conditions, time_s),
+               y[layout->temperature_core], y[layout->body_mass], &run->choice.posture, true, &no_skin_guess, &nodes);
     const f64 standard_mass_g = run->animal->standard_mass_kg / kilograms_per_gram;
     const DebOutput deb = {run->budget, &run->deb_state, &run->deb_step, run->deb_seconds, run->foraging};
     const DebOutput *with_deb = run->budget ? &deb : 0;
@@ -250,6 +260,7 @@ static bool continue_after_event(TransientRun *run)
 // Through the events on the way. Returns whether the run goes on.
 static bool advance_to(TransientRun *run, f64 time_s)
 {
+    run->terms_time_s = NAN; // the place, posture or animal may have changed since
     while (advance_to(&run->integrator, time_s) == IntegrationOutcome_event)
     {
         if (!continue_after_event(run))
@@ -278,38 +289,20 @@ static bool choose_for_hour(TransientRun *run, u64 hour_index)
                                     &run->conditions_cache, hour_index, time_s,
                                     run->environment_times.values[hour_index + 1], y[layout->temperature_core],
                                     y[layout->body_mass], &run->choice, time_s - run->contact_start_s, &nodes);
-    const bool dry = !pond_has_water(climate, hour_index);
-    const Choice bed = choice_on_dry_pond(run->animal);
-    if (next.place.microhabitat.kind == MicrohabitatKind_water && dry)
+    if (!settle_choice(rules, run->animal, climate, hour_index, hours, &run->choice, &next, &run->behaviour_counts))
     {
-        if (run->animal->options.on_dry_pond == OnDryPond_stop)
-        {
-            stop_run(run, time_s, "dry pond");
-            return false;
-        }
-        next = bed;
-        run->on_dry_bed = true;
+        stop_run(run, time_s, "dry pond");
+        return false;
     }
-    else if (!dry || !same_choice(&next, &bed))
-    {
-        run->on_dry_bed = false;
-    }
-    if (run->on_dry_bed)
-        run->hours_dry_bed += hours;
-    // it does not enter a pond under ice (enters_water_under_ice)
-    if (blocked_by_ice(run->animal, climate, hour_index, &run->choice, &next))
-        next = run->choice;
-    if (blocked_by_ice(run->animal, climate, hour_index, &next, &rules->default_choice))
-        run->hours_waiting_ice += hours; // its usual place is the water
-    run->hours_by_kind[next.place.microhabitat.kind] += hours;
+    run->behaviour_counts.hours_by_kind[next.place.microhabitat.kind] += hours;
     if (is_active(rules, run->animal, &next, y[layout->temperature_core], y[layout->body_mass]))
-        run->hours_active += hours;
+        run->behaviour_counts.hours_active += hours;
     if (same_choice(&next, &run->choice))
         return true;
     if (!same_soil(&next.place, &run->choice.place))
         run->contact_start_s = time_s;
     run->choice = next;
-    ++run->place_change_count;
+    ++run->behaviour_counts.place_changes;
     set_state(&run->integrator, y); // the derivatives change with the place,
     restart_step(&run->integrator); // and so may the time scale
     return true;
@@ -326,19 +319,14 @@ static bool update_energy_budget(TransientRun *run, f64 time_s)
     f64 y[max_ode_states];
     memcpy(y, run->integrator.state, sizeof(y));
     run->deb_seconds = time_s - run->deb_time;
-    update_breeding_season(&run->budget->reproduction, &run->deb_state, conditions_now(run, run->deb_time).day_of_year,
-                           run->shared_settings->latitude_deg, run->deb_temperature_C, run->deb_seconds / 3600.0);
-    run->deb_step = advance_energy_budget(run->budget, &run->deb_state, y[layout->deb_time], run->foraging,
-                                          y[layout->deb_time] / maximum(run->deb_seconds / seconds_per_day, 1.0e-30),
-                                          run->food_f, run->deb_temperature_C);
+    const bool can_spawn = within_voluntary_temperatures(animal_pars, y[layout->temperature_core]) &&
+                           has_option(&run->animal->options.spawning_places, run->choice.place.microhabitat.kind);
+    run->deb_step =
+        advance_budget_step(run->budget, &run->deb_state, conditions_now(run, run->deb_time).day_of_year,
+                            run->deb_temperature_C, run->deb_seconds / 3600.0, y[layout->deb_time], run->foraging,
+                            y[layout->deb_time] / maximum(run->deb_seconds / seconds_per_day, 1.0e-30), run->food_f,
+                            run->deb_temperature_C, can_spawn);
     run->deb_time = time_s;
-    const f64 core = y[layout->temperature_core];
-    // a clutch is laid (viviparous: the young are born)
-    if (within_voluntary_temperatures(animal_pars, core) &&
-        has_option(&run->animal->options.spawning_places, run->choice.place.microhabitat.kind))
-    {
-        spawn(run->budget, &run->deb_state);
-    }
     const f64 standard_mass_kg = body_standard_mass_g(animal_pars, run->budget, &run->deb_state) * kilograms_per_gram;
     y[layout->body_mass] *= standard_mass_kg / run->animal->standard_mass_kg;
     set_standard_mass(run->animal, standard_mass_kg / kilograms_per_gram);
@@ -469,19 +457,14 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     run->food_f = 1.0;
     run->stop_reason = "none";
     run->skin_guess = no_skin_guess;
+    run->terms_time_s = NAN; // none kept yet
     run->inputs = default_body_inputs();
-    run->deb_state = default_deb_state();
     const Parameters *pars = &cycle->stages[0];
     run->shared_settings = pars;
     run->environment = environment;
-    if (pars->deb)
-    {
-        run->energy_budget = make_energy_budget(pars);
-        run->budget = &run->energy_budget;
-        if (failed())
-            return;
-        run->deb_state = initial_deb_state(run->budget);
-    }
+    run->budget = set_up_budget(pars, &run->energy_budget, &run->deb_state);
+    if (failed())
+        return;
     run->life = make_life_animals(cycle, environment.habitat, run->budget, &run->deb_state, run->arena);
     if (failed())
         return;
@@ -584,8 +567,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     const LifeOutput first_life = life_output(&run->life, run->budget, &run->deb_state);
     result_column_names(&run->result, run->behaviour_rules != 0, run->budget ? &deb_output : 0, &first_life,
                         run->drinking, &run->node_columns);
-    run->result.cells.capacity = (output_times.count + 1) * run->result.column_count;
-    run->result.cells.values = push_array(run->result.arena, f64, run->result.cells.capacity);
+    reserve_rows(&run->result, output_times.count + 1);
     run->rehydrates_at_lethal =
         choose_option("on_lethal_dehydration", pars->on_lethal_dehydration, on_lethal_dehydration_names,
                       OnLethalDehydration_count, "") == OnLethalDehydration_rehydrate;
@@ -595,7 +577,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
                                        run->start_time_s, run->arena);
     options.time_tolerance = run->targets.time_tolerance;
     run->integrator = make_ode_integrator(transient_rates, hydration_event_margin, run, state, layout->size,
-                                          run->start_time_s, &options, run->arena);
+                                          run->start_time_s, &options);
 }
 
 // The first hour (an event at once if the animal starts below lethal hydration). Returns
@@ -670,30 +652,10 @@ static void finish_transient(TransientRun *run, SimulationResult *result)
         add_info(result, "drinking_g", number_text(drunk_g(run, integrator->state)).chars);
         add_info(result, "drinking_refills", integer_text(run->refill_count).chars);
     }
-    if (run->budget)
-    {
-        add_info(result, "deb_E_0", number_text(run->budget->egg_reserve_J).chars);
-        add_info(result, "deb_eggs", number_text(run->deb_state.eggs_laid).chars);
-        add_info(result, "deb_clutches", number_text(run->deb_state.clutches_laid).chars);
-        if (continuous_reproduction(run->budget))
-        {
-            add_info(result, "deb_reproduction_released_J", number_text(run->deb_state.reproduction_released_J).chars);
-        }
-    }
+    add_budget_info(result, run->budget, &run->deb_state);
     if (run->behaviour_rules)
-    {
-        for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
-            add_info(result, hours_names[kind], number_text(run->hours_by_kind[kind]).chars);
-        add_info(result, "hours_active", number_text(run->hours_active).chars);
-        add_info(result, "place_changes", integer_text(run->place_change_count).chars);
-        add_info(result, "predictions", integer_text(run->memory.prediction_count).chars);
-        if (climate_has_water(run->environment.habitat->microclimate))
-        {
-            add_info(result, "hours_dry_bed", number_text(run->hours_dry_bed).chars);
-        }
-        if (!(run->environment.habitat->microclimate->water_ice_m.count == 0))
-            add_info(result, "hours_waiting_ice", number_text(run->hours_waiting_ice).chars);
-    }
+        add_behaviour_info(result, &run->behaviour_counts, run->memory.prediction_count,
+                           run->environment.habitat->microclimate);
 }
 
 static void run_transient_in(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result, Arena *arena)
@@ -708,7 +670,7 @@ static void run_transient_in(const LifeCycle *cycle, RunEnvironment environment,
     bool running = run_first_hour(&run);
     if (failed())
         return;
-    for (u64 i = 0; running && !failed() && i < run.targets.count; ++i)
+    for (u64 i = 0; running && i < run.targets.count; ++i) // running is false after an error
         running = advance_to(&run, run.targets.times[i]) && handle_target(&run, i);
     if (failed())
     {

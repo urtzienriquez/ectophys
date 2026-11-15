@@ -94,8 +94,7 @@ static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOp
     {
         // Tracy Eqs. 14-15 (pp. 302-303; wet plaster models), Fig. 10: Sh = a Re^b, Nu = c Re^d,
         // a, b, c, d = 0.760, 0.500, 0.880, 0.500 (Re < 2000), 0.216, 0.667, 0.258, 0.667 (above);
-        // times convection_enhancement, floored by free convection (still air gives zero)
-        in.mixed = false;
+        // times convection_enhancement, floored by free convection (still air gives zero); not mixed
         if (in.reynolds < pars->reynolds_transition)
         {
             in.forced_sherwood = pars->sherwood_a_low * pow(in.reynolds, pars->sherwood_b_low);
@@ -119,8 +118,7 @@ static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOp
         in.mixed = true;
         in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(opts->shape, in.reynolds) *
                             turbulence_factor(pars, opts, in.length_m);
-        in.forced_sherwood = 0.0; // from the mixed Nusselt number
-        in.convection_floor = false;
+        // forced_sherwood 0: Sh from the mixed Nusselt number
         in.free_convection_sphere = opts->shape == Shape_ellipsoid ||
                                     (opts->shape == Shape_allometric && opts->shape_solid == ShapeSolid_sphere);
     }
@@ -136,9 +134,7 @@ static ConvectionInputs prepare_limb_convection(const Parameters *pars, const Mo
     in.mixed = true;
     in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(Shape_cylinder, in.reynolds) *
                         turbulence_factor(pars, opts, in.length_m);
-    in.forced_sherwood = 0.0; // from the mixed Nusselt number
-    in.convection_floor = false;
-    in.free_convection_sphere = false;
+    // forced_sherwood 0: Sh from the mixed Nusselt number; a cylinder's free convection
     return in;
 }
 

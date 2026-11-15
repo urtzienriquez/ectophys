@@ -69,16 +69,36 @@ static bool body_state_unchanged(const BodyState *state)
            isnan(state->solar_absorptivity) && isnan(state->skin_resistance_s_m) && isnan(state->skin_wet_fraction);
 }
 
-static BodyState parse_body_state_in(const char *text, Arena *arena)
+static BodyState parse_body_state(const char *text)
 {
-    const TextList words = split_words(arena, text);
+    // the words, in place (a name and at most a field=value of each field of BodyState)
+    char words[8][128];
+    u64 word_count = 0;
+    for (const char *at = text; *at;)
+    {
+        while (is_space(*at))
+            ++at;
+        if (!*at)
+            break;
+        const char *start = at;
+        while (*at && !is_space(*at))
+            ++at;
+        const u64 length = (u64)(at - start);
+        if (word_count == array_count(words) || length >= sizeof(words[0]))
+        {
+            fail("body_states: too many or too long words in %s", text);
+            return {};
+        }
+        memcpy(words[word_count], start, length);
+        words[word_count++][length] = 0;
+    }
     BodyState state = default_body_state();
-    if (words.count == 0)
+    if (word_count == 0)
     {
         fail("body_states: a body state without a name");
         return {};
     }
-    if (!copy_name(state.name, max_name_size, words.texts[0]))
+    if (!copy_name(state.name, max_name_size, words[0]))
     {
         fail("body_states: the name of %s is longer than %d characters", text, (s32)max_name_size - 1);
         return {};
@@ -88,16 +108,17 @@ static BodyState parse_body_state_in(const char *text, Arena *arena)
         fail("body_states: %s must start with the name of the state", text);
         return {};
     }
-    for (u64 w = 1; w < words.count; ++w)
+    for (u64 word_index = 1; word_index < word_count; ++word_index)
     {
-        const char *word = words.texts[w];
+        char *word = words[word_index];
         const char *equals = strchr(word, '=');
         if (!equals || equals == word || equals[1] == 0)
         {
             fail("body_states: %s: %s is not field=value", state.name, word);
             return {};
         }
-        const char *field = copy_part(arena, word, (u64)(equals - word)), *value = equals + 1;
+        const char *field = word, *value = equals + 1;
+        word[equals - word] = 0; // the field ends at the =
         if (same_text(field, "exposed"))
         {
             state.exposed = body_state_number(state.name, field, value);
@@ -154,10 +175,12 @@ static BodyState parse_body_state_in(const char *text, Arena *arena)
         }
         else if (same_text(field, "when"))
         {
-            const TextList needs = split_text(arena, value, '+');
-            for (u64 need_index = 0; need_index < needs.count; ++need_index)
+            // the needs joined by +, split in place in the word
+            for (char *need = word + (value - word); need;)
             {
-                const char *need = needs.texts[need_index];
+                char *plus = strchr(need, '+');
+                if (plus)
+                    *plus = 0;
                 if (same_text(need, "hot"))
                 {
                     state.when_hot = true;
@@ -172,9 +195,10 @@ static BodyState parse_body_state_in(const char *text, Arena *arena)
                 }
                 else
                 {
-                    fail("body_states: %s: when must be hot, cold and/or dry joined by +, not %s", state.name, value);
+                    fail("body_states: %s: when must be hot, cold and/or dry joined by +, not %s", state.name, need);
                     return {};
                 }
+                need = plus ? plus + 1 : 0;
             }
         }
         else
@@ -186,26 +210,6 @@ static BodyState parse_body_state_in(const char *text, Arena *arena)
         }
     }
     return state;
-}
-static BodyState parse_body_state(const char *text)
-{
-    Arena arena = {}; // the words, while the text is read
-    const BodyState state = parse_body_state_in(text, &arena);
-    free_arena(&arena);
-    return state;
-}
-
-// a breeding cue among those allowed (its name only)
-static void check_cue_name(const char *parameter, const char *name, const CueKind *allowed, u64 count)
-{
-    const char *names[CueKind_count];
-    for (u64 i = 0; i < count; ++i)
-    {
-        if (same_text(name, cue_kind_names[allowed[i]]))
-            return;
-        names[i] = cue_kind_names[allowed[i]];
-    }
-    fail("%s must be %s", parameter, names_text(names, count, "or").chars);
 }
 
 static ModelOptions resolve_options(const Parameters *pars)
@@ -310,8 +314,8 @@ static ModelOptions resolve_options(const Parameters *pars)
         choose_option("deb_reproduction_mode", pars->deb_reproduction_mode, reproduction_mode_names,
                       ReproductionMode_count, "");
         choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names, DebReproduction_count, "");
-        check_cue_name("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
-        check_cue_name("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
+        find_cue_kind("deb_breeding_start", pars->deb_breeding_start, true);
+        find_cue_kind("deb_breeding_end", pars->deb_breeding_end, false);
         if (failed())
             return {};
     }
@@ -348,8 +352,8 @@ static ModelOptions resolve_options(const Parameters *pars)
     // the one list, so they cannot get out of step
 #define POSITIVE_PARAMETERS(X)                                                                                         \
     X(standard_mass_g)                                                                                                 \
-    X(specific_heat_J_kg_K) X(substrate_depth_m) X(oxygen_extraction_percent) X(tissue_conductivity_W_m_K)             \
-        X(body_density_kg_m3)
+    X(specific_heat_J_kg_K)                                                                                            \
+    X(substrate_depth_m) X(oxygen_extraction_percent) X(tissue_conductivity_W_m_K) X(body_density_kg_m3)
 #define POSITIVE_VALUE(name) pars->name,
 #define POSITIVE_NAME(name) #name,
     const f64 positive_values[] = {POSITIVE_PARAMETERS(POSITIVE_VALUE)};
@@ -368,8 +372,10 @@ static ModelOptions resolve_options(const Parameters *pars)
     // and those that are fractions, 0 to 1
 #define FRACTION_PARAMETERS(X)                                                                                         \
     X(solar_absorptivity)                                                                                              \
-    X(longwave_absorptivity) X(longwave_emissivity) X(ground_emissivity) X(view_factor) X(skin_wet_fraction)           \
-        X(eyes_area_fraction) X(submerged_fraction) X(water_depth_fraction)
+    X(longwave_absorptivity)                                                                                           \
+    X(longwave_emissivity)                                                                                             \
+    X(ground_emissivity) X(view_factor) X(skin_wet_fraction) X(eyes_area_fraction) X(submerged_fraction)               \
+        X(water_depth_fraction)
 #define FRACTION_VALUE(name) pars->name,
 #define FRACTION_NAME(name) #name,
     const f64 fraction_values[] = {FRACTION_PARAMETERS(FRACTION_VALUE)};

@@ -8,27 +8,28 @@
 #include "../base/text.h"
 #include "energy_budget.h"
 
-// a cue by name, among those allowed at the start or end
-static Cue parse_cue(const char *name, bool start, f64 day, f64 temperature_C, const char *parameter)
+static CueKind find_cue_kind(const char *parameter, const char *name, bool start)
 {
     const CueKind *allowed = start ? start_cues : end_cues;
     const u64 count = start ? array_count(start_cues) : array_count(end_cues);
-    Cue cue = {};
-    u64 found = count;
-    for (u64 i = 0; i < count && found == count; ++i)
+    const char *names[CueKind_count];
+    for (u64 i = 0; i < count; ++i)
     {
         if (same_text(name, cue_kind_names[allowed[i]]))
-            found = i;
+            return allowed[i];
+        names[i] = cue_kind_names[allowed[i]];
     }
-    if (found == count)
-    {
-        const char *names[CueKind_count];
-        for (u64 i = 0; i < count; ++i)
-            names[i] = cue_kind_names[allowed[i]];
-        fail("%s must be %s", parameter, names_text(names, count, "or").chars);
+    fail("%s must be %s", parameter, names_text(names, count, "or").chars);
+    return CueKind_count;
+}
+
+// a cue by name, among those allowed at the start or end, with its day or temperature
+static Cue parse_cue(const char *name, bool start, f64 day, f64 temperature_C, const char *parameter)
+{
+    Cue cue = {};
+    cue.kind = find_cue_kind(parameter, name, start);
+    if (failed())
         return {};
-    }
-    cue.kind = allowed[found];
     if (cue.kind == CueKind_day)
     {
         if (!(day >= 1.0 && day <= 366.0))
@@ -81,18 +82,6 @@ static s32 calendar_day(const Cue *cue, bool south)
             break;
     }
     return 0;
-}
-
-static bool south_of_equator(const Cue *cue, f64 latitude_deg)
-{
-    if (cue->kind == CueKind_day)
-        return false; // a given day needs no hemisphere
-    if (latitude_deg == -999.0)
-    {
-        fail("a breeding season on a solstice or an equinox needs latitude_deg");
-        return {};
-    }
-    return latitude_deg < 0.0;
 }
 
 static s32 day_of(f64 day_of_year)
@@ -152,8 +141,17 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
         fail("deb_breeding_end = buffer_empty needs deb_batch = pecquerie");
         return {};
     }
-    // a calendar season that opens and closes on the same day is no season (north if no latitude)
-    const bool south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
+    // the hemisphere, once: a solstice or an equinox needs the latitude
+    const bool solar_cue = (is_calendar(&rules.season_start) && rules.season_start.kind != CueKind_day) ||
+                           (is_calendar(&rules.season_end) && rules.season_end.kind != CueKind_day);
+    if (solar_cue && pars->latitude_deg == -999.0)
+    {
+        fail("a breeding season on a solstice or an equinox needs latitude_deg");
+        return {};
+    }
+    rules.south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
+    const bool south = rules.south;
+    // a calendar season that opens and closes on the same day is no season
     if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
         if (calendar_day(&rules.season_start, south) == calendar_day(&rules.season_end, south))
@@ -227,7 +225,7 @@ static bool cue_fires(const Cue *cue, const BreedingContext *context)
         case CueKind_autumn_equinox:
         case CueKind_winter_solstice:
         case CueKind_spring_equinox:
-            return day_of(context->day_of_year) == calendar_day(cue, south_of_equator(cue, context->latitude_deg));
+            return day_of(context->day_of_year) == calendar_day(cue, context->south);
         case CueKind_warm:
             return context->temperature_mean_before_C < cue->value && context->temperature_mean_C >= cue->value;
         case CueKind_cool:
@@ -241,7 +239,7 @@ static bool cue_fires(const Cue *cue, const BreedingContext *context)
     return false;
 }
 
-static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year, f64 latitude_deg,
+static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year,
                                    f64 temperature_body_C, f64 hours)
 {
     // T_mean += (T - T_mean) (1 - exp(-t / t_mean))
@@ -258,7 +256,7 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
     }
     const bool was_in_season = state->in_season;
     const BreedingContext context = {day_of_year,
-                                     latitude_deg,
+                                     rules->south,
                                      state->temperature_mean_C,
                                      before,
                                      state->buffer_exhausted,
@@ -279,8 +277,8 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
         if (is_calendar(&rules->season_start) && is_calendar(&rules->season_end))
         {
             const s32 day = day_of(day_of_year);
-            const s32 start = calendar_day(&rules->season_start, south_of_equator(&rules->season_start, latitude_deg));
-            const s32 end = calendar_day(&rules->season_end, south_of_equator(&rules->season_end, latitude_deg));
+            const s32 start = calendar_day(&rules->season_start, rules->south);
+            const s32 end = calendar_day(&rules->season_end, rules->south);
             state->in_season = start <= end ? day >= start && day < end : day >= start || day < end;
         }
         if (calendar_start && state->in_season)

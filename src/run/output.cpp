@@ -242,6 +242,12 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "temperature_water_C", in_water ? conditions->temperature_water_C : NAN);
 }
 
+static void reserve_rows(SimulationResult *result, u64 row_count)
+{
+    result->cells.capacity = row_count * result->column_count;
+    result->cells.values = push_array(result->arena, f64, result->cells.capacity);
+}
+
 static void result_column_names(SimulationResult *result, bool with_behaviour, const DebOutput *deb,
                                 const LifeOutput *life, bool with_drinking, const NodeColumns *nodes)
 {
@@ -310,4 +316,29 @@ static void budget_columns(const DebOutput *deb, const Conditions *conditions, f
         deb_flows_per_day(deb->budget, deb->state, deb->foraging, food_f, conditions->temperature_core_C).mass.heat_J /
             seconds_per_day * correction);
     deb_columns(deb, out);
+}
+
+static void add_behaviour_info(SimulationResult *result, const BehaviourCounts *counts, s64 predictions,
+                               const Microclimate *climate)
+{
+    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+        add_info(result, hours_names[kind], number_text(counts->hours_by_kind[kind]).chars);
+    add_info(result, "hours_active", number_text(counts->hours_active).chars);
+    add_info(result, "place_changes", integer_text(counts->place_changes).chars);
+    add_info(result, "predictions", integer_text(predictions).chars);
+    if (climate_has_water(climate))
+        add_info(result, "hours_dry_bed", number_text(counts->hours_dry_bed).chars);
+    if (climate->water_ice_m.count > 0)
+        add_info(result, "hours_waiting_ice", number_text(counts->hours_waiting_ice).chars);
+}
+
+static void add_budget_info(SimulationResult *result, const EnergyBudget *budget, const DebState *state)
+{
+    if (!budget)
+        return;
+    add_info(result, "deb_E_0", number_text(budget->egg_reserve_J).chars);
+    add_info(result, "deb_eggs", number_text(state->eggs_laid).chars);
+    add_info(result, "deb_clutches", number_text(state->clutches_laid).chars);
+    if (continuous_reproduction(budget))
+        add_info(result, "deb_reproduction_released_J", number_text(state->reproduction_released_J).chars);
 }

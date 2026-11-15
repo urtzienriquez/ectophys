@@ -114,9 +114,6 @@ static Allocation allocation(const EnergyBudget *budget, f64 maturity_J, f64 tem
 static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 assimilation_J_d, DebStage stage,
                                 f64 correction, const Allocation *allocation_rule, const BatchFilling *filling)
 {
-    const BatchFilling no_filling = no_batch_filling;
-    if (!filling)
-        filling = &no_filling;
     const Parameters *pars = &budget->parameters;
     // an embryo does not heat itself: no {p_T} or L_T before birth (DEBtool's get_lb)
     const bool embryo = stage == DebStage_embryo;
@@ -183,7 +180,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
         f64 deficit = from_buffer + (allocation < 0.0 && (buffer || batch) ? -allocation : 0.0);
         // a buffer pays at most what it holds over the step; the rest of the deficit is burnt
         // from structure, as when it is empty
-        if (filling && filling->step_d > 0.0 && deficit > y[paying] / filling->step_d)
+        if (filling->step_d > 0.0 && deficit > y[paying] / filling->step_d)
         {
             burnt += deficit - y[paying] / filling->step_d;
             deficit = y[paying] / filling->step_d;
@@ -343,7 +340,7 @@ static void develop_young(const EnergyBudget *budget, DebState *state, f64 tau)
 {
     const s32 steps = maximum(1, (s32)(ceil(tau / max_step_d - 1.0e-9)));
     const f64 h = tau / steps;
-    const DebStepInputs embryo = {0.0, DebStage_embryo, 1.0, &budget->standard, 0};
+    const DebStepInputs embryo = {0.0, DebStage_embryo, 1.0, &budget->standard, &no_batch_filling};
     for (s32 k = 0; k < steps; ++k)
     {
         f64 y[DebVariable_count] = {
@@ -360,7 +357,7 @@ static void embryo_rates(void *data, f64, const f64 *y, f64 *dydt)
 {
     const EnergyBudget *budget = (const EnergyBudget *)data;
     const DebRates rates =
-        deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard, 0);
+        deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard, &no_batch_filling);
     memcpy(dydt, rates.d, integrated_variable_count * sizeof(f64));
 }
 static f64 unborn(void *data, const f64 *y)
@@ -391,12 +388,10 @@ static bool integrate_egg(const EnergyBudget *budget, f64 egg_reserve_J, f64 *bo
         1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * budget->parameters.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
     const SolverOptions options = development_solver_options(tolerance);
     const f64 egg[integrated_variable_count] = {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
-    Arena arena = {};
-    OdeIntegrator embryo = make_ode_integrator(embryo_rates, unborn, (void *)budget, egg, integrated_variable_count,
-                                               0.0, &options, &arena);
+    OdeIntegrator embryo =
+        make_ode_integrator(embryo_rates, unborn, (void *)budget, egg, integrated_variable_count, 0.0, &options);
     const bool is_born = advance_to(&embryo, 1.0e5) == IntegrationOutcome_event && !failed();
     memcpy(born, embryo.state, integrated_variable_count * sizeof(f64));
-    free_arena(&arena);
     return is_born;
 }
 
@@ -438,7 +433,7 @@ static void juvenile_rates(void *data, f64, const f64 *y, f64 *dydt)
     const f64 assimilation =
         allocation_rule.climax ? 0.0 : juvenile->assimilation_per_l2 * y[DebVariable_length] * y[DebVariable_length];
     const DebRates rates = deb_derivatives(juvenile->budget, state_with_batch(y).y, assimilation, DebStage_juvenile,
-                                           1.0, &allocation_rule, 0);
+                                           1.0, &allocation_rule, &no_batch_filling);
     memcpy(dydt, rates.d, integrated_variable_count * sizeof(f64));
 }
 static f64 immature(void *data, const f64 *y)
@@ -448,7 +443,7 @@ static f64 immature(void *data, const f64 *y)
 }
 
 // Birth to puberty at constant food, foraging all the time, at T_ref.
-static DebState grown_to_puberty_in(const EnergyBudget *budget, Arena *arena)
+static DebState grown_to_puberty(const EnergyBudget *budget)
 {
     const Parameters *pars = &budget->parameters;
     const DebState birth = born_from_egg(budget);
@@ -462,8 +457,8 @@ static DebState grown_to_puberty_in(const EnergyBudget *budget, Arena *arena)
     const SolverOptions options = development_solver_options(tolerance);
     const f64 born[integrated_variable_count] = {
         birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0};
-    OdeIntegrator juvenile = make_ode_integrator(juvenile_rates, immature, &juvenile_data, born,
-                                                 integrated_variable_count, 0.0, &options, arena);
+    OdeIntegrator juvenile =
+        make_ode_integrator(juvenile_rates, immature, &juvenile_data, born, integrated_variable_count, 0.0, &options);
     if (advance_to(&juvenile, 1.0e6) != IntegrationOutcome_event)
     {
         fail("DEB: puberty is never reached at the food of deb_f and deb_X");
@@ -479,13 +474,6 @@ static DebState grown_to_puberty_in(const EnergyBudget *budget, Arena *arena)
     state.ageing_acceleration = y[DebVariable_ageing];
     state.hazard_per_d = y[DebVariable_hazard];
     state.survival = y[DebVariable_survival];
-    return state;
-}
-static DebState grown_to_puberty(const EnergyBudget *budget)
-{
-    Arena arena = {};
-    const DebState state = grown_to_puberty_in(budget, &arena);
-    free_arena(&arena);
     return state;
 }
 
@@ -757,7 +745,8 @@ static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *st
     const f64 y[DebVariable_count] = {
         state->reserve_J,           state->length_cm,    state->maturity_J, state->reproduction_J,
         state->ageing_acceleration, state->hazard_per_d, state->survival,   state->batch_J};
-    const DebRates rates = deb_derivatives(budget, y, assimilation, stage_now, 1.0, &allocation_rule, 0);
+    const DebRates rates =
+        deb_derivatives(budget, y, assimilation, stage_now, 1.0, &allocation_rule, &no_batch_filling);
     DebFlows step = {};
     step.assimilation_J = assimilation;
     step.food_eaten_J = eaten;
@@ -772,6 +761,17 @@ static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *st
     step.mass =
         mass_fluxes(&budget->mass_balance, step.assimilation_J, step.reserve_change_J, step.structure_change_cm3);
     return step;
+}
+
+static DebFlows advance_budget_step(const EnergyBudget *budget, DebState *state, f64 day_of_year,
+                                    f64 temperature_season_C, f64 hours, f64 tau_d, bool foraging, f64 correction,
+                                    f64 food_f, f64 temperature_C, bool can_spawn)
+{
+    update_breeding_season(&budget->reproduction, state, day_of_year, temperature_season_C, hours);
+    const DebFlows flows = advance_energy_budget(budget, state, tau_d, foraging, correction, food_f, temperature_C);
+    if (can_spawn)
+        spawn(budget, state);
+    return flows;
 }
 
 static bool spawn(const EnergyBudget *budget, DebState *state)

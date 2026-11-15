@@ -1195,7 +1195,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 # micro output, with its pond, its soil by depth and the conditions given hourly; or the path of
 # a microclimate folder) and the other conditions.
 .microclimate_input <- function(environment) {
-  conditions <- .check_values(.run_conditions(environment, .site_conditions(environment$data)), "environment", "conditions")
+  conditions <- .run_conditions(environment, .site_conditions(environment$data)) # checked by model_environment()
   if (.is_folder(environment)) {
     given <- intersect(c(.pond_names, "solar_diffuse_fraction"), names(environment$conditions))
     if (length(given)) stop("model_environment: ", paste(given, collapse = ", "), " of a microclimate folder are in its files (the pond's CSV files, site.csv)", call. = FALSE)

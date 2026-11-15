@@ -75,9 +75,8 @@ Performance gives the rules that keep the model fast.
   `EnvironmentColumn`, `InfoItem`).
 - Text is written with `snprintf` (`number_text`, `%.10g`, and `integer_text` in
   `base/numbers.h`, returned as a `ShortText`; `append_format` into a `TextBuilder`) and split
-  into arena lists by `split_text` and `split_words` (`base/text.h`, with the rules of
-  `std::getline` and of `>>`); no streams. The profiler reads the system's monotonic clock (`clock_gettime`), not
-  `<chrono>`.
+  into arena lists by `split_text` (`base/text.h`, with the rules of `std::getline`); no
+  streams. The profiler reads the system's monotonic clock (`clock_gettime`), not `<chrono>`.
 
 ## Functions, files and the build
 
@@ -266,9 +265,10 @@ Performance gives the rules that keep the model fast.
 - Three lifetimes, each an arena: the call (`main`, or one call of the C library: the parameters' texts and
   lists, the environment, the microclimate, the result, which outlives the run), the run
   (`run_transient`, `run_steady_state`: its animals, its targets and times; the integrator and
-  behaviour hold a pointer to it), and temporary memory inside the run (the matrix and stages
-  of a Rosenbrock step, a decision of behaviour), taken with `begin_temporary_memory()` and
-  given back at its end. The texts and lists of the defaults are in a permanent arena, read once
+  behaviour hold a pointer to it), and temporary memory inside the run (a decision of
+  behaviour), taken with `begin_temporary_memory()` and given back at its end. What has a
+  fixed largest size needs no arena: the integrator's matrix and stages are arrays of
+  `max_ode_states`. The texts and lists of the defaults are in a permanent arena, read once
   when the program starts.
 - Whoever makes an arena frees it at its one exit: a function that owns one is a wrapper around
   an inner function that takes it (`run_transient` and `run_transient_in`, `main` and `run`), so

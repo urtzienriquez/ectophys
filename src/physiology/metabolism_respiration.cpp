@@ -26,7 +26,7 @@ __attribute__((cold, noinline)) static void fail_vapour_pressure(f64 vapour_pres
 static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 respiratory_quotient,
                                f64 temperature_core_C, const Conditions *conditions, const AirState *air)
 {
-    Respiration result = {0.0, 0.0};
+    Respiration result = {};
     if (!pars->respiration || metabolism_W <= 0.0)
         return result;
     // under water: no air, no respiratory exchange

@@ -81,11 +81,32 @@ struct SkinBalanceInputs
 // The share of the body in water, f_sub: submerged_fraction at the surface, 1 below it
 // (water_depth_fraction > 0), 0 out of water (temperature_water_C NaN).
 static f64 submerged_share(const Parameters *pars, const Conditions *conditions);
+// The radiation absorbed, the emission and the areas of the skin in air times a share (the rest
+// of the skin is in water, or a limb).
+static void scale_air_side(SkinBalanceInputs *in, f64 share);
+// The terms set by the conditions and the posture alone, not by the body's temperatures: the
+// air, the radiation absorbed and the convection inputs of the skin and of the limbs (with limbs).
+// Built once for conditions that come back (heat_water_balance.h conditions_terms).
+struct ConditionsTerms
+{
+    AirState air;
+    AbsorbedRadiation radiation;
+    ConvectionInputs convection, limb_convection;
+};
 static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,
                                               const BodyGeometry *geometry, const Conditions *conditions,
-                                              const AirState *air, f64 temperature_core_C,
+                                              const ConditionsTerms *terms, f64 temperature_core_C,
                                               f64 water_potential_body_J_kg);
 static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
+// h_w A_w, the conductance between the submerged skin at T_s and the water (W/K; in water).
+static f64 water_conductance_W_K(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
+// The temperatures a body temperature is searched in: within margin_K of the core, air,
+// substrate and water temperatures.
+struct TemperatureRange
+{
+    f64 lower_C, upper_C;
+};
+static TemperatureRange temperature_range(f64 core_C, f64 air_C, f64 substrate_C, f64 water_C, f64 margin_K);
 // Solves Eq. 6 for T_s from a guess or, without one, from the inner node's temperature.
 static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const SkinGuess *guess);
 // The net heat into the surface (W): absorbed, from the inner node (with_inner) and from the

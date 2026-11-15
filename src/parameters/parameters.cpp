@@ -329,32 +329,17 @@ static const char *kind_text(const char *kind)
 
 static ValueLines read_value_lines(const char *path, Arena *arena)
 {
-    const char *text = 0;
-    u64 size = 0;
-    if (!read_entire_file(path, arena, &text, &size))
+    ContentLines content_lines = {};
+    if (!read_content_lines(path, arena, &content_lines))
     {
         fail("cannot open parameter file: %s", path);
         return {};
     }
-    u64 most = 1; // a line per line end, and the last
-    for (u64 i = 0; i < size; ++i)
-        most += text[i] == '\n';
-    ValueLines lines = {push_array(arena, ValueLine, most), 0};
-    const char *at = text, *const text_end = text + size;
-    s32 line_number = 0;
-    while (at < text_end)
+    ValueLines lines = {push_array(arena, ValueLine, content_lines.count), 0};
+    for (u64 line_index = 0; line_index < content_lines.count; ++line_index)
     {
-        const char *start = at;
-        const char *end = end_of_line(start, text_end, &at);
-        ++line_number;
-        // the line, without its comment ("#" to its end) and its spaces
-        char *line = (char *)copy_part(arena, start, (u64)(end - start));
-        char *comment = strchr(line, '#');
-        if (comment)
-            *comment = 0;
-        const char *content = trimmed(arena, line);
-        if (!content[0])
-            continue;
+        const char *content = content_lines.lines[line_index].text;
+        const s32 line_number = content_lines.lines[line_index].number;
         ValueLine *value_line = &lines.lines[lines.count++];
         value_line->number = line_number;
         const u64 length = strlen(content);

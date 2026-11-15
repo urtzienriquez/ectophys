@@ -120,19 +120,23 @@ struct StateLayout
 static StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool shell, bool limbs);
 static NodeTemperatures node_temperatures_in_state(const Animal *animal, const StateLayout *layout, const f64 *state);
 
-// skin_guess: start of the Eq. 6 solve for T_s (none: from the inner node).
+// The terms of the conditions for the posture (skin_balance.h ConditionsTerms).
+static ConditionsTerms conditions_terms(const Animal *animal, const Conditions *conditions, const Posture *posture);
+// terms: of these conditions and posture. skin_guess: start of the Eq. 6 solve for T_s (none:
+// from the inner node).
 static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
-                     f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg, const Posture *posture,
-                     bool with_time_constant, const SkinGuess *skin_guess, const NodeTemperatures *node_temperatures);
+                     const ConditionsTerms *terms, f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg,
+                     const Posture *posture, bool with_time_constant, const SkinGuess *skin_guess,
+                     const NodeTemperatures *node_temperatures);
 // The shell and limbs at their steady state for this T_c.
 static Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs, const Conditions *conditions,
-                                  f64 time_since_contact_s, f64 temperature_core_C, f64 body_mass_kg,
-                                  const Posture *posture, bool with_time_constant);
+                                  const ConditionsTerms *terms, f64 time_since_contact_s, f64 temperature_core_C,
+                                  f64 body_mass_kg, const Posture *posture, bool with_time_constant);
 // The right-hand side of the integration. skin_guess: in, the start of the Eq. 6 solve; out,
 // the T_s found, for the next evaluation.
 static void body_derivatives(const Animal *animal, const BodyInputs *inputs, const StateLayout *layout,
-                             const Conditions *conditions, f64 time_since_contact_s, const f64 *state,
-                             const Posture *posture, f64 *rates, SkinGuess *skin_guess);
+                             const Conditions *conditions, const ConditionsTerms *terms, f64 time_since_contact_s,
+                             const f64 *state, const Posture *posture, f64 *rates, SkinGuess *skin_guess);
 
 // T_c at which dT_c/dt = 0 for fixed hydration, from a guess (NaN: the air temperature).
 // Soil uptake at the given time since contact (infinite: equilibrium).
