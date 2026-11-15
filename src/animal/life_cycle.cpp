@@ -2,7 +2,11 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <math.h>
 #include <string.h>
+
+#include "../base/numbers.h"
+#include "../base/text.h"
 
 // the values every set must share; deb_K only shapes the functional response of the animal of the hour
 static bool must_be_shared(const char *name)

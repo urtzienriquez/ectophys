@@ -130,6 +130,9 @@ struct TimeInterval
 };
 static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hint);
 
+// The conditions with every column at its default (the start of the conditions of a place,
+// microhabitats.cpp).
+static Conditions default_conditions();
 // Linear interpolation between two rows (missing and infinite values are not
 // interpolated: the nearer row is used), at time_s.
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s);

@@ -5,7 +5,6 @@
 #include <assert.h>
 #include <string.h>
 
-#include "../base/arena.h"
 #include "../numerics/ode_solver.h"
 #include "../numerics/root_finding.h"
 #include "../physics/constants.h"

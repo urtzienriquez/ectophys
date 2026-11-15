@@ -2,19 +2,18 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "../base/numbers.h"
 #include "../base/text.h"
-#include "../physics/air_properties.h"
 #include "conditions.h"
+#include "../parameters/options.h"
+#include "../physics/air_properties.h"
 
 // The names of the values (struct Microclimate): the food density of each kind of place
-// (deb_X_<kind>, in the order of the kinds), the others, and the sides' after their side.
-#define DEB_X_NAME(type, kind) "deb_X_" #kind,
-const char *const deb_X_names[] = {MICROHABITAT_KIND_VALUES(DEB_X_NAME)};
-#undef DEB_X_NAME
+// (deb_X_names, microhabitats.h), the others, and the sides' after their side.
 // clang-format off
 const char *const climate_names[] = {
     "shade_min_percent", "shade_max_percent", "solar_global_W_m2", "zenith_deg", "elevation_m",

@@ -8,7 +8,6 @@
 
 #include "../base/files.h"
 #include "../base/numbers.h"
-#include "../base/profiler.h"
 
 // text without its quotes and its leading and trailing spaces, tabs and line ends, in place
 static void clean_csv_field(char *text)
@@ -416,9 +415,7 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
     return result;
 }
 
-// the conditions of a row with every column at its default (default_conditions, below: the start
-// of the conditions of a place, microhabitats.cpp)
-static Conditions default_conditions_of_columns()
+static Conditions default_conditions()
 {
     Conditions conditions = {};
     for (u64 c = 0; c < array_count(column_definitions); ++c)
@@ -427,7 +424,6 @@ static Conditions default_conditions_of_columns()
     }
     return conditions;
 }
-const Conditions default_conditions = default_conditions_of_columns();
 
 static Conditions missing_conditions()
 {

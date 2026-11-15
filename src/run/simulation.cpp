@@ -9,6 +9,7 @@
 #include "../animal/animal.h"
 #include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
+#include "../behaviour/behaviour.h"
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"

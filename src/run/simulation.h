@@ -14,11 +14,13 @@
 #include "../base/types.h"
 
 #include <assert.h>
+#include <math.h>
 
 #include "../animal/life_cycle.h"
 #include "../base/arena.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
+#include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
 #include "../parameters/options.h"

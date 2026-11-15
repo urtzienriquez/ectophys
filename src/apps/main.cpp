@@ -20,6 +20,7 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <assert.h>
 #include <charconv>
 #include <math.h>
 #include <stdio.h>

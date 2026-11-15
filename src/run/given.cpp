@@ -6,8 +6,10 @@
 
 #include "../animal/animal.h"
 #include "../balance/heat_water_balance.h"
+#include "../balance/skin_balance.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
+#include "../behaviour/behaviour.h"
 #include "../deb/energy_budget.h"
 #include "../deb/reproduction.h"
 #include "../environment/microhabitats.h"

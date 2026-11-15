@@ -12,6 +12,7 @@
 #include "../animal/animal.h"
 #include "../animal/life_cycle.h"
 #include "../balance/heat_water_balance.h"
+#include "../base/numbers.h"
 #include "../behaviour/behaviour.h"
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
@@ -47,6 +48,8 @@ struct ColumnSink
     SimulationResult *header_into; // or 0
     SimulationResult *row_into;    // or 0
 };
+// a column of numbers: its name in the header, or its value in the row
+static void add_column(ColumnSink *out, const char *name, f64 value);
 
 // the water drunk since the start (g; NaN at steady state)
 struct DrinkingOutput

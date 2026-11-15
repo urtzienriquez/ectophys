@@ -7,16 +7,12 @@
 #include <string.h>
 
 #include "../base/text.h"
-#include "../physics/air_properties.h"
 #include "../physics/constants.h"
 #include "../physics/radiation.h"
 #include "../physics/water_properties.h"
 
-// the food density of each kind of place, in the order of the kinds: the parameter deb_X_<kind>
-// and the condition of the hour of the same name (a kind without both does not compile)
-#define DEB_X_OF_KIND(type, kind) &Parameters::deb_X_##kind,
-const f64 Parameters::*const deb_X_of_kind[] = {MICROHABITAT_KIND_VALUES(DEB_X_OF_KIND)};
-#undef DEB_X_OF_KIND
+// the food density of each kind of place in the conditions of the hour (deb_X_of_kind,
+// microhabitats.h)
 #define DEB_X_OF_KIND_CONDITIONS(type, kind) &Conditions::deb_X_##kind,
 f64 Conditions::*const deb_X_of_kind_conditions[] = {MICROHABITAT_KIND_VALUES(DEB_X_OF_KIND_CONDITIONS)};
 #undef DEB_X_OF_KIND_CONDITIONS
@@ -526,7 +522,7 @@ static Conditions conditions_of_place(const Habitat *habitat, const Place *place
 {
     // from the defaults: what the microclimate writes is a finite number (microclimate_from_values),
     // or NaN where the default is NaN, so no default needs filling in again
-    Conditions conditions = default_conditions;
+    Conditions conditions = default_conditions();
     microclimate_conditions(&conditions, habitat->microclimate, habitat->water_properties, place, hour);
     if (habitat->drinking_surface.count > 0)
     {

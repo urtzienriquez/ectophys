@@ -2,6 +2,7 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <assert.h>
 #include <math.h>
 #include <string.h>
 

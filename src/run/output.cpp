@@ -3,6 +3,7 @@
 
 #include <assert.h>
 
+#include "../animal/geometry.h"
 #include "../base/arena.h"
 #include "../base/text.h"
 #include "../deb/mass_balance.h"

@@ -119,6 +119,16 @@ static bool pond_is_iced(const Microclimate *climate, u64 hour)
     return climate->water_ice_m.count > 0 && climate->water_ice_m.values[hour] > 0.0;
 }
 
+// The food density of each kind of place, in the order of the kinds: its name deb_X_<kind> (a
+// value of the microclimate, and a parameter), and the parameter, with the condition of the hour
+// of the same name (a kind without all three does not compile).
+#define DEB_X_NAME(type, kind) "deb_X_" #kind,
+const char *const deb_X_names[] = {MICROHABITAT_KIND_VALUES(DEB_X_NAME)};
+#undef DEB_X_NAME
+#define DEB_X_OF_KIND(type, kind) &Parameters::deb_X_##kind,
+const f64 Parameters::*const deb_X_of_kind[] = {MICROHABITAT_KIND_VALUES(DEB_X_OF_KIND)};
+#undef DEB_X_OF_KIND
+
 struct Microhabitat
 {
     MicrohabitatKind kind;
