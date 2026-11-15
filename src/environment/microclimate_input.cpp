@@ -2,6 +2,7 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -339,7 +340,7 @@ static bool can_open_file(const char *path)
 // every column of a CSV file of the folder as a value of its own: rows values, one column
 static void add_csv_columns(ClimateValues *given, const char *path, Arena *arena)
 {
-    const NamedColumns columns = read_csv_columns(path, 0, "microclimate", arena);
+    const NamedColumns columns = read_csv_columns(path, "microclimate", arena);
     for (u64 j = 0; j < columns.count && !failed(); ++j)
     {
         const NamedColumn *column = &columns.columns[j];
@@ -351,20 +352,15 @@ static void add_csv_columns(ClimateValues *given, const char *path, Arena *arena
 // stored column after column
 static void add_csv_table(ClimateValues *given, const char *name, const char *path, Arena *arena)
 {
-    const NamedColumns columns = read_csv_columns(path, 0, "microclimate", arena);
+    const NamedColumns columns = read_csv_columns(path, "microclimate", arena);
     if (failed() || columns.count == 0)
     {
         return;
     }
     const u64 rows = columns.columns[0].list.count, nodes = columns.count;
-    f64 *values = push_array(arena, f64, rows * nodes);
-    for (u64 j = 0; j < nodes; ++j)
-    {
-        for (u64 i = 0; i < rows; ++i)
-        {
-            values[j * rows + i] = columns.columns[j].list.values[i];
-        }
-    }
+    // the columns lie column after column in one block (read_csv_columns): already the table
+    const f64 *values = columns.columns[0].list.values;
+    assert(columns.columns[nodes - 1].list.values == values + (nodes - 1) * rows);
     add_climate_value(given, name, values, rows, nodes, arena);
 }
 

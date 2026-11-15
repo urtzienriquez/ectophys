@@ -5,6 +5,32 @@ made for a reason, most often measured, and the measurements are given where the
 them when changing the code; [code.md](code.md) says where everything is, and its section
 Performance gives the rules that keep the model fast.
 
+## Writing code
+
+- Write the calls first: the code that will use a function or struct, written as it should read,
+  before the function itself. What the function needs, and what it should return, follows from
+  them.
+- Make code usable before reusable. A case is written out where it happens; a function or a
+  struct is made from it when the same code appears a second time, not before, from what the
+  two have in common. A struct gathers what several pieces of code need at once (the locals of a
+  calculation that are passed around together), not a thing designed ahead of its uses.
+- A function made of others stays replaceable by them: a higher-level call is a few lower-level
+  calls (`advance_budget_step` is `update_breeding_season`, `advance_energy_budget` and `spawn`),
+  and those stay available for the case it does not fit.
+- Judge a choice by its whole cost, the writing, reading, changing and running of the code, not
+  by how it looks: a little ugliness is accepted when the alternatives are worse.
+- Know what each choice asks of the machine. A program is slow by the instructions it wastes,
+  by work that waits on the result before it (a chain of dependent operations), by doing one
+  value at a time where several could be done at once, by data that does not fit the caches, and
+  by cores left idle. Data that is used together lies together, in plain arrays of plain structs;
+  a table indexed by a kind replaces a branch per kind where it can; lookups of one list in
+  another are made once (ids turned into pointers or indices first), not inside a loop.
+- Understand a problem before fixing it: a change that makes a symptom go away is not a fix until
+  the cause is known. Leave the code at least as sound as it was found.
+- Check the limits of how code will be used rather than assume them: what is fine for one year
+  or one run multiplies with the years of a run and with the runs at once (memory per year, per
+  worker), and a debug build or another front end may go further than the usual case.
+
 ## Data and functions
 
 - Every type is a struct with public fields, built by a function named `make_...`, `read_...` or
@@ -104,7 +130,7 @@ Performance gives the rules that keep the model fast.
 - `build.sh` builds the command line (`./build.sh`), the C library (`library`), the profiler
   build (`profiler`), the debug build (`debug`: unoptimised, asserts, the address and
   undefined-behaviour sanitizers), the test of the library (`library_test`) and the tool of
-  `tools/` (`fit`); R builds its own with `R CMD SHLIB`. Code that serves the model
+  `tools/` (`fit`, `repetition`, `stress`); R builds its own with `R CMD SHLIB`. Code that serves the model
   without being part of it (a tool with its own `main`, the tests) stays out of `src/`, which R
   watches to know when to recompile.
 
@@ -280,12 +306,21 @@ Performance gives the rules that keep the model fast.
   rest of a block, the memory a temporary region gave back and the old array of a list that grew.
   A read past a piece or into memory given back is reported, as with `malloc`; the release
   builds have no gap and the same layout as before.
+- Memory is reused where it can be rather than taken anew: the first touch of new memory costs
+  the system a page fault per page, so data needed only for a moment (the text of a file being
+  read, a buffer for writing) is in temporary memory or a buffer used again, and only what is
+  kept is taken from the arena of its lifetime.
 - Memory that outlives a temporary region is not taken inside it from the same arena: the steps
   of an explanation of behaviour are in the call's arena (`ectophys_explain_behaviour`), the
   decision's temporary memory in an arena of its own.
 - The rows of a result are one array (`SimulationResult::cells`), written into directly; the
-  command line writes its CSV as one text with one `fwrite`. A file is read whole into an arena
-  (`base/files.h`), ended by a 0, and then gone through with pointers.
+  command line writes its CSV through one buffer of 256 KiB, written out when full (the texts of
+  a row's cells in temporary memory). A file is read whole into an arena (`base/files.h`), ended
+  by a 0, and then gone through with pointers; a CSV file's text is in an arena of its own, given
+  back once its numbers are read, and its columns are one block, column after column, so that a
+  file of the microclimate's soil is its table without a copy (`base/csv.h`). Measured on 30-year
+  runs, this took a run with behaviour from 1050 to 325 MB and one from a table from 413 to 241
+  MB, at the same speed.
 - Text is `const char *`: a text of the code (column names, option names, the stop reason), or a
   copy in an arena (`copy_text`, `copy_part`, `split_text`). A text built piece by piece is a
   `TextBuilder` in an arena; a short text needed for a moment is a struct returned by value,
@@ -351,6 +386,17 @@ Performance gives the rules that keep the model fast.
 - Measure before and after any change that could affect speed: the tests report the time of
   the year runs, `tests/speed.R` times more, and `./build.sh profiler` says where the time goes.
   The debug build, with the sanitizers, is the first place to look when a run crashes.
+- Measure what the code should cost, not only where its time goes: how much data a step goes
+  through and how fast (bytes per second against what the machine can do), and how much memory
+  it holds at most and why.
+- A small piece of code is timed by repetition: run many times, keeping the fastest run (with
+  the slowest and the mean), until no faster run has come for some seconds; each run is checked
+  to have done the same work. Its time, its throughput and its page faults are reported, and
+  variants are timed side by side in the same program (`./build.sh repetition`: reading and
+  parsing the input files).
+- A whole program is tested for leaks under the sanitizers (every mode, calculation and error
+  path), and under stress: long runs (decades) and many runs at once, for their time and their
+  peak memory, which must grow with the years and the workers only as the data they hold.
 
 ## The C++ that stays, and what goes
 

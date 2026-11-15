@@ -30,57 +30,85 @@
 #include "../base/threads.h"
 #include "../model.cpp" // the whole model (a unity build)
 
-// The output CSV as one text, written with one fwrite: numbers with 10 significant digits
-// (%.10g), NA for a missing value.
-static void append_number(TextBuilder *text, f64 value)
+// The output CSV, written through one buffer used again (written out when full, as a file is
+// read through one): numbers with 10 significant digits (%.10g), NA for a missing value.
+struct CsvWriter
+{
+    FILE *file;
+    char *chars;
+    u64 length, capacity;
+};
+
+static void write_out(CsvWriter *out)
+{
+    fwrite(out->chars, 1, out->length, out->file);
+    out->length = 0;
+}
+
+static void write_part(CsvWriter *out, const char *part, u64 length)
+{
+    if (out->length + length > out->capacity)
+    {
+        write_out(out);
+    }
+    if (length > out->capacity) // longer than the buffer: as it is
+    {
+        fwrite(part, 1, length, out->file);
+        return;
+    }
+    memcpy(out->chars + out->length, part, length);
+    out->length += length;
+}
+
+static void write_number(CsvWriter *out, f64 value)
 {
     if (isnan(value))
     {
-        append_part(text, "NA", 2);
+        write_part(out, "NA", 2);
         return;
     }
     char number[32];
     char *const end = std::to_chars(number, number + sizeof number, value, std::chars_format::general, 10).ptr;
-    append_part(text, number, (u64)(end - number));
+    write_part(out, number, (u64)(end - number));
 }
 
-static TextBuilder csv_text(const SimulationResult *result, Arena *arena)
+static void write_csv(FILE *file, const SimulationResult *result, Arena *arena)
 {
     const u64 columns = result->column_count, rows = result_rows(result);
-    TextBuilder text = make_text_builder(arena);
-    // room for about the length of a number and its comma
-    text.capacity = 16 * (rows + 1) * columns + 1;
-    text.chars = push_array(arena, char, text.capacity);
-    text.chars[0] = 0;
+    const u64 buffer_size = (u64)256 << 10; // stays in the cache
+    CsvWriter out = {file, push_array(arena, char, buffer_size), 0, buffer_size};
     for (u64 j = 0; j < columns; ++j)
     {
         if (j)
         {
-            append_part(&text, ",", 1);
+            write_part(&out, ",", 1);
         }
-        append_text(&text, result->columns[j]);
+        write_part(&out, result->columns[j], strlen(result->columns[j]));
     }
-    append_part(&text, "\n", 1);
+    write_part(&out, "\n", 1);
     const f64 *values = result->cells.values;
     for (u64 i = 0; i < rows; ++i)
     {
+        const TemporaryMemory row_texts = begin_temporary_memory(arena); // the texts of its cells
         for (u64 j = 0; j < columns; ++j)
         {
             if (j)
             {
-                append_part(&text, ",", 1);
+                write_part(&out, ",", 1);
             }
             if (result->column_kinds[j] == ColumnKind_number)
             {
-                append_number(&text, values[i * columns + j]);
+                write_number(&out, values[i * columns + j]);
                 continue;
             }
             const char *cell = cell_text(result, i, j, arena);
-            append_text(&text, cell ? cell : "NA");
+            const char *shown = cell ? cell : "NA";
+            write_part(&out, shown, strlen(shown));
         }
-        append_part(&text, "\n", 1);
+        write_part(&out, "\n", 1);
+        end_temporary_memory(row_texts);
     }
-    return text;
+    write_out(&out);
 }
 
 static void write_info(const char *output_path, const Parameters *pars, const SimulationResult *result, Arena *arena)
@@ -118,8 +146,7 @@ static void write_result(const char *path, const Parameters *pars, const Simulat
         fail("cannot write output file: %s", path);
         return;
     }
-    const TextBuilder text = csv_text(result, arena);
-    fwrite(text.chars, 1, text.length, file);
+    write_csv(file, result, arena);
     fclose(file);
     write_info(path, pars, result, arena);
     if (result->stopped_early)
@@ -269,7 +296,7 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
             const char *slash = strrchr(path, '/');
             const char *file =
                 slash ? folder_file(copy_part(arena, path, (u64)(slash - path)), line->value, arena) : line->value;
-            const NamedColumns columns = read_csv_columns(file, 0, "period hours", arena);
+            const NamedColumns columns = read_csv_columns(file, "period hours", arena);
             if (!failed() && columns.count > 0)
             {
                 period->given_hours = Numbers{columns.columns[0].list.values, columns.columns[0].list.count};
@@ -369,7 +396,7 @@ static Numbers standard_masses(const Parameters *pars, const char *environment_p
     {
         return copy_numbers(arena, &pars->standard_mass_g, 1);
     }
-    const NamedColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
+    const NamedColumns columns = read_csv_columns(environment_path, "environment", arena);
     const EnvironmentTable table = environment_table(&columns, false, false, arena);
     if (failed())
     {
@@ -455,7 +482,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         }
         case Calculation_core_from_skin:
         {
-            const NamedColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
+            const NamedColumns columns = read_csv_columns(environment_path, "environment", arena);
             const EnvironmentTable table = environment_table(&columns, false, true, arena);
             if (!failed())
             {
@@ -469,7 +496,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         {
             if (!from_microclimate) // a run from a table
             {
-                const NamedColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
+                const NamedColumns columns = read_csv_columns(environment_path, "environment", arena);
                 if (!failed())
                 {
                     result = run_simulation(&cycle, &columns, arena);

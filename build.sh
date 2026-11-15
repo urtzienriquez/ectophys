@@ -18,6 +18,10 @@
 #                           devtools::install_local("bin/ectophys_<version>.tar.gz")
 #   ./build.sh fit          bin/vapour_pressure_fit, which makes and checks the polynomial fit of
 #                           saturation_vapour_pressure() (tools/vapour_pressure_fit.cpp)
+#   ./build.sh repetition   bin/repetition_test, repetition tests of reading and parsing an input
+#                           file (tools/repetition_test.cpp)
+#   ./build.sh stress       bin/stress_test, long runs and many runs at once of bin/ectophys, with
+#                           their time and peak memory (tools/stress_test.cpp)
 #   ./build.sh clean        removes them
 # A program newer than every source is not built again (as R asks for bin/ectophys before
 # each use).
@@ -89,13 +93,15 @@ rpackage)
     ls bin/ectophys_*.tar.gz
     ;;
 fit) build bin/vapour_pressure_fit -O3 -DNDEBUG -Wno-unused-function tools/vapour_pressure_fit.cpp ;; # it uses one function of the module
+repetition) build bin/repetition_test -O3 -DNDEBUG -Wno-unused-function tools/repetition_test.cpp ;; # some functions of base/
+stress) build bin/stress_test -O3 -DNDEBUG -Wno-unused-function tools/stress_test.cpp ;;
 clean)
     rm -f bin/ectophys bin/libectophys.so bin/library_test bin/ectophys_profile bin/ectophys_debug \
-        bin/vapour_pressure_fit bin/ectophys_*.tar.gz
+        bin/vapour_pressure_fit bin/repetition_test bin/stress_test bin/ectophys_*.tar.gz
     rm -rf .r_cache .julia_cache
     ;;
 *)
-    echo "usage: ./build.sh [release | library | profiler | debug | library_test | rpackage | fit | clean]" >&2
+    echo "usage: ./build.sh [release | library | profiler | debug | library_test | rpackage | fit | repetition | stress | clean]" >&2
     exit 1
     ;;
 esac

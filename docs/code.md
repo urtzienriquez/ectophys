@@ -72,6 +72,8 @@ animal and its surroundings.
 | `julia/` | the Julia package (`] dev ectophys/julia`): `src/Ectophys.jl`, the Julia interface, the counterpart of `r/R/ectophys.R`: the same constructors and `run_model()`, on the C library through `ccall` (compiled into `.julia_cache/` when `src/` changes) |
 | `src/model.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
 | `tools/vapour_pressure_fit.cpp` | not part of the model: makes and checks the table of `saturation_vapour_pressure()` (`./build.sh fit`) |
+| `tools/repetition_test.cpp` | not part of the model: repetition tests of reading and parsing an input file, each way run until no faster run comes, with its time, throughput and page faults (`./build.sh repetition`) |
+| `tools/stress_test.cpp` | not part of the model: long runs and many runs at once of `bin/ectophys`, with their time and peak memory (`./build.sh stress`) |
 
 Files include each other with paths relative to their own folder (`#include
 "../physics/constants.h"`). Every file, headers too, includes in one order: its own header (in
@@ -273,3 +275,13 @@ environments are stored in `tests/data/`, so NicheMapR is not needed). It compar
 with `tests/reference/` to a relative tolerance of 1e-12, checks the parameter table, and
 reports the run time of year-long runs. `tests/make_reference.R` rewrites the references;
 run it only when a change of results is intended.
+
+    ./build.sh stress && bin/stress_test [YEARS] [MICROCLIMATE_FOLDER]
+
+runs long runs (1, 10 and YEARS years, 30 by default, of a table and of a microclimate folder,
+made from a year of Madison and deleted after) and 16 runs at once on 1, 4 and every thread, and
+reports the time and peak memory of each, with the memory added per year: it should grow with
+the years and the workers only as the data held (about 10 MB a year with behaviour, 8 without).
+`./build.sh repetition` builds the repetition test of reading and parsing an input file
+(`bin/repetition_test FILE`). Leaks: the sanitizer build (`./build.sh debug`) run on every mode,
+calculation and error path, and `./build.sh library_test` for the library.

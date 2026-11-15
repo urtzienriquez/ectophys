@@ -63,10 +63,11 @@ static NamedColumn *named_column(NamedColumns *given, const char *name)
 }
 
 // The numeric columns of a CSV file (a header of names, then rows of numbers; NA, NaN and Inf
-// allowed, a missing trailing field NA) whose names keep() accepts (0: every column), in the
-// arena; `what` names the file in the errors.
-static NamedColumns read_csv_columns(const char *csv_path, bool (*keep)(const char *name), const char *what,
-                                     Arena *arena);
+// allowed, a missing trailing field NA), in the arena: in one block, column after column, each
+// as long as the rows, so that the columns of a file are also its table (a column per node).
+// The file's text is read into memory of its own, given back once its numbers are read. `what`
+// names the file in the errors.
+static NamedColumns read_csv_columns(const char *csv_path, const char *what, Arena *arena);
 
 // text without its quotes and its leading and trailing spaces, tabs and line ends, in place
 static void clean_csv_field(char *text)
@@ -172,12 +173,12 @@ static f64 read_csv_field(const char *begin, const char *end)
     return csv_value(text);
 }
 
-static NamedColumns read_csv_columns(const char *csv_path, bool (*keep)(const char *name), const char *what,
-                                     Arena *arena)
+// read_csv_columns(), with the file's text in text_arena
+static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, Arena *arena, Arena *text_arena)
 {
     const char *text = 0;
     u64 size = 0;
-    if (!read_entire_file(csv_path, arena, &text, &size))
+    if (!read_entire_file(csv_path, text_arena, &text, &size))
     {
         fail("cannot open %s file: %s", what, csv_path);
         return {};
@@ -189,45 +190,32 @@ static NamedColumns read_csv_columns(const char *csv_path, bool (*keep)(const ch
     }
     const char *at = text, *const text_end = text + size;
     const char *header_end = end_of_line(at, text_end, &at);
-    const TextList header = split_csv_line(copy_part(arena, text, (u64)(header_end - text)), arena);
-    // the columns of the header that are kept; the fields of the others are not read
+    const TextList header = split_csv_line(copy_part(text_arena, text, (u64)(header_end - text)), text_arena);
     NamedColumns data = {};
-    F64List **column_of_field = push_array(arena, F64List *, header.count); // the column of each field, or 0
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
         const char *name = header.texts[name_index];
-        column_of_field[name_index] = 0;
-        if (keep && !keep(name))
-        {
-            continue;
-        }
         if (given_column(&data, name))
         {
             fail("%s column given twice: %s", what, name);
             return {};
         }
-        NamedColumn *column = named_column(&data, name);
-        if (!column)
+        if (!named_column(&data, copy_text(arena, name)))
         {
             return {};
         }
-        column_of_field[name_index] = &column->list;
     }
-    // every kept column sized once, for a row per line left
+    // the columns in one block, each room for a row per line left
     u64 line_count = 1;
     for (const char *line_end = at; (line_end = (const char *)memchr(line_end, '\n', (u64)(text_end - line_end)));
          ++line_end)
     {
         ++line_count;
     }
-    for (u64 name_index = 0; name_index < header.count; ++name_index)
+    f64 *block = push_array(arena, f64, data.count * line_count);
+    for (u64 j = 0; j < data.count; ++j)
     {
-        F64List *list = column_of_field[name_index];
-        if (list)
-        {
-            list->values = push_array(arena, f64, line_count);
-            list->capacity = line_count;
-        }
+        data.columns[j].list = {block + j * line_count, 0, line_count};
     }
     while (at < text_end)
     {
@@ -248,7 +236,7 @@ static NamedColumns read_csv_columns(const char *csv_path, bool (*keep)(const ch
         }
         // fields separated by commas, read in place; missing trailing fields are NA, more fields
         // than the header an error (a decimal comma would shift every column after it)
-        for (u64 i = 0; i < header.count; ++i)
+        for (u64 j = 0; j < data.count; ++j)
         {
             f64 value = NAN;
             if (field <= end)
@@ -258,16 +246,10 @@ static NamedColumns read_csv_columns(const char *csv_path, bool (*keep)(const ch
                 {
                     ++comma;
                 }
-                if (column_of_field[i])
-                {
-                    value = read_csv_field(field, comma);
-                }
+                value = read_csv_field(field, comma);
                 field = comma + 1;
             }
-            if (column_of_field[i])
-            {
-                append(arena, column_of_field[i], value);
-            }
+            append(arena, &data.columns[j].list, value);
         }
         if (field <= end)
         {
@@ -278,6 +260,23 @@ static NamedColumns read_csv_columns(const char *csv_path, bool (*keep)(const ch
             return {};
         }
     }
+    // each column as long as the rows (a last line end, a blank line, left room): moved down
+    // in order, each into the room the one before it left
+    const u64 row_count = data.count > 0 ? data.columns[0].list.count : 0;
+    for (u64 j = 0; j < data.count; ++j)
+    {
+        F64List *list = &data.columns[j].list;
+        memmove(block + j * row_count, list->values, row_count * sizeof(f64));
+        *list = {block + j * row_count, row_count, row_count};
+    }
+    return data;
+}
+
+static NamedColumns read_csv_columns(const char *csv_path, const char *what, Arena *arena)
+{
+    Arena text_arena = {}; // the file's text, given back once its numbers are read
+    const NamedColumns data = read_csv_columns_in(csv_path, what, arena, &text_arena);
+    free_arena(&text_arena);
     return data;
 }
 

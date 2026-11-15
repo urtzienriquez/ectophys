@@ -85,4 +85,5 @@ outputs to a relative tolerance of 1e-12, with identical solver counts; the envi
 `tests/data/`, so it needs neither NicheMapR nor aquaclim. `Rscript tests/speed.R` times a set of
 year-long runs: a year of hourly input takes 0.1-0.4 s. `./build.sh library_test` tests the C
 library with the sanitizers and compares its run with the command line's; `julia
-tests/library_test.jl` does the same from Julia.
+tests/library_test.jl` does the same from Julia. `./build.sh stress && bin/stress_test` runs decades-long and parallel
+runs and reports their time and peak memory.
