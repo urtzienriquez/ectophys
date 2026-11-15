@@ -31,7 +31,9 @@ static bool copy_name(char *name, u64 size, const char *text)
 {
     const u64 length = strlen(text);
     if (length >= size)
+    {
         return false;
+    }
     memcpy(name, text, length + 1);
     return true;
 }
@@ -51,7 +53,9 @@ static TextList split_text(Arena *arena, const char *text, char separator)
 {
     u64 most = 1;
     for (const char *c = text; *c; ++c)
+    {
         most += *c == separator;
+    }
     TextList items = {push_array(arena, const char *, most), 0};
     const char *start = text;
     for (const char *c = text;; ++c)
@@ -59,9 +63,13 @@ static TextList split_text(Arena *arena, const char *text, char separator)
         if (*c == separator || *c == 0)
         {
             if (*c == separator || c > start)
+            {
                 items.texts[items.count++] = copy_part(arena, start, (u64)(c - start));
+            }
             if (*c == 0)
+            {
                 break;
+            }
             start = c + 1;
         }
     }
@@ -83,10 +91,14 @@ static void reserve_text(TextBuilder *builder, u64 count)
     {
         u64 capacity = maximum(builder->capacity * 2, (u64)256);
         while (capacity < builder->length + count + 1)
+        {
             capacity *= 2;
+        }
         char *chars = push_array(builder->arena, char, capacity);
         if (builder->length)
+        {
             memcpy(chars, builder->chars, builder->length);
+        }
         poison_memory(builder->chars, builder->capacity); // the old text, unused
         builder->chars = chars;
         builder->capacity = capacity;
@@ -139,10 +151,14 @@ static const char *trimmed(Arena *arena, const char *text)
 {
     const char *first = text;
     while (is_space(*first))
+    {
         ++first;
+    }
     const char *end = first + strlen(first);
     while (end > first && is_space(end[-1]))
+    {
         --end;
+    }
     return copy_part(arena, first, (u64)(end - first));
 }
 

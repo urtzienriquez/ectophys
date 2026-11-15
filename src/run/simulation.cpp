@@ -20,8 +20,12 @@
 static f64 text_code(SimulationResult *result, const char *text)
 {
     for (u64 i = 0; i < result->text_count; ++i)
+    {
         if (same_text(result->texts[i], text))
+        {
             return (f64)i;
+        }
+    }
     if (result->text_count == array_count(result->texts))
     {
         fail("a result holds at most %d different texts", (s32)array_count(result->texts));
@@ -38,11 +42,17 @@ static SimulationResult columns_result(const EnvironmentColumns *columns, Arena 
     result.column_count = columns->count;
     const u64 rows = columns->count > 0 ? columns->columns[0].list.count : 0;
     for (u64 j = 0; j < columns->count; ++j)
+    {
         result.columns[j] = columns->columns[j].name;
+    }
     reserve_rows(&result, rows);
     for (u64 i = 0; i < rows; ++i)
+    {
         for (u64 j = 0; j < columns->count; ++j)
+        {
             append(arena, &result.cells, columns->columns[j].list.values[i]);
+        }
+    }
     return result;
 }
 
@@ -54,10 +64,14 @@ static SimulationResult run_place_environment(const Parameters *pars, const Micr
     place.shade_percent = pars->shade_percent;
     place.water_depth_fraction = pars->water_depth_fraction;
     if (failed())
+    {
         return {};
+    }
     const EnvironmentColumns table = place_environment(climate, &place, opts.water_properties, arena);
     if (failed())
+    {
         return {};
+    }
     return columns_result(&table, arena);
 }
 
@@ -88,15 +102,23 @@ static const char *cell_text(const SimulationResult *result, u64 row, u64 column
 {
     const f64 cell = result->cells.values[row * result->column_count + column];
     if (isnan(cell))
+    {
         return 0;
+    }
     switch (result->column_kinds[column])
     {
         case ColumnKind_number:
+        {
             return 0;
+        }
         case ColumnKind_text:
+        {
             return result->texts[(u64)cell];
+        }
         case ColumnKind_date:
+        {
             return copy_text(arena, date_text(cell).chars);
+        }
     }
     return 0;
 }
@@ -105,10 +127,14 @@ static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_
 {
     *state = default_deb_state();
     if (!pars->deb)
+    {
         return 0;
+    }
     *energy_budget = make_energy_budget(pars);
     if (failed())
+    {
         return 0;
+    }
     *state = initial_deb_state(energy_budget);
     return energy_budget;
 }
@@ -125,7 +151,9 @@ static bool drinks(const LifeCycle *cycle, bool at_rate_only)
         const char *how = parameter_set(cycle, i)->drinking;
         if (at_rate_only ? same_text(how, drinking_names[Drinking_rate])
                          : !same_text(how, drinking_names[Drinking_none]))
+        {
             return true;
+        }
     }
     return false;
 }
@@ -139,12 +167,16 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Envir
     }
     const RunMode mode = (RunMode)choose_option("mode", pars->mode, run_mode_names, RunMode_count, "");
     if (failed())
+    {
         return {};
+    }
     // time is needed by a transient run and mode given; the weather is optional in mode given
     const EnvironmentTable table =
         environment_table(columns, mode != RunMode_steady_state, mode != RunMode_given, arena);
     if (failed())
+    {
         return {};
+    }
     // the hours of the periods, from the calendar of the table
     LifeCycle resolved = *given_cycle;
     const LifeCycle *cycle = &resolved;
@@ -153,7 +185,9 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Envir
     resolve_periods(&resolved, &day_of_year, &hour, table.row_count, arena);
     check_life_cycle(cycle);
     if (failed())
+    {
         return {};
+    }
     const EnvironmentTable *environment = &table;
     // wet ground with water available has soil water potential 0
     EnvironmentTable with_drinking = {};
@@ -166,13 +200,17 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Envir
         memcpy(with_drinking.rows, environment->rows, environment->row_count * sizeof(Conditions));
         const Numbers available = table_drinking_water(&cycle->stages[0], &opts, environment, arena);
         if (failed())
+        {
             return {};
+        }
         for (u64 i = 0; i < with_drinking.row_count; ++i)
         {
             Conditions *row = &with_drinking.rows[i];
             row->drinking_water_available = available.values[i];
             if (wet && available.values[i] > 0.0 && isnan(row->temperature_water_C))
+            {
                 row->soil_water_potential_J_kg = 0.0;
+            }
         }
         environment = &with_drinking;
     }
@@ -183,12 +221,17 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Envir
     switch (mode)
     {
         case RunMode_transient:
+        {
             run_transient(cycle, from_table, &result);
             break;
+        }
         case RunMode_steady_state:
+        {
             run_steady_state(cycle, from_table, &result);
             break;
+        }
         case RunMode_given:
+        {
             if (cycle_changes(cycle))
             {
                 fail("mode given runs one animal: no stages or periods");
@@ -196,12 +239,17 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Envir
             }
             run_given(&cycle->stages[0], environment, &result);
             break;
+        }
         case RunMode_count:
+        {
             assert(false && "not a mode");
             break;
+        }
     }
     if (failed())
+    {
         return {};
+    }
     return result;
 }
 
@@ -210,7 +258,9 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Micro
     const Parameters *pars = &given_cycle->stages[0];
     const RunMode mode = (RunMode)choose_option("mode", pars->mode, run_mode_names, RunMode_count, "");
     if (failed())
+    {
         return {};
+    }
     if (mode == RunMode_given)
     {
         fail("a run from a microclimate must be in mode transient or steady_state");
@@ -223,7 +273,9 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Micro
                     arena);
     check_life_cycle(cycle);
     if (failed())
+    {
         return {};
+    }
     SimulationResult result = {};
     result.arena = arena;
     const ModelOptions opts = resolve_options(pars);
@@ -233,25 +285,35 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Micro
     {
         habitat.drinking_surface = surface_drinking_water(pars, &opts, &habitat, arena);
         if (failed())
+        {
             return {};
+        }
     }
     RunEnvironment from_habitat = {};
     from_habitat.habitat = &habitat;
     switch (mode)
     {
         case RunMode_transient:
+        {
             run_transient(cycle, from_habitat, &result);
             break;
+        }
         case RunMode_steady_state:
+        {
             run_steady_state(cycle, from_habitat, &result);
             break;
+        }
         case RunMode_given: // refused above
         case RunMode_count:
+        {
             assert(false && "not a mode of a run from a microclimate");
             break;
+        }
     }
     if (failed())
+    {
         return {};
+    }
     return result;
 }
 
@@ -271,8 +333,12 @@ static u64 hour_at(const Microclimate *climate, f64 day_of_year, f64 hour)
         return 0;
     }
     for (u64 i = 0; i < climate_hour_count(climate); ++i)
+    {
         if (climate->day_of_year.values[i] == day_of_year && climate->hour.values[i] == hour)
+        {
             return i;
+        }
+    }
     fail("no hour of the microclimate at day_of_year %g and hour %g", day_of_year, hour);
     return 0;
 }
@@ -292,7 +358,9 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     const Habitat habitat = make_habitat(climate, opts.water_properties, arena);
     const Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
+    {
         return {};
+    }
     const BehaviourRules rules = make_behaviour_rules(pars, &animal, &habitat);
     Choice current = {};
     current.place.microhabitat = parse_microhabitat(now->microhabitat, climate, 0);
@@ -300,7 +368,9 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     current.place.water_depth_fraction = now->water_depth_fraction;
     current.posture = animal.default_posture;
     if (failed())
+    {
         return {};
+    }
     if (hour + 1 >= habitat.times.count)
     {
         fail("the last hour of the microclimate has no hour after it to decide for");
@@ -322,18 +392,26 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
                     &current, now->time_since_contact_s, &no_node_temperatures);
     free_arena(&decision);
     if (failed())
+    {
         return {};
+    }
     // the options, a row each; of a place predicted twice, the last prediction is the one chosen
     u64 chosen_row = explanation->option_count;
     for (u64 i = 0; i < explanation->option_count; ++i)
+    {
         if (same_choice(&explanation->options[i].option.choice, &chosen))
+        {
             chosen_row = i;
+        }
+    }
     ColumnSink header = {&result, 0};
     option_columns(0, climate, &animal, false, &header);
     reserve_rows(&result, explanation->option_count);
     ColumnSink row = {0, &result};
     for (u64 i = 0; i < explanation->option_count; ++i)
+    {
         option_columns(&explanation->options[i], climate, &animal, i == chosen_row, &row);
+    }
     result.steps = explanation->steps;
     result.step_count = explanation->step_count;
     add_info(&result, "chosen", describe_choice(&chosen, climate, &animal.options).chars);
@@ -371,9 +449,13 @@ static SimulationResult run_body_geometry(const Parameters *pars, const Numbers 
     reserve_rows(&result, standard_masses_g->count);
     ColumnSink row = {0, &result};
     for (u64 mass_index = 0; mass_index < standard_masses_g->count; ++mass_index)
+    {
         geometry_columns(pars, &opts, standard_masses_g->values[mass_index], &row);
+    }
     if (failed())
+    {
         return {};
+    }
     add_info(&result, "calculation", "body_geometry");
     return result;
 }
@@ -385,7 +467,9 @@ static void core_from_skin_columns(Animal *animal, const Conditions *conditions,
     const f64 mass = row_or_default(conditions->standard_mass_g, pars->standard_mass_g);
     const f64 hydration = row_or_default(conditions->hydration, pars->hydration_initial);
     if (mass * kilograms_per_gram != animal->standard_mass_kg)
+    {
         set_standard_mass(animal, mass);
+    }
     add_column(out, "time_s", conditions->time_s);
     add_column(out, "standard_mass_g", mass);
     add_column(out, "temperature_skin_C", conditions->temperature_skin_C);
@@ -413,15 +497,21 @@ static SimulationResult run_core_from_skin(const Parameters *pars, const Environ
     }
     Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
+    {
         return {};
+    }
     ColumnSink header = {&result, 0};
     core_from_skin_columns(&animal, &environment->rows[0], &header);
     reserve_rows(&result, environment->row_count);
     ColumnSink row = {0, &result};
     for (u64 i = 0; i < environment->row_count; ++i)
+    {
         core_from_skin_columns(&animal, &environment->rows[i], &row);
+    }
     if (failed())
+    {
         return {};
+    }
     add_info(&result, "calculation", "core_from_skin");
     return result;
 }

@@ -61,7 +61,9 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     DebState state = {};
     EnergyBudget *budget = set_up_budget(pars, &energy_budget, &state); // &energy_budget with the DEB model
     if (failed())
+    {
         return;
+    }
     Animal given_animal = {};
     Animal *animal = 0; // &given_animal, with the weather columns
     const ModelOptions opts = resolve_options(pars);
@@ -134,7 +136,9 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
             {
                 const f64 mass = row_or_default(conditions->standard_mass_g, pars->standard_mass_g);
                 if (mass * kilograms_per_gram != animal->standard_mass_kg)
+                {
                     set_standard_mass(animal, mass);
+                }
             }
             const f64 hydration = row_or_default(conditions->hydration, pars->hydration_initial);
             const f64 contact = isnan(conditions->soil_contact_start_s)

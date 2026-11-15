@@ -9,7 +9,9 @@
 static f64 submerged_share(const Parameters *pars, const Conditions *conditions)
 {
     if (isnan(conditions->temperature_water_C))
+    {
         return 0.0;
+    }
     return conditions->water_depth_fraction > 0.0 ? 1.0 : minimum(maximum(pars->submerged_fraction, 0.0), 1.0);
 }
 
@@ -200,7 +202,9 @@ static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const Ski
         }
     }
     if (!found)
+    {
         result = evaluate_skin_balance(inputs, root);
+    }
     result.residual_slope_W_K = slope;
     return result;
 }

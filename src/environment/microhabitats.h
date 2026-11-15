@@ -139,18 +139,28 @@ static bool same_place(const Place *a, const Place *b)
     const MicrohabitatKind kind = a->microhabitat.kind;
     if (kind != b->microhabitat.kind || a->microhabitat.soil_depth_index != b->microhabitat.soil_depth_index ||
         a->microhabitat.shaded_ground != b->microhabitat.shaded_ground)
+    {
         return false;
+    }
     switch (kind)
     {
         case MicrohabitatKind_surface:
+        {
             return a->shade_percent == b->shade_percent;
+        }
         case MicrohabitatKind_retreat:
+        {
             return true;
+        }
         case MicrohabitatKind_water:
+        {
             return a->water_depth_fraction == b->water_depth_fraction;
+        }
         case MicrohabitatKind_count:
+        {
             assert(false && "not a microhabitat");
             break;
+        }
     }
     return false;
 }
@@ -161,14 +171,22 @@ static f64 drinking_water_in(MicrohabitatKind kind, f64 at_surface)
     switch (kind)
     {
         case MicrohabitatKind_surface:
+        {
             return at_surface;
+        }
         case MicrohabitatKind_retreat:
+        {
             return 0.0;
+        }
         case MicrohabitatKind_water:
+        {
             return 1.0;
+        }
         case MicrohabitatKind_count:
+        {
             assert(false && "not a microhabitat");
             break;
+        }
     }
     return 0.0;
 }

@@ -44,11 +44,17 @@ static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
         const BodyState *state = &animal.options.body_states[state_index];
         Parameters state_parameters = *pars;
         if (!isnan(state->solar_absorptivity))
+        {
             state_parameters.solar_absorptivity = state->solar_absorptivity;
+        }
         if (!isnan(state->skin_resistance_s_m))
+        {
             state_parameters.skin_resistance_s_m = state->skin_resistance_s_m;
+        }
         if (!isnan(state->skin_wet_fraction))
+        {
             state_parameters.skin_wet_fraction = state->skin_wet_fraction;
+        }
         animal.state_parameters[state_index] = state_parameters;
     }
     animal.has_shell = animal.options.thermal_layers == ThermalLayers_core_shell;
@@ -84,7 +90,9 @@ static Posture posture_like(const Animal *animal, const Posture *posture, const 
     for (u64 i = 0; i < animal->options.body_state_count; ++i)
     {
         if (same_text(animal->options.body_states[i].name, name))
+        {
             like.body_state = i;
+        }
     }
     return like;
 }

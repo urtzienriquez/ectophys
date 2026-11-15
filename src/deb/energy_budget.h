@@ -245,7 +245,9 @@ static bool died_of_ageing(const EnergyBudget *budget, const DebState *state)
 static bool is_satiated(const Parameters *pars, const EnergyBudget *budget, const DebState *state)
 {
     if (!budget || !pars->deb_gut)
+    {
         return false;
+    }
     const f64 volume = state->length_cm * state->length_cm * state->length_cm;
     return state->stomach_J >= pars->deb_stomach_satiation * pars->deb_E_sm * volume;
 }

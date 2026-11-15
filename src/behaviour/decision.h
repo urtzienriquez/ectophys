@@ -78,7 +78,9 @@ __attribute__((format(printf, 2, 3))) static void note(Decision *decision, const
 {
     BehaviourExplanation *explanation = decision->memory->explanation;
     if (explanation->step_count == array_count(explanation->steps))
+    {
         return;
+    }
     LongText text;
     va_list values;
     va_start(values, format);

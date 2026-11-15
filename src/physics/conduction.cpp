@@ -33,18 +33,24 @@ static f64 core_to_skin_conductance(const Parameters *pars, const ModelOptions *
     // K_cs = 2 k_t V / S2,  S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
     const f64 r = geometry->conduction_radius_m;
     if (opts->shape == Shape_ellipsoid)
+    {
         return 2.0 * k * geometry->volume_m3 / geometry->ellipsoid_shape_term_m2;
+    }
     const bool sphere = opts->shape == Shape_allometric && opts->shape_solid == ShapeSolid_sphere;
     if (sphere)
+    {
         return 6.0 * k * geometry->volume_m3 / (r * r); // sphere
-    return 4.0 * k * geometry->volume_m3 / (r * r);     // cylinder
+    }
+    return 4.0 * k * geometry->volume_m3 / (r * r); // cylinder
 }
 
 static f64 substrate_to_core_hemisphere_conductance(const Parameters *pars, const ModelOptions *opts,
                                                     const BodyGeometry *geometry)
 {
     if (opts->conduction != Conduction_tracy_hemisphere || geometry->contact_area_m2 == 0.0)
+    {
         return 0.0; // (no contact: no conduction, K_vc -> 0 as A_v -> 0)
+    }
     const f64 k = pars->tissue_conductivity_W_m_K;
     const f64 j = pars->conduction_correction;
     // Tracy Eq. 7: K_vc = (J / 2) [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t; half the contact area at
@@ -56,7 +62,9 @@ static f64 substrate_to_core_conductance(const Parameters *pars, const ModelOpti
                                          f64 substrate_conductivity_W_m_K)
 {
     if (opts->conduction == Conduction_tracy_hemisphere)
+    {
         return geometry->substrate_to_core_hemisphere_conductance_W_K;
+    }
     // a substrate layer of depth d (NicheMapR): K_vc = A_v k_sub / d
     return geometry->contact_area_m2 * substrate_conductivity_W_m_K / pars->substrate_depth_m;
 }

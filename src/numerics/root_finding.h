@@ -25,9 +25,13 @@ __attribute__((cold, noinline)) static void fail_not_a_number(f64 x)
 static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, f64 fb, f64 tolerance)
 {
     if (fa == 0.0)
+    {
         return a;
+    }
     if (fb == 0.0)
+    {
         return b;
+    }
     f64 c = a, fc = fa, d = b - a, e = d;
     for (u64 iteration = 0; iteration < 200; ++iteration)
     {
@@ -49,7 +53,9 @@ static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, 
         const f64 tol = 2.0e-15 * fabs(b) + 0.5 * tolerance;
         const f64 middle = 0.5 * (c - b);
         if (fabs(middle) <= tol || fb == 0.0)
+        {
             return b;
+        }
         if (fabs(e) >= tol && fabs(fa) > fabs(fb))
         {
             f64 p, q, r;
@@ -67,7 +73,9 @@ static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, 
                 q = (q - 1.0) * (r - 1.0) * (s - 1.0);
             }
             if (p > 0.0)
+            {
                 q = -q;
+            }
             p = fabs(p);
             if (2.0 * p < minimum(3.0 * middle * q - fabs(tol * q), fabs(e * q)))
             {
@@ -145,9 +153,13 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
     assert(!(lower > upper)); // a NaN is handled below
     f64 x_previous = x0, f_previous = function(data, x0);
     if (f_previous == 0.0)
+    {
         return x0;
+    }
     if (!isfinite(f_previous))
+    {
         return secant_fallback(function, data, lower, upper, tolerance, slope);
+    }
     const bool newton = isfinite(slope_guess) && slope_guess != 0.0;
     f64 x = newton ? x0 - f_previous / slope_guess : x0 + step;
     // the bracket, once known (low_x, high_x of opposite sign)
@@ -156,15 +168,23 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
     for (u64 iteration = 0; iteration < 30; ++iteration)
     {
         if (isnan(x))
+        {
             return secant_fallback(function, data, lower, upper, tolerance, slope);
+        }
         x = minimum(maximum(x, lower), upper);
         if (x == x_previous)
+        {
             return secant_fallback(function, data, lower, upper, tolerance, slope);
+        }
         const f64 f = function(data, x);
         if (f == 0.0)
+        {
             return x;
+        }
         if (!isfinite(f))
+        {
             return secant_fallback(function, data, lower, upper, tolerance, slope);
+        }
         if (f * f_previous < 0.0)
         { // x and x_previous bracket the root
             low_x = x_previous;
@@ -198,7 +218,9 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
             return brent_root(function, data, low_x, low_f, high_x, high_f, tolerance);
         }
         if (fabs(next - x) < tolerance && smooth)
+        {
             return x;
+        }
         previous_slope = secant_slope;
         x_previous = x;
         f_previous = f;

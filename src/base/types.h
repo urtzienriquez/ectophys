@@ -82,11 +82,17 @@ inline void sift_down(f64 *values, u64 root, u64 count)
     {
         u64 child = 2 * root + 1;
         if (child >= count)
+        {
             return;
+        }
         if (child + 1 < count && values[child] < values[child + 1])
+        {
             ++child;
+        }
         if (!(values[root] < values[child]))
+        {
             return;
+        }
         swap(&values[root], &values[child]);
         root = child;
     }
@@ -94,7 +100,9 @@ inline void sift_down(f64 *values, u64 root, u64 count)
 inline void sort_increasing(f64 *values, u64 count)
 {
     for (u64 root = count / 2; root-- > 0;)
+    {
         sift_down(values, root, count);
+    }
     for (u64 end = count; end-- > 1;)
     {
         swap(&values[0], &values[end]);

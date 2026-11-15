@@ -16,7 +16,9 @@ static CueKind find_cue_kind(const char *parameter, const char *name, bool start
     for (u64 i = 0; i < count; ++i)
     {
         if (same_text(name, cue_kind_names[allowed[i]]))
+        {
             return allowed[i];
+        }
         names[i] = cue_kind_names[allowed[i]];
     }
     fail("%s must be %s", parameter, names_text(names, count, "or").chars);
@@ -29,7 +31,9 @@ static Cue parse_cue(const char *name, bool start, f64 day, f64 temperature_C, c
     Cue cue = {};
     cue.kind = find_cue_kind(parameter, name, start);
     if (failed())
+    {
         return {};
+    }
     if (cue.kind == CueKind_day)
     {
         if (!(day >= 1.0 && day <= 366.0))
@@ -63,23 +67,35 @@ static s32 calendar_day(const Cue *cue, bool south)
     switch (cue->kind)
     {
         case CueKind_day:
+        {
             return (s32)cue->value;
+        }
         case CueKind_summer_solstice:
+        {
             return south ? 357 : 173;
+        }
         case CueKind_autumn_equinox:
+        {
             return south ? 80 : 266;
+        }
         case CueKind_winter_solstice:
+        {
             return south ? 173 : 357;
+        }
         case CueKind_spring_equinox:
+        {
             return south ? 266 : 80;
+        }
         case CueKind_always:
         case CueKind_never:
         case CueKind_warm:
         case CueKind_cool:
         case CueKind_buffer_empty:
         case CueKind_count:
+        {
             assert(false && "not a calendar cue"); // the callers check is_calendar()
             break;
+        }
     }
     return 0;
 }
@@ -123,11 +139,15 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     rules.temperature_mean_days = pars->deb_breeding_temperature_d;
     rules.batch = (BatchRule)choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
     if (failed())
+    {
         return {};
+    }
     rules.batch_size =
         (BatchSize)choose_option("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
     if (failed())
+    {
         return {};
+    }
     rules.batch_J_cm3 = pars->deb_batch_J_cm3;
     if (rules.batch_size == BatchSize_structure && !(rules.batch_J_cm3 > 0.0))
     {
@@ -188,15 +208,21 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     rules.lambda_change = (LambdaChange)choose_option("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
                                                       LambdaChange_count, "");
     if (failed())
+    {
         return {};
+    }
     rules.mode = (ReproductionMode)choose_option("deb_reproduction_mode", pars->deb_reproduction_mode,
                                                  reproduction_mode_names, ReproductionMode_count, "");
     if (failed())
+    {
         return {};
+    }
     rules.continuous = choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names,
                                      DebReproduction_count, "") == DebReproduction_continuous;
     if (failed())
+    {
         return {};
+    }
     if (rules.mode == ReproductionMode_viviparous && rules.continuous)
     {
         fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
@@ -217,24 +243,38 @@ static bool cue_fires(const Cue *cue, const BreedingContext *context)
     switch (cue->kind)
     {
         case CueKind_always:
+        {
             return true;
+        }
         case CueKind_never:
+        {
             return false;
+        }
         case CueKind_day:
         case CueKind_summer_solstice:
         case CueKind_autumn_equinox:
         case CueKind_winter_solstice:
         case CueKind_spring_equinox:
+        {
             return day_of(context->day_of_year) == calendar_day(cue, context->south);
+        }
         case CueKind_warm:
+        {
             return context->temperature_mean_before_C < cue->value && context->temperature_mean_C >= cue->value;
+        }
         case CueKind_cool:
+        {
             return context->temperature_mean_before_C >= cue->value && context->temperature_mean_C < cue->value;
+        }
         case CueKind_buffer_empty: // after a clutch: a season does not end before its first
+        {
             return context->buffer_exhausted && context->laid_this_season;
+        }
         case CueKind_count:
+        {
             assert(false && "not a cue");
             break;
+        }
     }
     return false;
 }
@@ -266,7 +306,9 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
     const bool calendar_start = is_calendar(&rules->season_start);
     const s32 today = calendar_start ? day_of(day_of_year) : 0;
     if (state->season_opened_day != today)
+    {
         state->season_opened_day = 0;
+    }
     if (!state->season_initialised)
     {
         // the starting season (a calendar season may span the new year)
@@ -282,7 +324,9 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
             state->in_season = start <= end ? day >= start && day < end : day >= start || day < end;
         }
         if (calendar_start && state->in_season)
+        {
             state->season_opened_day = today;
+        }
     }
     if (!state->in_season && state->season_opened_day == 0 && cue_fires(&rules->season_start, &context))
     {
@@ -294,7 +338,9 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
         state->in_season = false;
     }
     if (!was_in_season && state->in_season)
+    {
         state->clutches_at_season_open = state->clutches_laid;
+    }
 }
 
 static f64 batch_target_J(const ReproductionRules *rules, const DebState *state, f64 egg_reserve_J)
@@ -317,17 +363,23 @@ static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *i
     const f64 gain = rules->kappa_R * maximum(in->allocation_J_d, 0.0);
     const f64 fastest = maximum(preparation, gain);
     if (in->buffer_J >= (fastest - gain) * in->step_d)
+    {
         return {fastest, false};
+    }
     return {gain, true};
 }
 
 static void start_pregnancy_if_ready(const ReproductionRules *rules, DebState *state, f64 egg_reserve_J, bool adult)
 {
     if (rules->mode != ReproductionMode_viviparous || !state->in_season || state->pregnant || !adult)
+    {
         return;
+    }
     const f64 litter = batch_target_J(rules, state, egg_reserve_J);
     if (*clutch_source(rules, state) < litter)
+    {
         return;
+    }
     // the young are energetically independent of the mother (Kooijman 2010, glossary,
     // ovoviviparous; section 2.7): a starving mother cannot draw on the litter
     *clutch_source(rules, state) -= litter;
@@ -343,10 +395,14 @@ static void reduce_season_fraction(const ReproductionRules *rules, DebState *sta
 {
     // as NicheMapR: lambda -= t_pregnant / 365 d, 0.1 when below 0
     if (rules->lambda_change != LambdaChange_pregnancy || !state->pregnant)
+    {
         return;
+    }
     state->season_fraction -= days / 365.0;
     if (state->season_fraction < 0.0)
+    {
         state->season_fraction = 0.1;
+    }
 }
 
 static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reserve_J, bool adult)
@@ -356,7 +412,9 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
     {
         // birth at the young's birth maturity
         if (!state->pregnant || state->young_maturity_J < rules->young_birth_maturity_J)
+        {
             return false;
+        }
         state->eggs_laid += state->litter_young;
         state->clutches_laid += 1.0;
         state->pregnant = false;
@@ -365,12 +423,16 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
         return true;
     }
     if (!state->in_season || !adult)
+    {
         return false;
+    }
     if (rules->continuous)
     {
         // males: E_R -> 0
         if (!(state->reproduction_J > 0.0))
+        {
             return false;
+        }
         state->reproduction_released_J += state->reproduction_J;
         state->reproduction_J = 0.0;
         return true;
@@ -382,7 +444,9 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
     const bool last =
         rules->season_end.kind == CueKind_buffer_empty && state->buffer_exhausted && *source >= egg_reserve_J;
     if (!complete && !last)
+    {
         return false;
+    }
     const f64 laid = complete ? target : *source;
     *source -= laid;
     state->eggs_laid += eggs_in(rules, laid, target, egg_reserve_J);

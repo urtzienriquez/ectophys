@@ -54,7 +54,9 @@ struct EctophysCall
 static bool enter_call(EctophysCall *call)
 {
     if (call->failed)
+    {
         return false;
+    }
     global_error = {}; // the thread's error: a function of the call starts without one
     return true;
 }
@@ -64,7 +66,9 @@ static bool enter_call(EctophysCall *call)
 static s32 leave_call(EctophysCall *call)
 {
     if (!failed())
+    {
         return 0;
+    }
     call->failed = true;
     take_error(call->error, sizeof(call->error));
     return 1;
@@ -94,7 +98,9 @@ extern "C" EctophysCall *ectophys_begin(void)
 extern "C" void ectophys_end(EctophysCall *call)
 {
     if (!call)
+    {
         return;
+    }
     Arena arena = call->arena; // the call is in it
     free_arena(&arena);
 }
@@ -109,7 +115,9 @@ extern "C" const char *ectophys_error(const EctophysCall *call)
 extern "C" int ectophys_parameter(EctophysCall *call, const char *key, const char *value)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     set_parameter(&call->animal, key, value, &call->arena);
     return leave_call(call);
 }
@@ -118,16 +126,22 @@ extern "C" int ectophys_parameter(EctophysCall *call, const char *key, const cha
 static void begin_life_cycle(EctophysCall *call)
 {
     if (call->is_life_cycle)
+    {
         return;
+    }
     call->is_life_cycle = true;
     for (u64 i = 0; i < Stage_count; ++i)
+    {
         call->cycle.stages[i] = default_parameters();
+    }
 }
 
 extern "C" int ectophys_life_cycle(EctophysCall *call)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     begin_life_cycle(call);
     return leave_call(call);
 }
@@ -135,11 +149,15 @@ extern "C" int ectophys_life_cycle(EctophysCall *call)
 extern "C" int ectophys_stage_parameter(EctophysCall *call, const char *stage, const char *key, const char *value)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     begin_life_cycle(call);
     const Stage parsed_stage = parse_stage(stage);
     if (!failed())
+    {
         set_parameter(&call->cycle.stages[parsed_stage], key, value, &call->arena);
+    }
     return leave_call(call);
 }
 
@@ -147,7 +165,9 @@ extern "C" int ectophys_period(EctophysCall *call, const char *name, const char 
                                const double *hours, uint64_t hour_count)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     begin_life_cycle(call);
     LifeCycle *cycle = &call->cycle;
     if (cycle->period_count == array_count(cycle->periods))
@@ -182,10 +202,14 @@ static Period *last_period(EctophysCall *call)
 extern "C" int ectophys_period_stage(EctophysCall *call, const char *stage)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     Period *period = last_period(call);
     if (!period)
+    {
         return leave_call(call);
+    }
     if (period->stage_count == Stage_count)
     {
         fail("period %s: at most %d stages", period->name, (s32)Stage_count);
@@ -198,17 +222,23 @@ extern "C" int ectophys_period_stage(EctophysCall *call, const char *stage)
 extern "C" int ectophys_period_parameter(EctophysCall *call, const char *key, const char *value)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     Period *period = last_period(call);
     if (period)
+    {
         set_parameter(&period->parameters, key, value, &call->arena);
+    }
     return leave_call(call);
 }
 
 extern "C" int ectophys_environment_column(EctophysCall *call, const char *name, const double *values, uint64_t count)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     call->environment_given = true;
     if (given_column(&call->environment, name))
     {
@@ -229,7 +259,9 @@ extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const
                                      uint64_t columns)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     call->microclimate_given = true;
     // the values, R's or Julia's, copied into the call's memory
     add_climate_value(&call->climate, name, copy_numbers(&call->arena, values, rows * columns).values, rows, columns,
@@ -240,7 +272,9 @@ extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const
 extern "C" int ectophys_microclimate_folder(EctophysCall *call, const char *folder)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     call->microclimate_given = true;
     const ClimateValues values = read_microclimate_folder(folder, &call->arena);
     for (u64 i = 0; i < values.count && !failed(); ++i)
@@ -270,12 +304,16 @@ static void store_result(EctophysCall *call, const SimulationResult *result)
         }
         column->texts = push_array(&call->arena, const char *, rows);
         for (u64 i = 0; i < rows; ++i)
+        {
             column->texts[i] = cell_text(result, i, j, &call->arena);
+        }
     }
     call->column_count = columns;
     call->row_count = rows;
     for (u64 i = 0; i < result->info_count; ++i)
+    {
         call->info[i] = result->info[i];
+    }
     call->info_count = result->info_count;
 }
 
@@ -291,7 +329,9 @@ static void add_texts(EctophysCall *call, const char *name, const char **texts)
 extern "C" int ectophys_value_file(EctophysCall *call, const char *path)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     const ValueLines lines = read_value_lines(path, &call->arena);
     const char **sections = push_array(&call->arena, const char *, lines.count);
@@ -312,14 +352,18 @@ extern "C" int ectophys_value_file(EctophysCall *call, const char *path)
         // a key of a period's own (when it holds) is not a parameter
         const bool selection = strncmp(section, "period ", 7) == 0 && is_period_selection(line->key);
         if (!selection)
+        {
             set_parameter_line(&checked, path, line, 0, &call->arena);
+        }
         sections[count] = section;
         keys[count] = line->key;
         values[count] = line->value;
         selections[count++] = selection ? "true" : "false";
     }
     if (failed())
+    {
         return leave_call(call);
+    }
     add_texts(call, "section", sections);
     add_texts(call, "key", keys);
     add_texts(call, "value", values);
@@ -332,7 +376,9 @@ extern "C" int ectophys_value_file(EctophysCall *call, const char *path)
 extern "C" int ectophys_run(EctophysCall *call)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     LifeCycle single = {};
     const LifeCycle *cycle = &call->cycle;
@@ -345,10 +391,14 @@ extern "C" int ectophys_run(EctophysCall *call)
     {
         const Microclimate climate = microclimate_from_values(&call->climate);
         if (failed())
+        {
             return leave_call(call);
+        }
         const SimulationResult result = run_simulation(cycle, &climate, &call->arena);
         if (!failed())
+        {
             store_result(call, &result);
+        }
         return leave_call(call);
     }
     if (!call->environment_given)
@@ -358,7 +408,9 @@ extern "C" int ectophys_run(EctophysCall *call)
     }
     const SimulationResult result = run_simulation(cycle, &call->environment, &call->arena);
     if (!failed())
+    {
         store_result(call, &result);
+    }
     return leave_call(call);
 }
 
@@ -374,7 +426,9 @@ static void run_prepared_calls(void *data, u64 first, u64 step)
 {
     PreparedCalls *prepared = (PreparedCalls *)data;
     for (u64 i = first; i < prepared->count; i += step)
+    {
         prepared->failed_count[first] += ectophys_run(prepared->calls[i]) != 0;
+    }
 }
 
 extern "C" uint64_t ectophys_run_calls(EctophysCall *const *calls, uint64_t count, uint64_t threads)
@@ -384,49 +438,67 @@ extern "C" uint64_t ectophys_run_calls(EctophysCall *const *calls, uint64_t coun
     run_workers(run_prepared_calls, &prepared, workers);
     u64 failed_calls = 0;
     for (u64 worker = 0; worker < workers; ++worker)
+    {
         failed_calls += prepared.failed_count[worker];
+    }
     return failed_calls;
 }
 
 extern "C" int ectophys_body_geometry(EctophysCall *call, const double *standard_masses_g, uint64_t count)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     // none: the mass of the parameters
     const Numbers masses = count > 0 ? copy_numbers(&call->arena, standard_masses_g, count)
                                      : copy_numbers(&call->arena, &call->animal.standard_mass_g, 1);
     const SimulationResult result = run_body_geometry(&call->animal, &masses, &call->arena);
     if (!failed())
+    {
         store_result(call, &result);
+    }
     return leave_call(call);
 }
 
 extern "C" int ectophys_core_from_skin(EctophysCall *call)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     const EnvironmentTable table = environment_table(&call->environment, false, true, &call->arena);
     if (failed())
+    {
         return leave_call(call);
+    }
     const SimulationResult result = run_core_from_skin(&call->animal, &table, &call->arena);
     if (!failed())
+    {
         store_result(call, &result);
+    }
     return leave_call(call);
 }
 
 extern "C" int ectophys_place_environment(EctophysCall *call)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     const Microclimate climate = microclimate_from_values(&call->climate);
     if (failed())
+    {
         return leave_call(call);
+    }
     const SimulationResult result = run_place_environment(&call->animal, &climate, &call->arena);
     if (!failed())
+    {
         store_result(call, &result);
+    }
     return leave_call(call);
 }
 
@@ -436,29 +508,45 @@ extern "C" int ectophys_explain_behaviour(EctophysCall *call, double day_of_year
                                           double time_since_contact_s)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     const Microclimate climate = microclimate_from_values(&call->climate);
     if (failed())
+    {
         return leave_call(call);
+    }
     // the moment, NaN (or no microhabitat) for the defaults
     DecisionMoment now = default_decision_moment();
     now.day_of_year = day_of_year;
     now.hour = hour;
     now.temperature_core_C = temperature_core_C;
     if (!isnan(hydration))
+    {
         now.hydration = hydration;
+    }
     if (microhabitat && microhabitat[0])
+    {
         now.microhabitat = copy_text(&call->arena, microhabitat);
+    }
     if (!isnan(shade_percent))
+    {
         now.shade_percent = shade_percent;
+    }
     if (!isnan(water_depth_fraction))
+    {
         now.water_depth_fraction = water_depth_fraction;
+    }
     if (!isnan(time_since_contact_s))
+    {
         now.time_since_contact_s = time_since_contact_s;
+    }
     const SimulationResult result = explain_decision(&call->animal, &climate, &now, &call->arena);
     if (failed())
+    {
         return leave_call(call);
+    }
     store_result(call, &result);
     call->steps = result.steps;
     call->step_count = result.step_count;
@@ -469,7 +557,9 @@ extern "C" int ectophys_explain_behaviour(EctophysCall *call, double day_of_year
 extern "C" int ectophys_parameter_table(EctophysCall *call)
 {
     if (!enter_call(call))
+    {
         return 1;
+    }
     clear_result(call);
     Arena *arena = &call->arena;
     const Parameters defaults = default_parameters();
@@ -478,17 +568,23 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     const char *const names[] = {"name", "kind", "type", "group", "default", "description"};
     const char **fields[array_count(names)];
     for (u64 j = 0; j < array_count(names); ++j)
+    {
         fields[j] = push_array(arena, const char *, rows);
+    }
     for (u64 i = 0; i < rows; ++i)
     {
         // six fields between tabs, the description last (it has no tab)
         const TextList field = split_text(arena, lines.texts[i + 1], '\t');
         assert(field.count == array_count(names));
         for (u64 j = 0; j < array_count(names); ++j)
+        {
             fields[j][i] = field.texts[j];
+        }
     }
     for (u64 j = 0; j < array_count(names); ++j)
+    {
         add_texts(call, names[j], fields[j]);
+    }
     call->row_count = rows;
     return leave_call(call);
 }
@@ -518,16 +614,22 @@ extern "C" int ectophys_result_is_text(const EctophysCall *call, uint64_t column
 extern "C" void ectophys_result_numbers(const EctophysCall *call, uint64_t column, double *values)
 {
     if (column >= call->column_count)
+    {
         return;
+    }
     const ResultColumn *result = &call->columns[column];
     for (u64 i = 0; i < call->row_count; ++i)
+    {
         values[i] = result->texts ? NAN : result->numbers[i * result->stride];
+    }
 }
 
 extern "C" const char *ectophys_result_text(const EctophysCall *call, uint64_t column, uint64_t row)
 {
     if (column >= call->column_count || row >= call->row_count || !call->columns[column].texts)
+    {
         return "";
+    }
     return call->columns[column].texts[row];
 }
 

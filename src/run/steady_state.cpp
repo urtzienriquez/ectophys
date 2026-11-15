@@ -31,10 +31,14 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     DebState deb_state = {};
     EnergyBudget *budget = set_up_budget(pars, &energy_budget, &deb_state); // &energy_budget with the DEB model
     if (failed())
+    {
         return;
+    }
     LifeAnimals life = make_life_animals(cycle, habitat, budget, &deb_state, arena);
     if (failed())
+    {
         return;
+    }
     Animal *animal = &life.animals[life.current_animal].animal;
     BodyInputs inputs = default_body_inputs(); // of the run, not the animal
     inputs.budget = budget;
@@ -103,9 +107,13 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 behaviour ? posture_like(animal, &choice.posture, previous_animal) : animal->default_posture;
             animal_pars = current_parameters(&life);
             if (!behaviour)
+            {
                 choice.place.microhabitat.kind = microhabitat_kind(animal_pars->microhabitat);
+            }
             if (budget)
+            {
                 set_standard_mass(animal, body_standard_mass_g(animal_pars, budget, &deb_state));
+            }
             ++animal_changes;
         }
         // temperature_initial_C = -999: the air temperature
@@ -134,8 +142,10 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             }
             memory.satiated = satiated;
             if (drinking)
+            {
                 inputs.drinking = animal->options.drinking == Drinking_rate &&
                                   is_thirsty(animal_pars, false, hydration, temperature_core_C);
+            }
             Choice chosen =
                 egg_stays_put(budget, &deb_state)
                     ? behaviour->default_choice
@@ -152,7 +162,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             if (!same_choice(&chosen, &choice))
             {
                 if (!same_soil(&chosen.place, &choice.place))
+                {
                     contact_start = time_s;
+                }
                 ++counts.place_changes; // from hour 0, as in transient
                 choice = chosen;
             }
@@ -166,13 +178,19 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             {
                 standard_mass_g = row_or_default(conditions.standard_mass_g, animal_pars->standard_mass_g);
                 if (standard_mass_g * kilograms_per_gram != animal->standard_mass_kg)
+                {
                     set_standard_mass(animal, standard_mass_g);
+                }
             }
             if (!isnan(conditions.soil_contact_start_s))
+            {
                 contact = conditions.time_s - conditions.soil_contact_start_s;
+            }
             if (drinking)
+            {
                 inputs.drinking =
                     animal->options.drinking == Drinking_rate && is_thirsty(animal_pars, false, hydration, last_core_C);
+            }
         }
         // searched from the previous steady state
         const Fluxes fluxes = fluxes_at_steady_state(animal, &inputs, &conditions, hydration, contact, &choice.posture,
@@ -187,7 +205,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
         {
             counts.hours_by_kind[choice.place.microhabitat.kind] += hours_counted;
             if (active)
+            {
                 counts.hours_active += hours_counted;
+            }
             const BehaviourOutput where = behaviour_output(&choice, habitat->microclimate, animal, active);
             append_result_row(result, time_s, standard_mass_g, &fluxes, &conditions, 0, NAN, NAN, &where,
                               budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
@@ -220,7 +240,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             }
         }
         if (failed()) // once for the whole hour
+        {
             break;
+        }
     }
     if (failed())
     {
@@ -233,7 +255,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
     result->stop_reason = stop_reason;
     add_info(result, "mode", run_mode_names[RunMode_steady_state]);
     if (behaviour)
+    {
         add_behaviour_info(result, &counts, memory.prediction_count, habitat->microclimate);
+    }
     if (budget || stopped)
     {
         add_info(result, "stopped_early", stopped ? "true" : "false");
@@ -241,7 +265,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
         add_info(result, "stop_reason", result->stop_reason);
     }
     if (life.cycle_changes)
+    {
         add_info(result, "animal_changes", integer_text(animal_changes).chars);
+    }
     add_budget_info(result, budget, &deb_state);
 }
 static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result)

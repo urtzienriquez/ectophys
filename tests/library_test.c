@@ -29,7 +29,9 @@ static int give_csv(EctophysCall *call, const char *path)
 {
     FILE *file = fopen(path, "rb");
     if (!file)
+    {
         return 0;
+    }
     fseek(file, 0, SEEK_END);
     const long size = ftell(file);
     fseek(file, 0, SEEK_SET);
@@ -50,7 +52,9 @@ static int give_csv(EctophysCall *call, const char *path)
     {
         char *start = at;
         while (*at && *at != ',' && *at != '\n')
+        {
             ++at;
+        }
         const char end = *at;
         *at = 0;
         if (*start == '"')
@@ -60,22 +64,30 @@ static int give_csv(EctophysCall *call, const char *path)
         }
         names[columns++] = start;
         if (end)
+        {
             ++at; /* past the comma, or the end of the line */
+        }
         if (end != ',')
+        {
             break;
+        }
     }
     /* the values, row after row, into one array per column */
     uint64_t rows = 0, capacity = 1024;
     double *values[64];
     for (int j = 0; j < columns; ++j)
+    {
         values[j] = malloc(capacity * sizeof(double));
+    }
     while (*at)
     {
         if (rows == capacity)
         {
             capacity *= 2;
             for (int j = 0; j < columns; ++j)
+            {
                 values[j] = realloc(values[j], capacity * sizeof(double));
+            }
         }
         for (int j = 0; j < columns; ++j)
         {
@@ -83,10 +95,14 @@ static int give_csv(EctophysCall *call, const char *path)
             values[j][rows] = strncmp(at, "NA", 2) == 0 ? (end = at + 2, NAN) : strtod(at, &end);
             at = end;
             if (*at == ',')
+            {
                 ++at;
+            }
         }
         while (*at == '\r' || *at == '\n')
+        {
             ++at;
+        }
         ++rows;
     }
     for (int j = 0; j < columns; ++j)
@@ -104,7 +120,9 @@ static int write_csv(const EctophysCall *call, const char *path)
 {
     FILE *file = fopen(path, "wb");
     if (!file)
+    {
         return 0;
+    }
     const uint64_t columns = ectophys_result_columns(call), rows = ectophys_result_rows(call);
     double *table = malloc(columns * rows * sizeof(double));
     for (uint64_t j = 0; j < columns; ++j)
@@ -119,16 +137,22 @@ static int write_csv(const EctophysCall *call, const char *path)
         {
             const double value = table[j * rows + i];
             if (j)
+            {
                 fprintf(file, ",");
+            }
             if (ectophys_result_is_text(call, j))
             {
                 const char *text = ectophys_result_text(call, j, i);
                 fprintf(file, "%s", text ? text : "NA");
             }
             else if (isnan(value))
+            {
                 fprintf(file, "NA");
+            }
             else
+            {
                 fprintf(file, "%.10g", value);
+            }
         }
         fprintf(file, "\n");
     }
@@ -170,7 +194,9 @@ int main(int argc, char **argv)
     expect(strcmp(ectophys_error(calls[1]), "") != 0 && strcmp(ectophys_error(calls[0]), "") == 0,
            "the error is the failed run's only");
     for (int i = 0; i < 3; ++i)
+    {
         ectophys_end(calls[i]);
+    }
 
     /* an error is kept, every later function does nothing, and the call ends without a leak */
     call = ectophys_begin();

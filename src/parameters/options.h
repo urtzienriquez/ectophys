@@ -319,8 +319,12 @@ struct ModelOptions
 static bool has_option(const OptionList *list, u32 value)
 {
     for (u64 i = 0; i < list->count; ++i)
+    {
         if (list->values[i] == value)
+        {
             return true;
+        }
+    }
     return false;
 }
 

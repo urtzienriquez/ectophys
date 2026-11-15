@@ -10,7 +10,9 @@
 static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g)
 {
     if (temperature_core_C < 0.0)
+    {
         return 0.0001; // too cold: minimal metabolism
+    }
     const f64 temperature = minimum(maximum(temperature_core_C, 1.0), 50.0);
     // Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W)
     return (20.1 / 3600.0) * power_of_ten(pars->metabolic_temperature_coefficient * temperature) *
@@ -28,10 +30,14 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
 {
     Respiration result = {};
     if (!pars->respiration || metabolism_W <= 0.0)
+    {
         return result;
+    }
     // under water: no air, no respiratory exchange
     if (!isnan(conditions->temperature_water_C) && conditions->water_depth_fraction > 0.0)
+    {
         return result;
+    }
 
     const f64 gas_constant_litres = 1000.0 * universal_gas_constant; // R, Pa L / (mol K)
     const f64 oxygen_fraction = 0.2095, nitrogen_fraction = 0.7902, carbon_dioxide_fraction = 0.0003;
@@ -70,7 +76,9 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     const f64 exhaled_vapour_pressure = saturation_vapour_pressure(exhaled_temperature);
     const f64 water_out = air_out * exhaled_vapour_pressure / (pressure - exhaled_vapour_pressure);
     if (!(exhaled_vapour_pressure < pressure && ambient_vapour_pressure < pressure))
+    {
         fail_vapour_pressure(maximum(exhaled_vapour_pressure, ambient_vapour_pressure), pressure);
+    }
 
     // m_o = (n_w,out - n_w,in) M_w
     result.water_kg_s = (water_out - water_in) * molar_mass_water;

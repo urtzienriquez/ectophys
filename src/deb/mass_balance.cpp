@@ -60,7 +60,9 @@ static void invert(const f64 a[4][4], f64 inverse[4][4])
         for (u64 i = column + 1; i < 4; ++i)
         {
             if (fabs(m[i][column]) > fabs(m[pivot][column]))
+            {
                 pivot = i;
+            }
         }
         if (fabs(m[pivot][column]) < 1.0e-12)
         {
@@ -68,23 +70,33 @@ static void invert(const f64 a[4][4], f64 inverse[4][4])
             return;
         }
         for (u64 j = 0; j < 8; ++j)
+        {
             swap(&m[column][j], &m[pivot][j]);
+        }
         const f64 scale = m[column][column];
         for (u64 j = 0; j < 8; ++j)
+        {
             m[column][j] /= scale;
+        }
         for (u64 i = 0; i < 4; ++i)
         {
             if (i == column)
+            {
                 continue;
+            }
             const f64 factor = m[i][column];
             for (u64 j = 0; j < 8; ++j)
+            {
                 m[i][j] -= factor * m[column][j];
+            }
         }
     }
     for (u64 i = 0; i < 4; ++i)
     {
         for (u64 j = 0; j < 4; ++j)
+        {
             inverse[i][j] = m[i][j + 4];
+        }
     }
 }
 
@@ -128,7 +140,9 @@ static MassBalance make_mass_balance(const Parameters *pars)
     for (u64 i = 0; i < 4; ++i)
     {
         for (u64 j = 0; j < 4; ++j)
+        {
             organic[i][j] = organics[j]->n[i];
+        }
     }
     const f64 minerals[4][4] = {{1.0, 0.0, 0.0, waste.n[0]},
                                 {0.0, 2.0, 0.0, waste.n[1]},
@@ -141,12 +155,16 @@ static MassBalance make_mass_balance(const Parameters *pars)
         {
             f64 sum = 0.0;
             for (u64 k = 0; k < 4; ++k)
+            {
                 sum += mineral_inverse[i][k] * organic[k][j];
+            }
             balance.mineral_from_organic[i][j] = -sum;
         }
     }
     for (u64 j = 0; j < 4; ++j)
+    {
         balance.enthalpy_organic[j] = enthalpy(organics[j]);
+    }
     // h_N: given, or of the waste of DEBtool get_N_waste (enthalpies as NicheMapR)
     balance.enthalpy_nitrogen_waste = pars->deb_h_N;
     if (balance.enthalpy_nitrogen_waste <= 0.0)
@@ -188,7 +206,9 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
     {
         mineral[i] = 0.0;
         for (u64 j = 0; j < 4; ++j)
+        {
             mineral[i] += balance->mineral_from_organic[i][j] * organic[j];
+        }
     }
     result.carbon_dioxide_mol = mineral[0];
     result.water_mol = mineral[1];
@@ -197,7 +217,9 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
     // Eq. 4.77 in the combustion frame: heat = -sum(h_O J_O) - h_N J_N
     f64 heat = -balance->enthalpy_nitrogen_waste * result.nitrogen_waste_mol;
     for (u64 j = 0; j < 4; ++j)
+    {
         heat -= balance->enthalpy_organic[j] * organic[j];
+    }
     result.heat_J = heat;
     return result;
 }

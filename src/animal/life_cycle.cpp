@@ -20,7 +20,9 @@ static Numbers read_number_ranges(const char *text, const char *what, Arena *are
 {
     F64List numbers = {};
     if (!text || !text[0])
+    {
         return {};
+    }
     const TextList parts = split_text(arena, text, ',');
     for (u64 i = 0; i < parts.count; ++i)
     {
@@ -44,7 +46,9 @@ static Numbers read_number_ranges(const char *text, const char *what, Arena *are
             return {};
         }
         for (f64 value = first; value <= last; value += 1.0)
+        {
             append(arena, &numbers, value);
+        }
     }
     return Numbers{numbers.values, numbers.count};
 }
@@ -74,11 +78,15 @@ static LifeCycle single_set_cycle(const Parameters *pars)
 static bool cycle_changes(const LifeCycle *cycle)
 {
     if (cycle->period_count > 0)
+    {
         return true;
+    }
     for (u64 i = 1; i < Stage_count; ++i)
     {
         if (first_difference(&cycle->stages[0], &cycle->stages[i], compare_every_value))
+        {
             return true;
+        }
     }
     return false;
 }
@@ -87,9 +95,13 @@ static Stage life_stage(const EnergyBudget *budget, const DebState *state)
 {
     const DebStage stage = deb_stage(budget, state);
     if (stage == DebStage_embryo)
+    {
         return Stage_embryo;
+    }
     if (stage == DebStage_adult)
+    {
         return Stage_adult;
+    }
     const f64 metamorphosis = budget->parameters.deb_E_Hj;
     return metamorphosis > 0.0 && stage_maturity(state) < metamorphosis ? Stage_larva : Stage_juvenile;
 }
@@ -97,8 +109,12 @@ static Stage life_stage(const EnergyBudget *budget, const DebState *state)
 static bool contains_number(const Numbers *values, f64 value)
 {
     for (u64 i = 0; i < values->count; ++i)
+    {
         if (values->values[i] == value)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -173,7 +189,9 @@ static void check_life_cycle(const LifeCycle *cycle)
         microhabitat_kind(parameter_set(cycle, i)->microhabitat);
     }
     if (failed())
+    {
         return;
+    }
     for (u64 i = 1; i < parameter_set_count(cycle); ++i)
     {
         const char *different = first_difference(first, parameter_set(cycle, i), must_be_shared);
@@ -202,7 +220,9 @@ static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyB
     {
         const Period *period = &cycle->periods[i];
         if (hour >= period->hour_count || !period->hours[hour])
+        {
             continue;
+        }
         bool applies = period->stage_count == 0;
         for (u64 stage_index = 0; stage_index < period->stage_count; ++stage_index)
         {
@@ -210,7 +230,9 @@ static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyB
             applies = applies || period_stage == stage;
         }
         if (applies)
+        {
             return Stage_count + i;
+        }
     }
     return (u64)stage;
 }
@@ -235,7 +257,9 @@ static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budge
     life->current_set = parameter_set_of_hour(life->cycle, hour, budget, state);
     const u64 next = life->animal_of_set[life->current_set];
     if (next == life->current_animal)
+    {
         return false;
+    }
     life->current_animal = next;
     return true;
 }
@@ -259,20 +283,28 @@ static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habi
             }
         }
         if (!life.cycle_changes && i > 0)
+        {
             same = 0;
+        }
         life.animal_of_set[i] = same;
         if (same < life.animal_count)
+        {
             continue;
+        }
         const Parameters *pars = parameter_set(cycle, i);
         LifeAnimal *one = &life.animals[life.animal_count];
         *one = {};
         ++life.animal_count;
         one->animal = make_animal(pars, budget ? body_standard_mass_g(pars, budget, state) : pars->standard_mass_g);
         if (failed())
+        {
             return {};
+        }
         one->has_behaviour = habitat != 0;
         if (habitat)
+        {
             one->rules = make_behaviour_rules(pars, &one->animal, habitat);
+        }
     }
     select_animal(&life, 0, budget, state);
     return life;

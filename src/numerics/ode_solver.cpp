@@ -67,13 +67,17 @@ static void start_at_base(OdeIntegrator *integrator, f64 h)
 {
     evaluate(integrator, integrator->base_time, integrator->state, integrator->rates);
     if (integrator->method != IntegrationMethod_rosenbrock)
+    {
         return;
+    }
     compute_jacobian(integrator);
     if (integrator->options.method == IntegrationMethod_automatic)
     {
         choose_method(integrator, h * fastest_rate(integrator));
         if (integrator->method != IntegrationMethod_rosenbrock)
+        {
             return; // f is all an explicit step needs
+        }
     }
     time_rate_for(integrator, h);
     integrator->step_factorised = 0.0; // must be factorised again
@@ -96,7 +100,9 @@ static void compute_jacobian(OdeIntegrator *integrator)
         moved[j] += delta;
         evaluate(integrator, integrator->base_time, moved, rates);
         for (u64 i = 0; i < n; ++i)
+        {
             integrator->jacobian[i * m + c] = (rates[i] - integrator->rates[i]) / delta;
+        }
     }
 }
 
@@ -104,7 +110,9 @@ static f64 vector_length(const f64 *x, u64 n)
 {
     f64 sum = 0.0;
     for (u64 i = 0; i < n; ++i)
+    {
         sum += x[i] * x[i];
+    }
     return sqrt(sum);
 }
 
@@ -129,7 +137,9 @@ static f64 fastest_rate(OdeIntegrator *integrator)
         {
             w[r] = 0.0;
             for (u64 c = 0; c < m; ++c)
+            {
                 w[r] += integrator->jacobian[integrator->coupled[r] * m + c] * scale[c] / scale[r] * v[c];
+            }
         }
         const f64 previous = rate, length_w = vector_length(w, m);
         rate = length_w / vector_length(v, m);
@@ -139,9 +149,13 @@ static f64 fastest_rate(OdeIntegrator *integrator)
             break;
         }
         for (u64 r = 0; r < m; ++r)
+        {
             v[r] = w[r] / length_w;
+        }
         if (fabs(rate - previous) < 0.01 * rate)
+        {
             break;
+        }
     }
     return rate;
 }
@@ -158,7 +172,9 @@ static void choose_method(OdeIntegrator *integrator, f64 stiffness)
     if (integrator->method == IntegrationMethod_dormand_prince)
     {
         if (stiffness > to_implicit_above)
+        {
             switch_method(integrator, IntegrationMethod_rosenbrock);
+        }
         return;
     }
     // called at every Rosenbrock step
@@ -186,7 +202,9 @@ static void time_rate_for(OdeIntegrator *integrator, f64 h)
     f64 *rates = integrator->trial;
     evaluate(integrator, t + h, integrator->state, rates);
     for (u64 i = 0; i < integrator->state_count; ++i)
+    {
         integrator->time_rate[i] = (rates[i] - integrator->rates[i]) / h;
+    }
     integrator->step_time_rate = h;
 }
 
@@ -218,25 +236,39 @@ static f64 attempt_dormand_prince(OdeIntegrator *integrator, f64 h)
     f64 *k2 = integrator->k[1], *k3 = integrator->k[2], *k4 = integrator->k[3], *k5 = integrator->k[4],
         *k6 = integrator->k[5], *k7 = integrator->k[6];
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + h * a21 * k1[i];
+    }
     evaluate(integrator, t + c2 * h, integrator->stage, k2);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + h * (a31 * k1[i] + a32 * k2[i]);
+    }
     evaluate(integrator, t + c3 * h, integrator->stage, k3);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + h * (a41 * k1[i] + a42 * k2[i] + a43 * k3[i]);
+    }
     evaluate(integrator, t + c4 * h, integrator->stage, k4);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + h * (a51 * k1[i] + a52 * k2[i] + a53 * k3[i] + a54 * k4[i]);
+    }
     evaluate(integrator, t + c5 * h, integrator->stage, k5);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + h * (a61 * k1[i] + a62 * k2[i] + a63 * k3[i] + a64 * k4[i] + a65 * k5[i]);
+    }
     evaluate(integrator, t + h, integrator->stage, k6);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->trial[i] = y[i] + h * (a71 * k1[i] + a73 * k3[i] + a74 * k4[i] + a75 * k5[i] + a76 * k6[i]);
+    }
     evaluate(integrator, t + h, integrator->trial, k7);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->error[i] = h * (e1 * k1[i] + e3 * k3[i] + e4 * k4[i] + e5 * k5[i] + e6 * k6[i] + e7 * k7[i]);
+    }
     return error_norm(integrator->error, y, integrator->trial, integrator->state_count, &integrator->options);
 }
 
@@ -246,17 +278,25 @@ static void solve_stage(OdeIntegrator *integrator, f64 *k, f64 *coupled_k, f64 g
 {
     const u64 n = integrator->state_count, m = integrator->coupled_count;
     for (u64 c = 0; c < m; ++c)
+    {
         coupled_k[c] = k[integrator->coupled[c]];
+    }
     lu_solve(&integrator->implicit_matrix, coupled_k);
     for (u64 c = 0; c < m; ++c)
+    {
         k[integrator->coupled[c]] = coupled_k[c];
+    }
     for (u64 r = 0; r < n; ++r)
     {
         if (integrator->is_coupled[r])
+        {
             continue;
+        }
         f64 sum = k[r];
         for (u64 c = 0; c < m; ++c)
+        {
             sum += integrator->jacobian[r * m + c] * coupled_k[c];
+        }
         k[r] = gamma * h * sum;
     }
 }
@@ -287,7 +327,9 @@ static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h)
     const u64 n = integrator->state_count, m = integrator->coupled_count;
     // df/dt again for another step size
     if (h != integrator->step_time_rate)
+    {
         time_rate_for(integrator, h);
+    }
     // factorised once per step size
     if (h != integrator->step_factorised)
     {
@@ -303,7 +345,9 @@ static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h)
         integrator->step_factorised = 0.0; // the old factors are overwritten: none until this succeeds
         lu_factorise(&integrator->implicit_matrix, matrix, m);
         if (!failed()) // singular: factorised again at the next step size
+        {
             integrator->step_factorised = h;
+        }
     }
     f64 coupled_k[max_ode_states]; // coupled states of a stage
     f64 *k1 = integrator->k[0], *k2 = integrator->k[1], *k3 = integrator->k[2], *k4 = integrator->k[3],
@@ -311,37 +355,59 @@ static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h)
     const f64 *f = integrator->rates;
     const f64 *ft = integrator->time_rate;
     for (u64 i = 0; i < n; ++i)
+    {
         k1[i] = f[i] + h * d1 * ft[i];
+    }
     solve_stage(integrator, k1, coupled_k, gamma, h);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + a21 * k1[i];
+    }
     evaluate(integrator, t + c2 * h, integrator->stage, k2);
     for (u64 i = 0; i < n; ++i)
+    {
         k2[i] += h * d2 * ft[i] + C21 * k1[i] / h;
+    }
     solve_stage(integrator, k2, coupled_k, gamma, h);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + a31 * k1[i] + a32 * k2[i];
+    }
     evaluate(integrator, t + c3 * h, integrator->stage, k3);
     for (u64 i = 0; i < n; ++i)
+    {
         k3[i] += h * d3 * ft[i] + (C31 * k1[i] + C32 * k2[i]) / h;
+    }
     solve_stage(integrator, k3, coupled_k, gamma, h);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + a41 * k1[i] + a42 * k2[i] + a43 * k3[i];
+    }
     evaluate(integrator, t + c4 * h, integrator->stage, k4);
     for (u64 i = 0; i < n; ++i)
+    {
         k4[i] += h * d4 * ft[i] + (C41 * k1[i] + C42 * k2[i] + C43 * k3[i]) / h;
+    }
     solve_stage(integrator, k4, coupled_k, gamma, h);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] = y[i] + a51 * k1[i] + a52 * k2[i] + a53 * k3[i] + a54 * k4[i];
+    }
     evaluate(integrator, t + h, integrator->stage, k5);
     for (u64 i = 0; i < n; ++i)
+    {
         k5[i] += (C51 * k1[i] + C52 * k2[i] + C53 * k3[i] + C54 * k4[i]) / h;
+    }
     solve_stage(integrator, k5, coupled_k, gamma, h);
     for (u64 i = 0; i < n; ++i)
+    {
         integrator->stage[i] += k5[i]; // Y_6, the embedded solution
+    }
     evaluate(integrator, t + h, integrator->stage, k6);
     for (u64 i = 0; i < n; ++i)
+    {
         k6[i] += (C61 * k1[i] + C62 * k2[i] + C63 * k3[i] + C64 * k4[i] + C65 * k5[i]) / h;
+    }
     solve_stage(integrator, k6, coupled_k, gamma, h);
     for (u64 i = 0; i < n; ++i)
     {
@@ -381,7 +447,9 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
         if (integrator.coupled_count == 0)
         {
             for (u64 i = 0; i < n; ++i)
+            {
                 integrator.coupled[integrator.coupled_count++] = i;
+            }
         }
         for (u64 c = 0; c < integrator.coupled_count; ++c)
         {
@@ -412,7 +480,9 @@ static f64 attempt_step(OdeIntegrator *integrator, f64 step_size, char *last_fai
 {
     const f64 norm = attempt(integrator, step_size);
     if (!failed())
+    {
         return norm;
+    }
     take_error(last_failure, sizeof(global_error.message));
     return INFINITY;
 }
@@ -426,7 +496,9 @@ static bool reject_step(OdeIntegrator *integrator, f64 step_size, f64 norm, f64 
     ++integrator->rejected_steps;
     integrator->step = step_size * maximum(0.2, 0.9 * pow(norm, exponent));
     if (integrator->step >= integrator->options.min_step)
+    {
         return true;
+    }
     fail("integration step size fell below the minimum%s%s%s%s", during, last_failure[0] ? " (" : "", last_failure,
          last_failure[0] ? ")" : "");
     return false;
@@ -436,18 +508,24 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
 {
     TimeBlock("ode solver");
     if (failed()) // an error before the call is not that of a trial step (taken below)
+    {
         return {};
+    }
     if (integrator->new_state)
     {
         if (integrator->stop_condition(integrator->data, integrator->state) < 0.0)
+        {
             return IntegrationOutcome_event;
+        }
         integrator->new_state = false;
         // dormand_prince: f at the base point now
         if (integrator->method == IntegrationMethod_dormand_prince)
         {
             start_at_base(integrator, target_time - integrator->time);
             if (failed())
+            {
                 return {};
+            }
             integrator->needs_start = false;
         }
     }
@@ -465,7 +543,9 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
         // the first step after a target is halved: the inputs change slope at the hourly rows
         if (first_attempt && integrator->method == IntegrationMethod_dormand_prince &&
             *h < target_time - integrator->time)
+        {
             *h *= 0.5;
+        }
         first_attempt = false;
         const bool shortened = *h >= target_time - integrator->time;
         const f64 step_size = shortened ? target_time - integrator->time : *h;
@@ -473,7 +553,9 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
         {
             start_at_base(integrator, step_size);
             if (failed())
+            {
                 return {};
+            }
             integrator->needs_start = false;
         }
         const bool rosenbrock = integrator->method == IntegrationMethod_rosenbrock;
@@ -482,7 +564,9 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
         if (!(norm <= 1.0))
         {
             if (!reject_step(integrator, step_size, norm, exponent, "", last_failure))
+            {
                 return {};
+            }
             continue;
         }
         // accepted: check the stop event inside this step
@@ -502,7 +586,9 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
             {
                 f64 trial_size = high - high_value * (high - low) / (high_value - low_value);
                 if (!(trial_size > low && trial_size < high))
+                {
                     trial_size = 0.5 * (low + high);
+                }
                 const f64 trial_norm = attempt_step(integrator, trial_size, last_failure);
                 // a trial step failing the error control (explicit through a stiff stretch) is not a state of
                 // the body: reject the step and take it shorter
@@ -518,7 +604,9 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
                     high_value = value;
                     memcpy(inside, integrator->trial, n * sizeof(f64));
                     if (retained == 1)
+                    {
                         low_value *= 0.5;
+                    }
                     retained = 1;
                 }
                 else
@@ -526,16 +614,22 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
                     low = trial_size;
                     low_value = value;
                     if (retained == -1)
+                    {
                         high_value *= 0.5;
+                    }
                     retained = -1;
                 }
                 if (value == 0.0)
+                {
                     break;
+                }
             }
             if (inaccurate > 0.0)
             {
                 if (!reject_step(integrator, step_size, inaccurate, exponent, ", locating an event", last_failure))
+                {
                     return {};
+                }
                 continue;
             }
             integrator->time += high;
@@ -566,7 +660,9 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
                 integrator->explicit_steps_since_test = 0;
                 compute_jacobian(integrator);
                 if (failed())
+                {
                     return {};
+                }
                 choose_method(integrator, step_size * factor * fastest_rate(integrator));
             }
         }

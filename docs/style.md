@@ -325,9 +325,12 @@ Performance gives the rules that keep the model fast.
 
 ## Formatting and comments
 
-- Every file is formatted with clang-format: Microsoft style, Allman braces, 120 columns,
-  `SortIncludes: Never` (the include order above is kept by hand), `IndentCaseLabels: true`.
+- Every file is formatted with clang-format: Microsoft style, Allman braces, 120 columns, `SortIncludes: Never` (the include order above
+  is kept by hand), `IndentCaseLabels: true`, `InsertBraces: true`.
   A table laid out to be read is kept between `// clang-format off` and `// clang-format on`.
+- Every body is in braces, even of one line: of `if`, `else`, `for` and `while` (clang-format
+  adds them), and of each `case` of a switch, from its labels to its `break` or `return`
+  (clang-format does not add these: write them).
 - Comments say why, and where a number comes from. Each published equation is written in the
   code as printed and as evaluated, with the differences; sources are cited where they are used.
   British spelling.

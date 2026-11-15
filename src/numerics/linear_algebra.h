@@ -32,7 +32,9 @@ static void lu_factorise(LuFactors *factors, const f64 *a, u64 n)
         for (u64 i = k + 1; i < n; ++i)
         {
             if (fabs(lu[i * n + k]) > fabs(lu[largest * n + k]))
+            {
                 largest = i;
+            }
         }
         if (!(fabs(lu[largest * n + k]) > 0.0)) // zero or NaN
         {
@@ -43,13 +45,17 @@ static void lu_factorise(LuFactors *factors, const f64 *a, u64 n)
         if (largest != k)
         {
             for (u64 j = 0; j < n; ++j)
+            {
                 swap(&lu[k * n + j], &lu[largest * n + j]);
+            }
         }
         for (u64 i = k + 1; i < n; ++i)
         {
             const f64 l = lu[i * n + k] /= lu[k * n + k];
             for (u64 j = k + 1; j < n; ++j)
+            {
                 lu[i * n + j] -= l * lu[k * n + j];
+            }
         }
     }
 }
@@ -61,17 +67,23 @@ static void lu_solve(const LuFactors *factors, f64 *b)
     for (u64 k = 0; k < n; ++k)
     {
         if (factors->pivot[k] != k)
+        {
             swap(&b[k], &b[factors->pivot[k]]);
+        }
     }
     for (u64 i = 1; i < n; ++i)
     {
         for (u64 j = 0; j < i; ++j)
+        {
             b[i] -= lu[i * n + j] * b[j];
+        }
     }
     for (u64 i = n; i-- > 0;)
     {
         for (u64 j = i + 1; j < n; ++j)
+        {
             b[i] -= lu[i * n + j] * b[j];
+        }
         b[i] /= lu[i * n + i];
     }
 }

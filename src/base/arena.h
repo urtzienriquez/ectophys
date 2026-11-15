@@ -81,7 +81,9 @@ static void *push_size(Arena *arena, u64 size)
     const u64 block_size = maximum(size + arena_alignment + arena_gap, arena_block_size);
     ArenaBlock *block = (ArenaBlock *)malloc(sizeof(ArenaBlock) + block_size);
     if (!block)
+    {
         abort(); // out of memory: nothing the model can do
+    }
     block->previous = arena->block;
     block->size = block_size;
     arena->block = block;
@@ -112,7 +114,9 @@ static void end_temporary_memory(TemporaryMemory temporary)
     }
     arena->used = temporary.used;
     if (arena->block)
+    {
         poison_memory(block_memory(arena->block) + arena->used, arena->block->size - arena->used);
+    }
 }
 
 // A list of numbers that grows in an arena: when it is full, its values move to an array twice
@@ -131,7 +135,9 @@ static void append(Arena *arena, F64List *list, f64 value)
         const u64 capacity = maximum(2 * list->capacity, (u64)1024);
         f64 *values = push_array(arena, f64, capacity);
         if (list->count)
+        {
             memcpy(values, list->values, list->count * sizeof(f64));
+        }
         poison_memory(list->values, list->capacity * sizeof(f64)); // the old array, unused
         list->values = values;
         list->capacity = capacity;
@@ -144,7 +150,9 @@ static Numbers copy_numbers(Arena *arena, const f64 *values, u64 count)
 {
     f64 *copy = push_array(arena, f64, count);
     if (count)
+    {
         memcpy(copy, values, count * sizeof(f64));
+    }
     Numbers numbers = {copy, count};
     return numbers;
 }

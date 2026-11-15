@@ -17,7 +17,9 @@ static u32 choose_option(const char *parameter, const char *text, const char *co
     for (u64 i = 0; i < count; ++i)
     {
         if (same_text(text, names[i]))
+        {
             return (u32)i;
+        }
     }
     fail("%s must be %s%s", parameter, also, names_text(names, count, "or").chars);
     return {};
@@ -35,7 +37,9 @@ static OptionList choose_list(const char *parameter, const TextList *given, cons
         for (u64 i = 0; i < count; ++i)
         {
             if (same_text(text, names[i]))
+            {
                 value = (u32)i;
+            }
         }
         if (value == count)
         {
@@ -77,12 +81,18 @@ static BodyState parse_body_state(const char *text)
     for (const char *at = text; *at;)
     {
         while (is_space(*at))
+        {
             ++at;
+        }
         if (!*at)
+        {
             break;
+        }
         const char *start = at;
         while (*at && !is_space(*at))
+        {
             ++at;
+        }
         const u64 length = (u64)(at - start);
         if (word_count == array_count(words) || length >= sizeof(words[0]))
         {
@@ -180,7 +190,9 @@ static BodyState parse_body_state(const char *text)
             {
                 char *plus = strchr(need, '+');
                 if (plus)
+                {
                     *plus = 0;
+                }
                 if (same_text(need, "hot"))
                 {
                     state.when_hot = true;
@@ -317,7 +329,9 @@ static ModelOptions resolve_options(const Parameters *pars)
         find_cue_kind("deb_breeding_start", pars->deb_breeding_start, true);
         find_cue_kind("deb_breeding_end", pars->deb_breeding_end, false);
         if (failed())
+        {
             return {};
+        }
     }
     opts.behaviour_active = (BehaviourActive)choose_option("behaviour_active", pars->behaviour_active,
                                                            behaviour_active_names, BehaviourActive_count, "");
@@ -370,12 +384,12 @@ static ModelOptions resolve_options(const Parameters *pars)
         }
     }
     // and those that are fractions, 0 to 1
+    // clang-format would wrap the list
+    // clang-format off
 #define FRACTION_PARAMETERS(X)                                                                                         \
-    X(solar_absorptivity)                                                                                              \
-    X(longwave_absorptivity)                                                                                           \
-    X(longwave_emissivity)                                                                                             \
-    X(ground_emissivity) X(view_factor) X(skin_wet_fraction) X(eyes_area_fraction) X(submerged_fraction)               \
-        X(water_depth_fraction)
+    X(solar_absorptivity) X(longwave_absorptivity) X(longwave_emissivity) X(ground_emissivity) X(view_factor)          \
+    X(skin_wet_fraction) X(eyes_area_fraction) X(submerged_fraction) X(water_depth_fraction)
+    // clang-format on
 #define FRACTION_VALUE(name) pars->name,
 #define FRACTION_NAME(name) #name,
     const f64 fraction_values[] = {FRACTION_PARAMETERS(FRACTION_VALUE)};
@@ -472,7 +486,9 @@ static ModelOptions resolve_options(const Parameters *pars)
     for (u64 i = 0; i < opts.body_state_count; ++i)
     {
         if (same_text(opts.body_states[i].name, "pressed"))
+        {
             opts.pressed_body_state = i;
+        }
     }
     if (opts.pressed_body_state == opts.body_state_count)
     {
@@ -487,11 +503,15 @@ static ModelOptions resolve_options(const Parameters *pars)
     for (u64 i = 0; i < opts.body_state_count; ++i)
     {
         if (same_text(opts.body_states[i].name, pars->body_state))
+        {
             opts.body_state = i;
+        }
         if (used < sizeof(names.chars))
+        {
             used += (u64)maximum(snprintf(names.chars + used, sizeof(names.chars) - used, "%s%s", i ? ", " : "",
                                           opts.body_states[i].name),
                                  0);
+        }
     }
     if (opts.body_state == opts.body_state_count)
     {
@@ -500,6 +520,8 @@ static ModelOptions resolve_options(const Parameters *pars)
     }
     // a failed choice above left a zero value: return the zero stub
     if (failed())
+    {
         return {};
+    }
     return opts;
 }

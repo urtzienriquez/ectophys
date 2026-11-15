@@ -20,7 +20,9 @@ static bool read_entire_file(const char *path, Arena *arena, const char **conten
 {
     FILE *file = fopen(path, "rb");
     if (!file)
+    {
         return false;
+    }
     const char *chars = 0;
     u64 length = 0;
     bool ok = false;
@@ -39,7 +41,9 @@ static bool read_entire_file(const char *path, Arena *arena, const char **conten
         char block[1 << 16];
         u64 read = 0;
         while ((read = fread(block, 1, sizeof(block), file)) > 0)
+        {
             append_part(&text, block, read);
+        }
         chars = text.chars;
         length = text.length;
         ok = !ferror(file);
@@ -57,7 +61,9 @@ static const char *end_of_line(const char *line, const char *text_end, const cha
 {
     const char *end = (const char *)memchr(line, '\n', (u64)(text_end - line));
     if (!end)
+    {
         end = text_end;
+    }
     *next = end < text_end ? end + 1 : text_end;
     return end;
 }
@@ -80,10 +86,14 @@ static bool read_content_lines(const char *path, Arena *arena, ContentLines *lin
     const char *text = 0;
     u64 size = 0;
     if (!read_entire_file(path, arena, &text, &size))
+    {
         return false;
+    }
     u64 most = 1; // a line per line end, and the last
     for (u64 i = 0; i < size; ++i)
+    {
         most += text[i] == '\n';
+    }
     *lines = {push_array(arena, ContentLine, most), 0};
     const char *at = text, *const text_end = text + size;
     for (s32 number = 1; at < text_end; ++number)
@@ -93,10 +103,14 @@ static bool read_content_lines(const char *path, Arena *arena, ContentLines *lin
         char *line = (char *)copy_part(arena, start, (u64)(end - start));
         char *comment = strchr(line, '#');
         if (comment)
+        {
             *comment = 0;
+        }
         const char *content = trimmed(arena, line);
         if (content[0])
+        {
             lines->lines[lines->count++] = {content, number};
+        }
     }
     return true;
 }

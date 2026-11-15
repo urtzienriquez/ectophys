@@ -101,13 +101,17 @@ static f64 saturation_vapour_pressure(f64 temperature_C)
 {
     const f64 position = (temperature_C - vapour_pressure_low_C) / vapour_pressure_piece_C;
     if (!(position >= 0.0 && position < vapour_pressure_pieces)) // outside -60 to 80 C, or NaN
+    {
         return goff_gratch_vapour_pressure(temperature_C);
+    }
     const s32 piece = (s32)position;
     const f64 scaled = 2.0 * (position - piece) - 1.0;
     const f64 *coefficients = vapour_pressure_coefficients[piece];
     f64 y = coefficients[vapour_pressure_degree];
     for (s32 i = vapour_pressure_degree - 1; i >= 0; --i)
+    {
         y = y * scaled + coefficients[i];
+    }
     return exp(y);
 }
 

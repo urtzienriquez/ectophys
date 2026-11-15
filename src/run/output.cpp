@@ -35,7 +35,9 @@ static void add_cell(ColumnSink *out, const char *name, ColumnKind kind, f64 cel
         header->columns[header->column_count++] = name;
     }
     if (out->row_into)
+    {
         append(out->row_into->arena, &out->row_into->cells, cell);
+    }
 }
 static void add_column(ColumnSink *out, const char *name, f64 value)
 {
@@ -76,9 +78,13 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     add_column(out, "eggs", state->eggs_laid);
     add_column(out, "clutches", state->clutches_laid);
     if (continuous_reproduction(budget))
+    {
         add_column(out, "reproduction_released_J", state->reproduction_released_J);
+    }
     if (has_batch(budget))
+    {
         add_column(out, "batch_J", state->batch_J);
+    }
     if (is_viviparous(budget))
     {
         add_column(out, "pregnant", state->pregnant ? 1.0 : 0.0);
@@ -120,7 +126,9 @@ static NodeColumns node_columns(const LifeCycle *cycle)
 {
     NodeColumns columns = {};
     for (u64 i = 0; i < parameter_set_count(cycle); ++i)
+    {
         add_node_columns(parameter_set(cycle, i), &columns);
+    }
     return columns;
 }
 
@@ -168,7 +176,9 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
         add_column(out, "core_to_shell_W", fluxes->core_to_shell_W);
     }
     if (nodes && (nodes->shell || nodes->blood))
+    {
         add_column(out, nodes->shell ? "blood_to_shell_W" : "blood_to_skin_W", fluxes->blood_to_shell_W);
+    }
     if (nodes && nodes->limbs)
     {
         add_column(out, "temperature_limbs_C", fluxes->temperature_limbs_C);
@@ -222,11 +232,17 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
         deb_columns(deb, out);
     }
     if (life && life->has_stage_column)
+    {
         add_text_column(out, "life_stage", life->stage);
+    }
     if (life && life->has_period_column)
+    {
         add_text_column(out, "period", life->period);
+    }
     if (!behaviour)
+    {
         return;
+    }
     const Choice *choice = behaviour->choice;
     const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
     const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
@@ -322,23 +338,33 @@ static void add_behaviour_info(SimulationResult *result, const BehaviourCounts *
                                const Microclimate *climate)
 {
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
         add_info(result, hours_names[kind], number_text(counts->hours_by_kind[kind]).chars);
+    }
     add_info(result, "hours_active", number_text(counts->hours_active).chars);
     add_info(result, "place_changes", integer_text(counts->place_changes).chars);
     add_info(result, "predictions", integer_text(predictions).chars);
     if (climate_has_water(climate))
+    {
         add_info(result, "hours_dry_bed", number_text(counts->hours_dry_bed).chars);
+    }
     if (climate->water_ice_m.count > 0)
+    {
         add_info(result, "hours_waiting_ice", number_text(counts->hours_waiting_ice).chars);
+    }
 }
 
 static void add_budget_info(SimulationResult *result, const EnergyBudget *budget, const DebState *state)
 {
     if (!budget)
+    {
         return;
+    }
     add_info(result, "deb_E_0", number_text(budget->egg_reserve_J).chars);
     add_info(result, "deb_eggs", number_text(state->eggs_laid).chars);
     add_info(result, "deb_clutches", number_text(state->clutches_laid).chars);
     if (continuous_reproduction(budget))
+    {
         add_info(result, "deb_reproduction_released_J", number_text(state->reproduction_released_J).chars);
+    }
 }

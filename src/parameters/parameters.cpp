@@ -12,8 +12,12 @@
 static bool is_blank(const char *text)
 {
     for (; *text; ++text)
+    {
         if (!is_space(*text))
+        {
             return false;
+        }
+    }
     return true;
 }
 
@@ -35,7 +39,9 @@ static f64 to_number(const char *key, const char *value, bool infinite_allowed)
 {
     f64 number = 0.0;
     if (read_decimal(value, infinite_allowed, &number))
+    {
         return number;
+    }
     fail("parameter %s: not a number: %s", key, value);
     return {};
 }
@@ -43,9 +49,13 @@ static f64 to_number(const char *key, const char *value, bool infinite_allowed)
 static bool to_bool(const char *key, const char *value)
 {
     if (same_text(value, "true") || same_text(value, "TRUE") || same_text(value, "1") || same_text(value, "yes"))
+    {
         return true;
+    }
     if (same_text(value, "false") || same_text(value, "FALSE") || same_text(value, "0") || same_text(value, "no"))
+    {
         return false;
+    }
     fail("parameter %s: not true/false: %s", key, value);
     return {};
 }
@@ -56,7 +66,9 @@ static Numbers to_numbers(const char *key, const char *value, Arena *arena)
     const TextList items = split_text(arena, value, ',');
     f64 *values = push_array(arena, f64, items.count);
     for (u64 item_index = 0; item_index < items.count; ++item_index)
+    {
         values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), false);
+    }
     Numbers numbers = {values, items.count};
     return numbers;
 }
@@ -71,7 +83,9 @@ static TextList to_texts(const char *value, Arena *arena)
     {
         const char *name = trimmed(arena, items.texts[item_index]);
         if (name[0])
+        {
             texts[count++] = name;
+        }
     }
     TextList list = {texts, count};
     return list;
@@ -83,7 +97,9 @@ static void append_texts(TextBuilder *out, const TextList *list)
     for (u64 i = 0; i < list->count; ++i)
     {
         if (i)
+        {
             append_text(out, ", ");
+        }
         append_text(out, list->texts[i]);
     }
 }
@@ -92,7 +108,9 @@ static void append_numbers(TextBuilder *out, const Numbers *list)
     for (u64 i = 0; i < list->count; ++i)
     {
         if (i)
+        {
             append_text(out, ", ");
+        }
         append_text(out, number_text(list->values[i]).chars);
     }
 }
@@ -222,7 +240,9 @@ static void set_deb(Parameters *pars, const char *, const char *value, Arena *ar
 {
     pars->deb = !same_text(value, "none");
     if (pars->deb)
+    {
         pars->deb_model = copy_text(arena, value);
+    }
 }
 
 static void get_deb(const Parameters *pars, TextBuilder *out)
@@ -303,7 +323,9 @@ static const ParameterEntry *find_entry(const char *key)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
         if (same_text(entry->name, key))
+        {
             return entry;
+        }
     }
     return 0;
 }
@@ -415,18 +437,24 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
     {
         const ParameterEntry *entry = &entry_table[entry_index];
         if (!compared(entry->name))
+        {
             continue;
+        }
         if (entry->same)
         {
             if (!entry->same(a, b))
+            {
                 different = entry->name;
+            }
             continue;
         }
         TextBuilder value_a = make_text_builder(&arena), value_b = make_text_builder(&arena);
         entry->get(a, &value_a);
         entry->get(b, &value_b);
         if (!same_text(value_a.chars, value_b.chars))
+        {
             different = entry->name;
+        }
     }
     free_arena(&arena);
     return different;

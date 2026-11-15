@@ -28,14 +28,22 @@ static f64 posture_code(Orientation orientation)
     switch (orientation)
     {
         case Orientation_average:
+        {
             return 0.0;
+        }
         case Orientation_normal_to_sun:
+        {
             return 1.0;
+        }
         case Orientation_parallel_to_sun:
+        {
             return 2.0;
+        }
         case Orientation_count:
+        {
             assert(false && "not an orientation");
             break;
+        }
     }
     return 0.0;
 }

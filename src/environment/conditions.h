@@ -149,8 +149,12 @@ struct EnvironmentColumns
 static const EnvironmentColumn *given_column(const EnvironmentColumns *given, const char *name)
 {
     for (u64 i = 0; i < given->count; ++i)
+    {
         if (same_text(given->columns[i].name, name))
+        {
             return &given->columns[i];
+        }
+    }
     return 0;
 }
 // the column of the name, added (empty) if it is not there yet (0 when there is no room; the
@@ -158,8 +162,12 @@ static const EnvironmentColumn *given_column(const EnvironmentColumns *given, co
 static EnvironmentColumn *named_column(EnvironmentColumns *given, const char *name)
 {
     for (u64 i = 0; i < given->count; ++i)
+    {
         if (same_text(given->columns[i].name, name))
+        {
             return &given->columns[i];
+        }
+    }
     if (given->count == array_count(given->columns))
     {
         fail("at most %d columns", (s32)array_count(given->columns));

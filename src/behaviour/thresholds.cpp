@@ -69,7 +69,9 @@ static Choice retreat_by_soil_temperature(Decision *decision, u64 hour)
         }
     }
     if (is_explaining(decision) && !found)
+    {
         note(decision, "  none is within: the deepest, %s", choice_words(decision, &choice).chars);
+    }
     return choice;
 }
 
@@ -118,12 +120,16 @@ static Choice underground_or(ThresholdHour *threshold_hour, const Choice *at_sur
     if (threshold_hour->can_burrow)
     {
         if (is_explaining(decision))
+        {
             note(decision, "it goes underground");
+        }
         return shelter_choice(decision, threshold_hour->hour_state);
     }
     if (is_explaining(decision))
+    {
         note(decision, "it would go underground, but has no retreats: it stays at %s",
              choice_words(decision, at_surface).chars);
+    }
     return *at_surface;
 }
 
@@ -144,11 +150,15 @@ static Choice least_shade(ThresholdHour *threshold_hour, const Posture *posture,
         const f64 steps = ceil((shade - shade_min) / step - 1e-9);
         shade = minimum(shade_max, shade_min + step * steps);
         if (shade < shade_max && steady_excess(&excess, shade) > 0.0)
+        {
             shade = minimum(shade_max, shade + step);
+        }
         // Brent's root is only within its tolerance, so the step below can be enough too: the
         // least shade on the steps that keeps T_ss at the target
         else if (steps >= 1.0 && steady_excess(&excess, shade_min + step * (steps - 1.0)) <= 0.0)
+        {
             shade = shade_min + step * (steps - 1.0);
+        }
     }
     const Choice choice = surface_choice(shade, posture);
     if (is_explaining(decision))
@@ -166,16 +176,20 @@ static f64 predict_steady_in_open(ThresholdHour *threshold_hour)
 {
     Decision *decision = threshold_hour->decision;
     if (!threshold_hour->kept_cold_posture)
+    {
         return threshold_hour->steady_at_start_C;
+    }
     if (isnan(threshold_hour->steady_in_open_C))
     {
         decision->step = "open, usual posture";
         threshold_hour->steady_in_open_C =
             steady_temperature(decision, threshold_hour->hour_state, &threshold_hour->open_choice);
         if (is_explaining(decision))
+        {
             note(decision, "  in the open in the posture of the parameters, %s: T_ss %s",
                  choice_words(decision, &threshold_hour->open_choice).chars,
                  degrees_text(threshold_hour->steady_in_open_C).chars);
+        }
     }
     return threshold_hour->steady_in_open_C;
 }
@@ -185,20 +199,27 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
 {
     Decision *decision = threshold_hour->decision;
     if (threshold_hour->kept_cold_posture)
+    {
         return threshold_hour->start_choice.posture;
+    }
     Posture posture = threshold_hour->usual;
     if (threshold_hour->orientable)
+    {
         posture.orientation = Orientation_normal_to_sun;
+    }
     const Conditions conditions = conditions_at(decision->habitat, decision->cache, &threshold_hour->open_choice.place,
                                                 threshold_hour->hour_state->conditions_time_s);
     const bool pressed = conditions.temperature_substrate_C > threshold_hour->steady_at_start_C;
     if (pressed)
+    {
         posture.body_state = decision->animal->options.pressed_body_state;
+    }
     if (is_explaining(decision))
     {
         const char *turns = threshold_hour->orientable ? "it turns normal to the sun"
                                                        : "the orientation does not matter (silhouette = zenith)";
         if (pressed)
+        {
             note(decision,
                  "  too cold: %s; the ground, %s, is warmer than T_ss: pressed against it (body state pressed, "
                  "contact x %s)",
@@ -206,9 +227,12 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
                  decimal_text(
                      decision->animal->options.body_states[decision->animal->options.pressed_body_state].contact, 2)
                      .chars);
+        }
         else
+        {
             note(decision, "  too cold: %s; the ground, %s, is not warmer than T_ss: not pressed against it", turns,
                  degrees_text(conditions.temperature_substrate_C).chars);
+        }
     }
     return posture;
 }
@@ -221,7 +245,9 @@ static f64 facing_temperature(ThresholdHour *threshold_hour, const Choice *facin
                                 ? threshold_hour->steady_at_start_C
                                 : steady_temperature(decision, threshold_hour->hour_state, facing);
     if (is_explaining(decision))
+    {
         note(decision, "  %s: T_ss %s", choice_words(decision, facing).chars, degrees_text(temperature).chars);
+    }
     return temperature;
 }
 
@@ -250,7 +276,9 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
                  stays ? ", below T_RB_min: it stays underground" : ", at least T_RB_min: it may come out");
         }
         if (stays)
+        {
             return shelter_choice(decision, hour_state);
+        }
     }
     else if (is_explaining(decision))
     {
@@ -270,19 +298,25 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
                             : "");
     }
     if (can_burrow && !active_period)
+    {
         return shelter_choice(decision, hour_state);
+    }
     // 2b. NicheMapR's satiation: underground unless T_b has reached T_pref and T_RB_min
     if (can_burrow && decision->memory->satiated &&
         (hour_state->temperature_core_C < pars->temperature_preferred_C ||
          hour_state->temperature_core_C < pars->temperature_emergence_min_C))
     {
         if (is_explaining(decision))
+        {
             note(decision, "2b. satiated, and its body below T_pref or T_RB_min: it goes underground");
+        }
         return shelter_choice(decision, hour_state);
     }
     if (is_explaining(decision) && decision->memory->satiated)
+    {
         note(decision,
              "2b. satiated, but its body has reached T_pref and T_RB_min: it thermoregulates without foraging");
+    }
 
     // 3. at the surface, in the open
     const Microclimate *climate = decision->habitat->microclimate;
@@ -315,17 +349,23 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         // sun below the horizon: stay within T_B_min to VT_max; too hot, underground; too cold,
         // normal to the sun, then the least shade (less cold sky) reaching T_B_min, else underground
         if (is_explaining(decision))
+        {
             note(decision, "4. the sun is at or below the horizon: it stays between T_B_min and VT_max");
+        }
         if (at_start >= pars->temperature_voluntary_max_C)
         {
             if (is_explaining(decision))
+            {
                 note(decision, "  T_ss is at least VT_max: too hot");
+            }
             return underground_or(&hour, &start);
         }
         if (at_start >= basking)
         {
             if (is_explaining(decision))
+            {
                 note(decision, "  T_ss is between T_B_min and VT_max: it stays at the start");
+            }
             return start;
         }
         const Posture facing = cold_posture(&hour);
@@ -334,7 +374,9 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         if (facing_open_temperature >= basking)
         {
             if (is_explaining(decision))
+            {
                 note(decision, "  at least T_B_min: it takes it");
+            }
             return facing_open;
         }
         if (shade_max > shade_min)
@@ -350,19 +392,27 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
                      decimal_text(shade_max, 1).chars, degrees_text(basking - at_maximum).chars);
             }
             if (at_maximum <= 0.0)
+            {
                 return least_shade(&hour, &facing, true, basking, basking - facing_open_temperature, at_maximum);
+            }
             if (is_explaining(decision))
+            {
                 note(decision, "  even the maximum shade leaves it below T_B_min");
+            }
             return underground_or(&hour, &most_shaded);
         }
         if (is_explaining(decision))
+        {
             note(decision, "  below T_B_min, and the shade cannot change this hour");
+        }
         return underground_or(&hour, &facing_open);
     }
 
     // sun above the horizon: stay within T_B_min (basking below VT_min) to T_pref
     if (is_explaining(decision))
+    {
         note(decision, "4. the sun is above the horizon: it stays between T_B_min and T_pref (basking below VT_min)");
+    }
     if (at_start >= basking && at_start <= pars->temperature_preferred_C)
     {
         if (is_explaining(decision))
@@ -376,7 +426,9 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     {
         // too hot: parallel to the sun (above VT_max, not from the cold posture), then shade
         if (is_explaining(decision))
+        {
             note(decision, "  T_ss is above T_pref: too hot");
+        }
         const f64 steady_open_C = predict_steady_in_open(&hour);
         if (kept_cold_posture && steady_open_C <= pars->temperature_preferred_C)
         { // as NicheMapR: back to the usual posture, one step of shade
@@ -405,7 +457,9 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
                                                                            : ", still above T_pref");
             }
             if (temperature_steady_C <= pars->temperature_preferred_C)
+            {
                 return parallel;
+            }
         }
         if (shade_max > shade_min)
         {
@@ -413,8 +467,10 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
             decision->step = "maximum shade";
             const f64 at_maximum = steady_temperature(decision, hour_state, &most_shade);
             if (is_explaining(decision))
+            {
                 note(decision, "  at the maximum shade, %s: T_ss %s", choice_words(decision, &most_shade).chars,
                      degrees_text(at_maximum).chars);
+            }
             if (at_maximum <= pars->temperature_preferred_C)
             {
                 return least_shade(&hour, &usual, false, pars->temperature_preferred_C,
@@ -425,18 +481,24 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
             if (at_maximum <= pars->temperature_voluntary_max_C)
             {
                 if (is_explaining(decision))
+                {
                     note(decision,
                          "  above T_pref but at most VT_max: it tolerates it at the maximum shade (NicheMapR raises "
                          "TPREF up to TMAXPR)");
+                }
                 return most_shade;
             }
             if (is_explaining(decision))
+            {
                 note(decision, "  above VT_max even at the maximum shade");
+            }
         }
         else if (steady_open_C <= pars->temperature_voluntary_max_C)
         {
             if (is_explaining(decision))
+            {
                 note(decision, "  the shade cannot change this hour, and T_ss is at most VT_max: it stays in the open");
+            }
             return open;
         }
         else if (is_explaining(decision))
@@ -448,13 +510,17 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     }
     // too cold: normal to the sun (and pressed against warmer ground), else underground
     if (is_explaining(decision))
+    {
         note(decision, "  T_ss is below T_B_min: too cold");
+    }
     const Posture cold_facing = cold_posture(&hour);
     const Choice facing = surface_choice(shade_min, &cold_facing);
     if (!same_posture(&facing.posture, &start.posture) && facing_temperature(&hour, &facing) >= basking)
     {
         if (is_explaining(decision))
+        {
             note(decision, "  at least T_B_min: it takes it, basking");
+        }
         return facing;
     }
     if (is_explaining(decision))

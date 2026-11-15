@@ -33,8 +33,10 @@ static LongText joined_words(const TextList *words)
     }
     u64 used = 0;
     for (u64 i = 0; i < words->count && used < sizeof(text.chars); ++i)
+    {
         used += (u64)maximum(
             snprintf(text.chars + used, sizeof(text.chars) - used, "%s%s", i ? ", " : "", words->texts[i]), 0);
+    }
     return text;
 }
 
@@ -46,36 +48,52 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
     switch (microhabitat->kind)
     {
         case MicrohabitatKind_surface:
+        {
             used = (u64)snprintf(text.chars, sizeof(text.chars), "the surface at %.1f%% shade",
                                  choice->place.shade_percent);
             break;
+        }
         case MicrohabitatKind_retreat:
+        {
             used = (u64)snprintf(text.chars, sizeof(text.chars), "a retreat %g cm deep under %s ground",
                                  climate->depths_cm.values[microhabitat->soil_depth_index],
                                  microhabitat->shaded_ground ? "shaded" : "open");
             break;
+        }
         case MicrohabitatKind_water:
+        {
             used = (u64)snprintf(text.chars, sizeof(text.chars), "the water at depth fraction %.3f",
                                  choice->place.water_depth_fraction);
             break;
+        }
         case MicrohabitatKind_count:
+        {
             assert(false && "not a microhabitat");
             break;
+        }
     }
     const char *orientation = "";
     switch (choice->posture.orientation)
     {
         case Orientation_average:
+        {
             break;
+        }
         case Orientation_normal_to_sun:
+        {
             orientation = ", normal to the sun";
             break;
+        }
         case Orientation_parallel_to_sun:
+        {
             orientation = ", parallel to the sun";
             break;
+        }
         case Orientation_count:
+        {
             assert(false && "not an orientation");
             break;
+        }
     }
     const char *state = "";
     if (choice->posture.body_state != 0)
@@ -84,7 +102,9 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
         state = opts->body_states[choice->posture.body_state].name;
     }
     if (used < sizeof(text.chars))
+    {
         snprintf(text.chars + used, sizeof(text.chars) - used, "%s%s%s", orientation, state[0] ? ", " : "", state);
+    }
     return text;
 }
 
@@ -108,7 +128,9 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
     // soil surface); behaviour, which moves the animal, has every surface place on the soil surface
     const u64 substrate = substrate_depth_index(pars);
     if (failed())
+    {
         return {};
+    }
     if ((pars->thermoregulation || pars->hydroregulation) && substrate != 0)
     {
         fail("with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)");
@@ -119,9 +141,13 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
     rules.default_choice.place.water_depth_fraction = pars->water_depth_fraction;
     rules.default_choice.posture = animal->default_posture;
     if (rules.default_choice.place.microhabitat.kind == MicrohabitatKind_surface)
+    {
         check_shade(climate, pars->shade_percent);
+    }
     if (failed())
+    {
         return {};
+    }
 
     const Numbers *range = &pars->water_depth_range;
     if (range->count != 2 ||
@@ -193,7 +219,9 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         {
             const RetreatGround ground = (RetreatGround)animal->options.retreat_ground.values[ground_index];
             if (ground == RetreatGround_shaded && !shaded_ground_available(climate))
+            {
                 return {};
+            }
             Microhabitat retreat = {};
             retreat.kind = MicrohabitatKind_retreat;
             retreat.shaded_ground = ground == RetreatGround_shaded;
@@ -218,7 +246,9 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
                 return {};
             }
             for (u64 i = 0; i < rules.retreat_count; ++i)
+            {
                 rules.refuges[rules.refuge_count++] = rules.retreats[i];
+            }
         }
         else
         {
@@ -288,7 +318,9 @@ static Choice refuge_choice(Decision *decision, const Microhabitat *refuge, bool
         }
     }
     if (refuge->kind == MicrohabitatKind_water)
+    {
         choice.place.water_depth_fraction = decision->animal->parameters.water_depth_fraction;
+    }
     return choice;
 }
 
@@ -304,7 +336,9 @@ static Choice water_choice(Decision *decision, f64 depth_fraction)
 static bool is_available(Decision *decision, const HourState *hour_state, const Choice *choice)
 {
     if (choice->place.microhabitat.kind != MicrohabitatKind_water)
+    {
         return true;
+    }
     return pond_has_water(decision->habitat->microclimate, hour_state->index) &&
            !blocked_by_ice(decision->animal, decision->habitat->microclimate, hour_state->index, &hour_state->current,
                            choice);
@@ -314,10 +348,14 @@ static bool is_available(Decision *decision, const HourState *hour_state, const 
 static void record_option(Decision *decision, const PredictedChoice *option)
 {
     if (!is_explaining(decision))
+    {
         return;
+    }
     BehaviourExplanation *explanation = decision->memory->explanation;
     if (explanation->option_count < array_count(explanation->options))
+    {
         explanation->options[explanation->option_count++] = {*option, decision->step};
+    }
 }
 
 static PredictedChoice predict_option(Decision *decision, const HourState *hour_state, const Choice *choice)
@@ -408,26 +446,40 @@ static LongText option_verdict(Decision *decision, const PredictedChoice *option
     if (meets_targets(option))
     {
         if (option->temperature_shortfall_C > 0.0)
+        {
             snprintf(rest, room, ": meets the targets (within the %g C tolerance)", thermal_tolerance_C);
+        }
         else
+        {
             snprintf(rest, room, ": meets the targets");
+        }
         return text;
     }
     char thermal[64] = {}, hydric[64] = {};
     const bool misses_temperature = option->temperature_shortfall_C > 0.0,
                misses_water = option->hydration_shortfall > 0.0;
     if (misses_temperature)
+    {
         snprintf(thermal, sizeof(thermal), "%s %s C",
                  option->temperature_predicted_C > decision->rules->target_high_C ? "too hot by" : "too cold by",
                  decimal_text(option->temperature_shortfall_C, 2).chars);
+    }
     if (misses_water)
+    {
         snprintf(hydric, sizeof(hydric), "short of water by %s", decimal_text(option->hydration_shortfall, 4).chars);
+    }
     if (!misses_temperature && !misses_water) // NaN
+    {
         snprintf(rest, room, ": not a number");
+    }
     else if (misses_temperature && misses_water)
+    {
         snprintf(rest, room, ": %s and %s", thermal, hydric);
+    }
     else
+    {
         snprintf(rest, room, ": %s", misses_temperature ? thermal : hydric);
+    }
     return text;
 }
 
@@ -435,9 +487,13 @@ static LongText option_verdict(Decision *decision, const PredictedChoice *option
 static ActivePeriod period_of_hour(const Microclimate *climate, u64 hour)
 {
     if (climate->solar_global_W_m2.values[hour] <= 0.0)
+    {
         return ActivePeriod_night;
+    }
     if (climate->zenith_deg.values[hour] >= 90.0)
+    {
         return ActivePeriod_twilight;
+    }
     return ActivePeriod_day;
 }
 
@@ -459,7 +515,9 @@ static bool is_better(Decision *decision, const PredictedChoice *a, const Predic
     const f64 a1 = hydration_first ? a->hydration_shortfall : a->temperature_shortfall_C;
     const f64 b1 = hydration_first ? b->hydration_shortfall : b->temperature_shortfall_C;
     if (fabs(a1 - b1) > tie1)
+    {
         return a1 < b1;
+    }
     const f64 a2 = hydration_first ? a->temperature_shortfall_C : a->hydration_shortfall;
     const f64 b2 = hydration_first ? b->temperature_shortfall_C : b->hydration_shortfall;
     return a2 < b2 - tie2;
@@ -471,7 +529,9 @@ static const PredictedChoice *predicted_before(const OptionSearch *search, const
     for (u64 i = 0; i < search->predicted_count; ++i)
     {
         if (same_choice(&search->predicted[i].choice, choice))
+        {
             return &search->predicted[i];
+        }
     }
     return 0;
 }
@@ -493,7 +553,9 @@ static bool consider_choice(Decision *decision, OptionSearch *search, const Hour
     {
         option = predict_option(decision, hour_state, choice);
         if (search->predicted_count < array_count(search->predicted))
+        {
             search->predicted[search->predicted_count++] = option;
+        }
     }
     if (!search->have_best || is_better(decision, &option, &search->best))
     {
@@ -506,7 +568,9 @@ static bool consider_choice(Decision *decision, OptionSearch *search, const Hour
         search->have_current = true;
     }
     if (result)
+    {
         *result = option;
+    }
     return meets_targets(&option);
 }
 
@@ -515,7 +579,9 @@ static Choice best_or_current(Decision *decision, const OptionSearch *search, co
     if (!search->have_best)
     {
         if (is_explaining(decision))
+        {
             note(decision, "no option was predicted: it stays where it is");
+        }
         return hour_state->current;
     }
     const char *first = regulation_priority_names[decision->animal->options.regulation_priority];
@@ -552,14 +618,18 @@ static bool try_refuge(Decision *decision, OptionSearch *search, const HourState
     if (!is_available(decision, hour_state, choice))
     {
         if (is_explaining(decision))
+        {
             note(decision, "  %s: not available (the pond is dry, or under ice)", choice_words(decision, choice).chars);
+        }
         return false;
     }
     PredictedChoice option = {};
     const bool meets = consider_choice(decision, search, hour_state, choice, &option);
     if (is_explaining(decision))
+    {
         note(decision, "  %s: %s%s", choice_words(decision, choice).chars, option_verdict(decision, &option).chars,
              meets ? ": it takes it" : "");
+    }
     return meets;
 }
 
@@ -578,7 +648,9 @@ static RankedRefuge rank_refuge(Decision *decision, OptionSearch *search, const 
     f64 potential = conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s)
                         .soil_water_potential_J_kg;
     if (isnan(potential))
+    {
         potential = -INFINITY;
+    }
     const f64 outside = maximum(maximum(lowest - temperature_C, 0.0), temperature_C - highest);
     if (is_explaining(decision))
     {
@@ -596,7 +668,9 @@ static RankedRefuge rank_refuge(Decision *decision, OptionSearch *search, const 
 static bool wetter(const RankedRefuge *a, const RankedRefuge *b)
 {
     if (fabs(a->outside_C - b->outside_C) > thermal_tie_C)
+    {
         return a->outside_C < b->outside_C;
+    }
     return a->potential_J_kg > b->potential_J_kg + wettest_tie_J_kg;
 }
 
@@ -604,7 +678,9 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
                            bool usual_first, Choice *chosen)
 {
     if (is_explaining(decision) && decision->rules->refuge_count == 0)
+    {
         note(decision, "it has no refuges (refuges is empty)");
+    }
     // its usual place first, when that is a shelter
     const bool usual_shelter_first =
         usual_first && decision->rules->default_choice.place.microhabitat.kind != MicrohabitatKind_surface;
@@ -637,7 +713,9 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
                 }
             }
             if (is_explaining(decision) && decision->rules->refuge_count > 0)
+            {
                 note(decision, "no refuge meets the targets");
+            }
             return false;
         }
         case BehaviourShelter_wettest:
@@ -656,10 +734,14 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
                 const Microhabitat *refuge = &decision->rules->refuges[refuge_index];
                 const Choice choice = refuge_choice(decision, refuge, dry);
                 if (is_available(decision, hour_state, &choice))
+                {
                     candidates[place_count++] = choice;
+                }
             }
             if (place_count == 0)
+            {
                 return false;
+            }
             const f64 lowest = decision->animal->parameters.temperature_critical_min_C,
                       highest = decision->animal->parameters.temperature_critical_max_C;
             decision->step = "refuge (wettest)";
@@ -678,7 +760,9 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
             {
                 const RankedRefuge ranked = rank_refuge(decision, search, hour_state, &candidates[i], lowest, highest);
                 if (wetter(&ranked, &best))
+                {
                     best = ranked;
+                }
                 if (same_choice(&candidates[i], &hour_state->current))
                 {
                     current = ranked;
@@ -697,17 +781,23 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
             return true;
         }
         case BehaviourShelter_thresholds:
+        {
             if (decision->rules->retreat_count == 0)
             {
                 if (is_explaining(decision))
+                {
                     note(decision, "shelter (behaviour_shelter = thresholds): it has no retreats");
+                }
                 return false;
             }
             *chosen = retreat_by_soil_temperature(decision, hour_state->index);
             return true;
+        }
         case BehaviourShelter_count:
+        {
             assert(false && "not a behaviour_shelter value");
             break;
+        }
     }
     return false;
 }
@@ -717,7 +807,9 @@ static Choice shelter_choice(Decision *decision, const HourState *hour_state)
     OptionSearch search = {};
     Choice chosen = {};
     if (choose_shelter(decision, &search, hour_state, false, false, &chosen))
+    {
         return chosen;
+    }
     return best_or_current(decision, &search, hour_state);
 }
 
@@ -735,9 +827,13 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     hour_state.hydration = body_mass_kg / decision->animal->standard_mass_kg;
     // hysteresis: theta_resume from when theta falls below theta_min until it is back there
     if (hour_state.hydration < decision->animal->parameters.hydration_voluntary_min)
+    {
         decision->memory->recovering = true;
+    }
     if (hour_state.hydration >= decision->animal->parameters.hydration_resume)
+    {
         decision->memory->recovering = false;
+    }
     hour_state.hydration_target = decision->memory->recovering ? decision->animal->parameters.hydration_resume
                                                                : decision->animal->parameters.hydration_voluntary_min;
     hour_state.current = *current;
@@ -763,13 +859,17 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     if (!decision->animal->parameters.thermoregulation && !decision->animal->parameters.hydroregulation)
     {
         if (is_explaining(decision))
+        {
             note(decision, "without regulation the animal is at its usual place, %s",
                  choice_words(decision, &decision->rules->default_choice).chars);
+        }
         return decision->rules->default_choice;
     }
     if (is_explaining(decision))
+    {
         note(decision, "the period of the hour: %s; active_periods: %s", describe_period(decision, hour).chars,
              joined_words(&decision->animal->parameters.active_periods).chars);
+    }
     if (decision->animal->options.behaviour_active == BehaviourActive_thresholds)
     {
         hour_state.conditions_time_s = time_s;
@@ -792,14 +892,18 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
         if (decision->animal->parameters.hydroregulation)
         {
             if (decision->memory->recovering)
+            {
                 note(decision,
                      "the hydration target: %s (hydration_resume: it fell below hydration_voluntary_min %s and has "
                      "not yet recovered)",
                      decimal_text(hour_state.hydration_target, 3).chars,
                      decimal_text(decision->animal->parameters.hydration_voluntary_min, 3).chars);
+            }
             else
+            {
                 note(decision, "the hydration target: %s (hydration_voluntary_min)",
                      decimal_text(hour_state.hydration_target, 3).chars);
+            }
         }
         note(decision,
              "each option is predicted for the end of the hour, in the conditions of the middle of the hour; the "
@@ -812,13 +916,19 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     if (!in_active_period(decision, hour))
     {
         if (is_explaining(decision))
+        {
             note(decision, "the hour is not in an active period: it shelters");
+        }
         if (choose_shelter(decision, &search, &hour_state, false, true, &chosen))
+        {
             return chosen;
+        }
         return best_or_current(decision, &search, &hour_state); // without refuges: stays
     }
     if (is_explaining(decision))
+    {
         note(decision, "the hour is in an active period");
+    }
 
     // 1. the place of the parameters
     PredictedChoice default_option = {};
@@ -835,7 +945,9 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
                  option_verdict(decision, &default_option).chars, meets ? ": it goes (or stays) there" : "");
         }
         if (meets)
+        {
             return decision->rules->default_choice;
+        }
     }
     else if (is_explaining(decision))
     {
@@ -853,14 +965,20 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
                                ? try_surface_places(decision, &search, &hour_state, usual, &chosen, &dry)
                                : try_water_places(decision, &search, &hour_state, usual, &chosen, &dry);
         if (found)
+        {
             return chosen;
+        }
     }
 
     // 5. shelter
     if (is_explaining(decision))
+    {
         note(decision, "5. no place where it can be active meets the targets: it shelters");
+    }
     if (choose_shelter(decision, &search, &hour_state, dry, false, &chosen))
+    {
         return chosen;
+    }
     return best_or_current(decision, &search, &hour_state);
 }
 
@@ -933,7 +1051,9 @@ static bool take_edge(EdgeSearch *edge_search, const EdgeRange *range, bool hot,
         const f64 value =
             brent_root(range->excess, edge_search, range->lower, at_lower, range->upper, at_upper, range->tolerance);
         if (edge_search->at != value)
+        {
             range->excess(edge_search, value);
+        }
         const bool meets = meets_targets(&edge_search->last);
         if (is_explaining(decision))
         {
@@ -942,7 +1062,9 @@ static bool take_edge(EdgeSearch *edge_search, const EdgeRange *range, bool hot,
                  option_verdict(decision, &edge_search->last).chars, meets ? ": it takes it" : "");
         }
         if (meets)
+        {
             return take_choice(chosen, &edge_search->last.choice);
+        }
     }
     else if (is_explaining(decision))
     {
@@ -955,7 +1077,9 @@ static bool take_edge(EdgeSearch *edge_search, const EdgeRange *range, bool hot,
         if (meets_targets(ends[i]))
         {
             if (is_explaining(decision))
+            {
                 note(decision, "  %s meets the targets: it takes it", end_names[i]);
+            }
             return take_choice(chosen, &ends[i]->choice);
         }
     }
@@ -972,8 +1096,10 @@ static bool stays(Decision *decision, OptionSearch *search, const HourState *hou
     {
         *base_option = *usual;
         if (is_explaining(decision))
+        {
             note(decision, "2. %s, staying: %s is its usual place, predicted in step 1", where,
                  choice_words(decision, base).chars);
+        }
         return false;
     }
     const bool meets = consider_choice(decision, search, hour_state, base, base_option);
@@ -1010,7 +1136,9 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
     decision->step = "2 surface: stay";
     if (stays(decision, search, hour_state, usual, &base, "at the surface",
               at_surface ? "staying where it is, " : "from elsewhere, ", &base_option))
+    {
         return take_choice(chosen, &base);
+    }
     const bool hot = too_hot(decision, &base_option), cold = too_cold(decision, &base_option);
     const bool short_of_water = decision->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0;
     *dry = *dry || short_of_water;
@@ -1022,9 +1150,13 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
     if (orientable)
     {
         if (hot)
+        {
             orientation = Orientation_parallel_to_sun;
+        }
         if (cold)
+        {
             orientation = Orientation_normal_to_sun;
+        }
     }
     const ModelOptions *opts = &decision->animal->options;
     Posture *postures = push_array(decision->memory->arena, Posture, opts->body_state_count + 1);
@@ -1053,17 +1185,23 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
     {
         const Posture *candidate = &postures[k];
         if (same_posture(candidate, &base.posture))
+        {
             continue;
+        }
         tried = true;
         Choice choice = base;
         choice.posture = *candidate;
         PredictedChoice option = {};
         const bool meets = consider_choice(decision, search, hour_state, &choice, &option);
         if (is_explaining(decision))
+        {
             note(decision, "3. a posture, %s: %s%s", choice_words(decision, &choice).chars,
                  option_verdict(decision, &option).chars, meets ? ": it takes it" : "");
+        }
         if (meets)
+        {
             return take_choice(chosen, &choice);
+        }
     }
     if (!tried && is_explaining(decision))
     {
@@ -1110,10 +1248,14 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
     if (is_explaining(decision))
     {
         if (shade_max > shade_min)
+        {
             note(decision, "4. the shade is not tried (neither too hot, too cold nor short of water)");
+        }
         else
+        {
             note(decision, "4. the shade cannot change this hour (minimum and maximum shade %s%%)",
                  decimal_text(shade_min, 1).chars);
+        }
     }
     return false;
 }
@@ -1124,7 +1266,9 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
     if (!pond_has_water(decision->habitat->microclimate, hour_state->index))
     {
         if (is_explaining(decision))
+        {
             note(decision, "2. in the water: the pond is dry");
+        }
         return false;
     }
     const BehaviourRules *rules = decision->rules;
@@ -1133,7 +1277,9 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
                        &water))
     {
         if (is_explaining(decision))
+        {
             note(decision, "2. in the water: ice covers the pond");
+        }
         return false;
     }
     // 2. staying, at its depth within the range (from elsewhere: the usual depth)
@@ -1147,7 +1293,9 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
     decision->step = "2 water: stay";
     if (stays(decision, search, hour_state, usual, &base, "in the water",
               in_water ? "staying where it is, " : "from elsewhere, at its usual depth, ", &base_option))
+    {
         return take_choice(chosen, &base);
+    }
     const bool hot = too_hot(decision, &base_option), cold = too_cold(decision, &base_option);
     *dry = *dry || (decision->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0);
 
@@ -1255,7 +1403,9 @@ static bool settle_choice(const BehaviourRules *rules, const Animal *animal, con
     if (next->place.microhabitat.kind == MicrohabitatKind_water && dry)
     {
         if (animal->options.on_dry_pond == OnDryPond_stop)
+        {
             return false;
+        }
         *next = bed;
         counts->on_dry_bed = true;
     }
@@ -1264,11 +1414,17 @@ static bool settle_choice(const BehaviourRules *rules, const Animal *animal, con
         counts->on_dry_bed = false;
     }
     if (counts->on_dry_bed)
+    {
         counts->hours_dry_bed += hours;
+    }
     // it does not enter a pond under ice (enters_water_under_ice)
     if (blocked_by_ice(animal, climate, hour, current, next))
+    {
         *next = *current;
+    }
     if (blocked_by_ice(animal, climate, hour, next, &rules->default_choice))
+    {
         counts->hours_waiting_ice += hours; // its usual place is the water
+    }
     return true;
 }

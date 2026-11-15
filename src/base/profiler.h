@@ -100,7 +100,9 @@ static f64 profile_timer_frequency()
     const u64 timer_start = read_profile_timer();
     u64 elapsed_ns = 0;
     while (elapsed_ns < 100000000)
+    {
         elapsed_ns = read_clock_ns() - clock_start;
+    }
     return (f64)(read_profile_timer() - timer_start) / (1.0e-9 * (f64)elapsed_ns);
 #else
     return 1.0e9;
@@ -116,12 +118,16 @@ inline void print_profile()
     {
         const ProfileAnchor *anchor = &profile_anchors[anchor_index];
         if (!anchor->elapsed_inclusive)
+        {
             continue;
+        }
         fprintf(stderr, "  %-28s %10s hits %9.2f ms %6.2f%%", anchor->label, count_text(anchor->hit_count).chars,
                 1000.0 * (f64)anchor->elapsed_exclusive / frequency,
                 100.0 * (f64)anchor->elapsed_exclusive / (f64)total);
         if (anchor->elapsed_inclusive != anchor->elapsed_exclusive)
+        {
             fprintf(stderr, "  (%6.2f%% with the blocks inside)", 100.0 * (f64)anchor->elapsed_inclusive / (f64)total);
+        }
         fprintf(stderr, "\n");
     }
 }

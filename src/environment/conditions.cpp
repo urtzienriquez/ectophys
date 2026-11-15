@@ -15,16 +15,24 @@ static void clean_csv_field(char *text)
 {
     u64 kept = 0;
     for (const char *c = text; *c; ++c)
+    {
         if (*c != '"')
+        {
             text[kept++] = *c;
+        }
+    }
     text[kept] = 0;
     u64 first = 0;
     while (text[first] == ' ' || text[first] == '\t' || text[first] == '\r' || text[first] == '\n')
+    {
         ++first;
+    }
     u64 end = kept;
     while (end > first &&
            (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r' || text[end - 1] == '\n'))
+    {
         --end;
+    }
     memmove(text, text + first, end - first);
     text[end - first] = 0;
 }
@@ -43,18 +51,26 @@ static TextList split_csv_line(const char *line, Arena *arena)
         items.texts = texts;
     }
     for (u64 i = 0; i < items.count; ++i)
+    {
         clean_csv_field((char *)items.texts[i]);
+    }
     return items;
 }
 
 static f64 csv_value(const char *text)
 {
     if (!text[0] || same_text(text, "NA") || same_text(text, "NaN") || same_text(text, "nan"))
+    {
         return NAN;
+    }
     if (same_text(text, "Inf") || same_text(text, "inf"))
+    {
         return INFINITY;
+    }
     if (same_text(text, "-Inf") || same_text(text, "-inf"))
+    {
         return -INFINITY;
+    }
     u64 used = 0;
     f64 value = 0.0;
     if (!read_number(text, &value, &used) || used != strlen(text))
@@ -72,7 +88,9 @@ static f64 read_csv_field(const char *begin, const char *end)
     f64 value;
     const std::from_chars_result read = std::from_chars(begin, end, value);
     if (read.ec == std::errc() && read.ptr == end)
+    {
         return value;
+    }
     char text[256];
     const u64 length = (u64)(end - begin);
     if (length >= sizeof(text))
@@ -84,7 +102,9 @@ static f64 read_csv_field(const char *begin, const char *end)
     text[length] = 0;
     u64 quotes = 0;
     for (u64 i = 0; i < length; ++i)
+    {
         quotes += text[i] == '"';
+    }
     if (quotes % 2)
     {
         fail("environment: a field with an unmatched quote (a quoted field may not hold a comma): %s", text);
@@ -135,7 +155,9 @@ static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(co
         const char *name = header.texts[name_index];
         column_of_field[name_index] = 0;
         if (keep && !keep(name))
+        {
             continue;
+        }
         if (given_column(&data, name))
         {
             fail("%s column given twice: %s", what, name);
@@ -143,14 +165,18 @@ static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(co
         }
         EnvironmentColumn *column = named_column(&data, name);
         if (!column)
+        {
             return {};
+        }
         column_of_field[name_index] = &column->list;
     }
     // every kept column sized once, for a row per line left
     u64 line_count = 1;
     for (const char *line_end = at; (line_end = (const char *)memchr(line_end, '\n', (u64)(text_end - line_end)));
          ++line_end)
+    {
         ++line_count;
+    }
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
         F64List *list = column_of_field[name_index];
@@ -165,12 +191,18 @@ static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(co
         const char *field = at;
         const char *end = end_of_line(at, text_end, &at);
         if (end > field && end[-1] == '\r')
+        {
             --end;
+        }
         const char *visible = field; // the first character that is not a space or a tab
         while (visible < end && (*visible == ' ' || *visible == '\t'))
+        {
             ++visible;
+        }
         if (visible == end)
+        {
             continue;
+        }
         // fields separated by commas, read in place; missing trailing fields are NA, more fields
         // than the header an error (a decimal comma would shift every column after it)
         for (u64 i = 0; i < header.count; ++i)
@@ -180,18 +212,28 @@ static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(co
             {
                 const char *comma = field;
                 while (comma < end && *comma != ',')
+                {
                     ++comma;
+                }
                 if (column_of_field[i])
+                {
                     value = read_csv_field(field, comma);
+                }
                 field = comma + 1;
             }
             if (column_of_field[i])
+            {
                 append(arena, column_of_field[i], value);
+            }
         }
         if (field <= end)
+        {
             fail("%s: a line with more fields than the header: %.*s", what, (s32)(end - visible), visible);
+        }
         if (failed())
+        {
             return {};
+        }
     }
     return data;
 }
@@ -234,7 +276,9 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
     }
     Conditions *rows = push_array(arena, Conditions, row_count);
     for (u64 i = 0; i < row_count; ++i)
+    {
         rows[i] = {};
+    }
     table.rows = rows;
     table.row_count = row_count;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
@@ -261,7 +305,9 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
                     return {};
                 }
                 if (isnan(value))
+                {
                     value = definition->default_value;
+                }
             }
             rows[i].*(definition->conditions_member) = value;
         }
@@ -289,7 +335,9 @@ static EnvironmentTable environment_table(const EnvironmentColumns *data, bool n
     }
     f64 *times = push_array(arena, f64, row_count);
     for (u64 i = 0; i < row_count; ++i)
+    {
         times[i] = rows[i].time_s;
+    }
     table.times.values = times;
     table.times.count = row_count;
     if (needs_time)
@@ -312,9 +360,13 @@ static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hi
     const u64 time_count = times->count;
     const f64 *values = times->values;
     if (time_count == 1 || time_s <= values[0])
+    {
         return {0, false};
+    }
     if (time_s >= values[time_count - 1])
+    {
         return {time_count - 1, false};
+    }
     // first row with time_s >= the requested time: that of the last search, the one after it, or
     // searched
     u64 upper = *hint;
@@ -322,7 +374,9 @@ static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hi
     {
         ++upper;
         if (!(upper >= 1 && upper < time_count && values[upper - 1] < time_s && time_s <= values[upper]))
+        {
             upper = 1 + first_not_below(values + 1, time_count - 2, time_s);
+        }
     }
     *hint = upper;
     return {upper, true};
@@ -368,7 +422,9 @@ static Conditions default_conditions_of_columns()
 {
     Conditions conditions = {};
     for (u64 c = 0; c < array_count(column_definitions); ++c)
+    {
         conditions.*(column_definitions[c].conditions_member) = column_definitions[c].default_value;
+    }
     return conditions;
 }
 const Conditions default_conditions = default_conditions_of_columns();
@@ -377,7 +433,9 @@ static Conditions missing_conditions()
 {
     Conditions conditions = {};
     for (u64 c = 0; c < array_count(column_definitions); ++c)
+    {
         conditions.*(column_definitions[c].conditions_member) = NAN;
+    }
     return conditions;
 }
 
@@ -389,15 +447,23 @@ static EnvironmentColumns columns_with_values(const Conditions *rows, u64 row_co
         const ColumnDefinition *definition = &column_definitions[c];
         bool has_value = false;
         for (u64 i = 0; i < row_count && !has_value; ++i)
+        {
             has_value = !isnan(rows[i].*(definition->conditions_member));
+        }
         if (!has_value)
+        {
             continue;
+        }
         EnvironmentColumn *column = named_column(&columns, definition->name);
         if (!column)
+        {
             return {};
+        }
         f64 *values = push_array(arena, f64, row_count);
         for (u64 i = 0; i < row_count; ++i)
+        {
             values[i] = rows[i].*(definition->conditions_member);
+        }
         column->list = {values, row_count, row_count};
     }
     return columns;
@@ -407,7 +473,9 @@ static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *
 {
     const TimeInterval interval = find_time_interval(&table->times, time_s, time_hint);
     if (!interval.between)
+    {
         return table->rows[interval.upper];
+    }
     return interpolate_conditions(&table->rows[interval.upper - 1], &table->rows[interval.upper], time_s);
 }
 
@@ -420,12 +488,16 @@ static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*cond
     {
         const f64 value = table->rows[i].*conditions_member;
         if (isnan(value) && every_row)
+        {
             return {};
+        }
         any = any || !isnan(value);
         values[i] = value;
     }
     if (!any)
+    {
         return {};
+    }
     Numbers column = {values, table->row_count};
     return column;
 }

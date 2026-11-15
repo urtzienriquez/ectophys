@@ -21,13 +21,21 @@ static f64 free_convection_nusselt(bool sphere, f64 grashof, f64 prandtl, f64 cu
     //             0.7455 Ra^0.2167 (< 1e4), 0.5168 Ra^0.2501 (above)
     const f64 rayleigh = grashof * prandtl;
     if (rayleigh < 1.0e-5)
+    {
         return 0.4;
+    }
     if (rayleigh < 0.1)
+    {
         return 0.976 * pow(rayleigh, 0.0784);
+    }
     if (rayleigh <= 100.0)
+    {
         return 1.1173 * pow(rayleigh, 0.1344);
+    }
     if (rayleigh < 1.0e4)
+    {
         return 0.7455 * pow(rayleigh, 0.2167);
+    }
     return 0.5168 * pow(rayleigh, 0.2501);
 }
 
@@ -39,13 +47,21 @@ static f64 forced_convection_nusselt(Shape shape, f64 reynolds)
         //   Nu_forced = 0.891 Re^0.33 (Re < 4), 0.821 Re^0.385 (< 40), 0.615 Re^0.466 (< 4000),
         //               0.174 Re^0.618 (< 40000), 0.0239 Re^0.805 (above)
         if (reynolds < 4.0)
+        {
             return 0.891 * pow(reynolds, 0.33);
+        }
         if (reynolds < 40.0)
+        {
             return 0.821 * pow(reynolds, 0.385);
+        }
         if (reynolds < 4000.0)
+        {
             return 0.615 * pow(reynolds, 0.466);
+        }
         if (reynolds < 40000.0)
+        {
             return 0.174 * pow(reynolds, 0.618);
+        }
         return 0.0239 * pow(reynolds, 0.805);
     }
     // other shapes, McAdams (1954) p. 532: Nu_forced = 0.35 Re^0.6
@@ -55,7 +71,9 @@ static f64 forced_convection_nusselt(Shape shape, f64 reynolds)
 static f64 turbulence_factor(const Parameters *pars, const ModelOptions *opts, f64 length_m)
 {
     if (opts->turbulence != Turbulence_kowalski_mitchell)
+    {
         return 1.0;
+    }
     // natural turbulence (Kowalski and Mitchell 1976; Tracy 1982, Eq. 5, p. 282):
     //   h_c = h_c* [1.64 - 0.134 ln(z / L)],  z / L held in its valid range 0.5 to 100
     const f64 ratio = minimum(maximum(pars->height_above_ground_m / length_m, 0.5), 100.0);
@@ -142,7 +160,9 @@ static ConvectionCoefficients convection_coefficients(const ConvectionInputs *in
 {
     f64 temperature_difference = temperature_skin_C - inputs->temperature_air_C;
     if (temperature_difference == 0.0)
+    {
         temperature_difference = 0.01;
+    }
     // Gr = g beta L^3 |T_s - T_a| / nu^2
     const f64 grashof = fabs(inputs->grashof_per_K * temperature_difference);
 

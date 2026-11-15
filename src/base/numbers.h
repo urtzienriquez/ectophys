@@ -17,7 +17,9 @@ static bool read_number(const char *text, f64 *value, u64 *used)
     char *end = 0;
     const f64 number = strtod(text, &end);
     if (end == text || errno == ERANGE)
+    {
         return false;
+    }
     *value = number;
     *used = (u64)(end - text);
     return true;

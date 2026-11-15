@@ -21,16 +21,22 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
     const u64 hours = weather->time_s.count;
     f64 *available = push_array(arena, f64, hours);
     for (u64 i = 0; i < hours; ++i)
+    {
         available[i] = 0.0;
+    }
     for (u64 pattern_index = 0; pattern_index < opts->drinking_water.count; ++pattern_index)
     {
         u32 pattern = opts->drinking_water.values[pattern_index];
         switch ((DrinkingWater)pattern)
         {
             case DrinkingWater_always:
+            {
                 for (u64 i = 0; i < hours; ++i)
+                {
                     available[i] = 1.0;
+                }
                 break;
+            }
             case DrinkingWater_rain:
             {
                 // rain in (t - drinking_rain_h, t] >= drinking_rain_mm > 0
@@ -46,9 +52,13 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                 {
                     sum += weather->rainfall_mm.values[i];
                     while (first < i && weather->time_s.values[first] <= weather->time_s.values[i] - window_s)
+                    {
                         sum -= weather->rainfall_mm.values[first++];
+                    }
                     if (sum > 1.0e-9 && sum >= pars->drinking_rain_mm)
+                    {
                         available[i] = 1.0;
+                    }
                 }
                 break;
             }
@@ -72,9 +82,13 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                                                     saturation_vapour_pressure(weather->temperature_air_C.values[i]) >=
                                                 saturation_vapour_pressure(weather->temperature_substrate_C.values[i]);
                     if (dew)
+                    {
                         last_dew_s = weather->time_s.values[i];
+                    }
                     if (weather->time_s.values[i] - last_dew_s <= pars->drinking_dew_h * 3600.0)
+                    {
                         available[i] = 1.0;
+                    }
                 }
                 break;
             }
@@ -102,7 +116,9 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                     {
                         f64 drinking_hour = pars->drinking_hours.values[drinking_hour_index];
                         if (drinking_hour == hour)
+                        {
                             available[i] = 1.0;
+                        }
                     }
                 }
                 break;
@@ -131,8 +147,10 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                 break;
             }
             case DrinkingWater_count:
+            {
                 assert(false && "not a drinking_water value");
                 break;
+            }
         }
     }
     Numbers result = {available, hours};
@@ -142,14 +160,18 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
 static bool is_thirsty(const Parameters *pars, bool was_thirsty, f64 hydration, f64 temperature_core_C)
 {
     if (temperature_core_C < pars->temperature_critical_min_C)
+    {
         return false;
+    }
     return hydration < pars->drinking_hydration_start || (was_thirsty && hydration < full_hydration);
 }
 
 static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f64 standard_mass_kg)
 {
     if (!(available > 0.0) || hydration >= 1.0)
+    {
         return 0.0;
+    }
     // m_d = a r W min(1, (1 - theta) / 0.01), r per hour
     return available * pars->drinking_rate_per_h / 3600.0 * standard_mass_kg *
            minimum(1.0, (1.0 - hydration) / taper_hydration);
@@ -163,7 +185,9 @@ static Numbers table_drinking_water(const Parameters *pars, const ModelOptions *
     {
         f64 *values = push_array(arena, f64, table->row_count);
         for (u64 i = 0; i < table->row_count; ++i)
+        {
             values[i] = drinking_water_in(kind, NAN); // not at the surface: the same every hour
+        }
         Numbers available = {values, table->row_count};
         return available;
     }

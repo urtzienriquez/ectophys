@@ -22,7 +22,9 @@ typedef void WorkerFunction(void *data, u64 first, u64 step);
 static u64 worker_count(u64 threads, u64 item_count)
 {
     if (ECTOPHYS_PROFILER)
+    {
         return 1;
+    }
     return maximum(minimum(threads, minimum(item_count, max_worker_count)), (u64)1);
 }
 
@@ -46,9 +48,13 @@ static void run_workers(WorkerFunction *work, void *data, u64 workers)
     for (u64 worker = 1; worker < workers; ++worker)
     {
         if (started[worker])
+        {
             pool[worker].join();
+        }
         else
+        {
             work(data, worker, workers);
+        }
     }
 }
 

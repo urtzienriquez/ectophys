@@ -54,7 +54,9 @@ static TextBuilder csv_text(const SimulationResult *result, Arena *arena)
     for (u64 j = 0; j < columns; ++j)
     {
         if (j)
+        {
             append_part(&text, ",", 1);
+        }
         append_text(&text, result->columns[j]);
     }
     append_part(&text, "\n", 1);
@@ -64,7 +66,9 @@ static TextBuilder csv_text(const SimulationResult *result, Arena *arena)
         for (u64 j = 0; j < columns; ++j)
         {
             if (j)
+            {
                 append_part(&text, ",", 1);
+            }
             if (result->column_kinds[j] == ColumnKind_number)
             {
                 append_number(&text, values[i * columns + j]);
@@ -89,7 +93,9 @@ static void write_info(const char *output_path, const Parameters *pars, const Si
         append_format(&text, "%s = %s\n", item->name, item->value);
     }
     for (u64 i = 0; i < result->step_count; ++i)
+    {
         append_format(&text, "step = %s\n", result->steps[i]);
+    }
     append_text(&text, "# parameters used\n");
     append_text(&text, describe_parameters(pars, arena));
     FILE *file = fopen(path.chars, "wb");
@@ -137,7 +143,9 @@ static bool is_microclimate_folder(const char *path, Arena *arena)
 {
     FILE *file = fopen(folder_file(path, "climate.csv", arena), "rb");
     if (!file)
+    {
         return false;
+    }
     fclose(file);
     return true;
 }
@@ -160,14 +168,20 @@ static TextList line_words(const char *line, Arena *arena)
     while (*at)
     {
         while (*at == ' ' || *at == '\t')
+        {
             ++at;
+        }
         if (!*at)
+        {
             break;
+        }
         const bool quoted = *at == '"';
         const char *start = quoted ? at + 1 : at;
         const char *end = start;
         while (*end && (quoted ? *end != '"' : (*end != ' ' && *end != '\t')))
+        {
             ++end;
+        }
         words[count++] = copy_part(arena, start, (u64)(end - start));
         at = quoted && *end ? end + 1 : end;
     }
@@ -181,11 +195,15 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
 {
     Parameters animal = default_parameters();
     if (same_text(path, "-"))
+    {
         return single_set_cycle(&animal);
+    }
     const ValueLines lines = read_value_lines(path, arena);
     u64 line_index = 0;
     for (; line_index < lines.count && lines.lines[line_index].key && !failed(); ++line_index)
+    {
         set_parameter_line(&animal, path, &lines.lines[line_index], "parameters", arena);
+    }
     LifeCycle cycle = single_set_cycle(&animal);
     Parameters *changed = 0;
     Period *period = 0;
@@ -205,8 +223,10 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
             {
                 period = &cycle.periods[cycle.period_count++];
                 if (!copy_name(period->name, max_name_size, words.texts[1]))
+                {
                     fail("%s:%d: the name of a period is longer than %d characters", path, line->number,
                          (s32)max_name_size - 1);
+                }
                 period->parameters = animal;
                 changed = &period->parameters;
             }
@@ -250,7 +270,9 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
                 slash ? folder_file(copy_part(arena, path, (u64)(slash - path)), line->value, arena) : line->value;
             const EnvironmentColumns columns = read_csv_columns(file, 0, "period hours", arena);
             if (!failed() && columns.count > 0)
+            {
                 period->given_hours = Numbers{columns.columns[0].list.values, columns.columns[0].list.count};
+            }
         }
     }
     return cycle;
@@ -260,7 +282,9 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
 static void set_everywhere(LifeCycle *cycle, const char *key, const char *value, Arena *arena)
 {
     for (u64 i = 0; i < parameter_set_count(cycle) && !failed(); ++i)
+    {
         set_parameter((Parameters *)parameter_set(cycle, i), key, value, arena);
+    }
 }
 
 // the "key = value" lines of a file, of a kind, for every parameter set
@@ -276,7 +300,9 @@ static void read_everywhere(LifeCycle *cycle, const char *path, const char *kind
             return;
         }
         for (u64 s = 0; s < parameter_set_count(cycle) && !failed(); ++s)
+        {
             set_parameter_line((Parameters *)parameter_set(cycle, s), path, line, kind, arena);
+        }
     }
 }
 
@@ -284,7 +310,9 @@ static void read_everywhere(LifeCycle *cycle, const char *path, const char *kind
 static bool set_moment(DecisionMoment *now, const char *key, const char *value, Arena *arena)
 {
     if (strncmp(key, "now.", 4) != 0)
+    {
         return false;
+    }
     const char *name = key + 4;
     if (same_text(name, "microhabitat"))
     {
@@ -296,7 +324,9 @@ static bool set_moment(DecisionMoment *now, const char *key, const char *value, 
         if (same_text(name, decision_moment_number_names[i]))
         {
             if (!read_decimal(value, false, &(now->*decision_moment_numbers[i])))
+            {
                 fail("%s must be a number: %s", key, value);
+            }
             return true;
         }
     }
@@ -322,8 +352,12 @@ const char *const calculation_names[] = {CALCULATION_VALUES(OPTION_NAME)};
 static Calculation named_calculation(const char *name)
 {
     for (u64 i = Calculation_run + 1; i < Calculation_count; ++i)
+    {
         if (same_text(name, calculation_names[i]))
+        {
             return (Calculation)i;
+        }
+    }
     return Calculation_run;
 }
 
@@ -331,11 +365,15 @@ static Calculation named_calculation(const char *name)
 static Numbers standard_masses(const Parameters *pars, const char *environment_path, Arena *arena)
 {
     if (same_text(environment_path, "-"))
+    {
         return copy_numbers(arena, &pars->standard_mass_g, 1);
+    }
     const EnvironmentColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
     const EnvironmentTable table = environment_table(&columns, false, false, arena);
     if (failed())
+    {
         return {};
+    }
     f64 *values = push_array(arena, f64, table.row_count);
     for (u64 row_index = 0; row_index < table.row_count; ++row_index)
     {
@@ -373,7 +411,9 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         return false;
     }
     if (from_microclimate)
+    {
         read_everywhere(&cycle, folder_file(environment_path, "environment.txt", arena), "environment", arena);
+    }
     DecisionMoment now = default_decision_moment();
     for (s32 i = first + 3; i < argc && !failed(); ++i)
     {
@@ -391,10 +431,14 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         }
         const char *key = copy_part(arena, argument, (u64)(equals - argument));
         if (!set_moment(&now, key, equals + 1, arena))
+        {
             set_everywhere(&cycle, key, equals + 1, arena);
+        }
     }
     if (failed())
+    {
         return false;
+    }
     const Parameters *pars = &cycle.stages[0]; // the animal of a calculation other than a run
     SimulationResult result = {};
     switch (calculation)
@@ -403,7 +447,9 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         {
             const Numbers masses = standard_masses(pars, environment_path, arena);
             if (!failed())
+            {
                 result = run_body_geometry(pars, &masses, arena);
+            }
             break;
         }
         case Calculation_core_from_skin:
@@ -411,7 +457,9 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
             const EnvironmentColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
             const EnvironmentTable table = environment_table(&columns, false, true, arena);
             if (!failed())
+            {
                 result = run_core_from_skin(pars, &table, arena);
+            }
             break;
         }
         case Calculation_run:
@@ -422,27 +470,41 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
             {
                 const EnvironmentColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
                 if (!failed())
+                {
                     result = run_simulation(&cycle, &columns, arena);
+                }
                 break;
             }
             const ClimateValues values = read_microclimate_folder(environment_path, arena);
             const Microclimate climate = microclimate_from_values(&values);
             if (failed())
+            {
                 break;
+            }
             if (calculation == Calculation_place)
+            {
                 result = run_place_environment(pars, &climate, arena);
+            }
             else if (calculation == Calculation_explain)
+            {
                 result = explain_decision(pars, &climate, &now, arena);
+            }
             else
+            {
                 result = run_simulation(&cycle, &climate, arena);
+            }
             break;
         }
         case Calculation_count:
+        {
             assert(false && "not a calculation");
             break;
+        }
     }
     if (failed())
+    {
         return false;
+    }
     write_result(output_path, pars, &result, arena);
     return !failed();
 }
@@ -490,7 +552,9 @@ static u64 run_batch(const char *path, u64 threads, Arena *arena)
     run_workers(run_batch_calls, &batch, workers);
     u64 failed_calls = 0;
     for (u64 worker = 0; worker < workers; ++worker)
+    {
         failed_calls += batch.failed_count[worker];
+    }
     return failed_calls;
 }
 
@@ -517,14 +581,20 @@ int main(s32 argc, char **argv)
             u64 used = 0;
             if (!(strncmp(argv[3], "threads=", 8) == 0 && read_number(value, &threads, &used) && value[used] == 0 &&
                   isfinite(threads) && threads >= 1.0 && threads == floor(threads)))
+            {
                 fail("batch takes threads=N (a whole number from 1; at most %d are used): %s", (s32)max_worker_count,
                      argv[3]);
+            }
         }
         const u64 failed_calls = failed() ? 0 : run_batch(argv[2], (u64)threads, &call);
         if (failed())
+        {
             status = exit_with_error();
+        }
         else if (failed_calls > 0)
+        {
             status = 1;
+        }
     }
     else if (argc < 4 || (named_calculation(argv[1]) != Calculation_run && argc < 5))
     {

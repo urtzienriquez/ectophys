@@ -30,8 +30,10 @@ static extended log10_vapour_pressure_hpa(extended temperature)
 {
     const extended t = temperature + 273.16L;
     if (t <= 273.16L)
+    {
         return -9.09718L * (273.16L / t - 1) - 3.56654L * log10l(273.16L / t) + 0.876793L * (1 - t / 273.16L) +
                log10l(6.1071L);
+    }
     return -7.90298L * (373.16L / t - 1) + 5.02808L * log10l(373.16L / t) -
            1.3816e-07L * (powl(10, 11.344L * (1 - t / 373.16L)) - 1) +
            8.1328e-03L * (powl(10, -3.49149L * (373.16L / t - 1)) - 1) + log10l(1013.246L);
@@ -56,22 +58,30 @@ static void fit_piece(s32 piece, f64 *coefficients)
     {
         extended sum = 0;
         for (s32 k = 0; k < n; ++k)
+        {
             sum += values[k] * cosl(M_PIl * j * (k + 0.5L) / n);
+        }
         chebyshev[j] = 2.0L * sum / n;
     }
     chebyshev[0] *= 0.5L;
     // sum of c_j T_j(u) as powers of u, with T_0 = 1, T_1 = u, T_(j+1) = 2u T_j - T_(j-1)
     extended previous[n], current[n], next[n], powers[n];
     for (s32 i = 0; i < n; ++i)
+    {
         previous[i] = current[i] = powers[i] = 0;
+    }
     previous[0] = 1;
     current[1] = 1;
     for (s32 i = 0; i < n; ++i)
+    {
         powers[i] += chebyshev[0] * previous[i] + chebyshev[1] * current[i];
+    }
     for (s32 j = 2; j < n; ++j)
     {
         for (s32 i = 0; i < n; ++i)
+        {
             next[i] = (i ? 2 * current[i - 1] : 0) - previous[i];
+        }
         for (s32 i = 0; i < n; ++i)
         {
             powers[i] += chebyshev[j] * next[i];
@@ -80,13 +90,17 @@ static void fit_piece(s32 piece, f64 *coefficients)
         }
     }
     for (s32 i = 0; i < n; ++i)
+    {
         coefficients[i] = (f64)powers[i];
+    }
 }
 
 int main()
 {
     if (LDBL_MANT_DIG <= DBL_MANT_DIG)
+    {
         fprintf(stderr, "warning: long double is no wider than double here; the fit is less accurate\n");
+    }
 
     bool same_as_code = vapour_pressure_pieces == pieces && vapour_pressure_degree == degree &&
                         vapour_pressure_low_C == low_C && vapour_pressure_piece_C == piece_C;
@@ -100,7 +114,9 @@ int main()
         {
             printf("%s%.17g", i ? ", " : "", c[i]);
             if (same_as_code && c[i] != vapour_pressure_coefficients[p][i])
+            {
                 same_as_code = false;
+            }
         }
         printf("}, // %g to %g C\n", low_C + p * piece_C, low_C + (p + 1) * piece_C);
     }

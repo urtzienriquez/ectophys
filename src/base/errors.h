@@ -26,7 +26,9 @@ static thread_local ErrorState global_error;
 __attribute__((cold, noinline, format(printf, 1, 2))) static void fail(const char *format, ...)
 {
     if (global_error.failed)
+    {
         return;
+    }
     global_error.failed = true;
     va_list values;
     va_start(values, format);

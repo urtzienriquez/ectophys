@@ -67,13 +67,21 @@ static StateLayout state_layout(bool energy_budget, bool drinking_at_rate, bool 
     layout.limbs = -1;
     layout.size = 7;
     if (energy_budget)
+    {
         layout.deb_time = (s64)(layout.size++);
+    }
     if (drinking_at_rate)
+    {
         layout.drinking = (s64)(layout.size++);
+    }
     if (shell)
+    {
         layout.shell = (s64)(layout.size++);
+    }
     if (limbs)
+    {
         layout.limbs = (s64)(layout.size++);
+    }
     return layout;
 }
 
@@ -81,9 +89,13 @@ static NodeTemperatures node_temperatures_in_state(const Animal *animal, const S
 {
     NodeTemperatures nodes = no_node_temperatures;
     if (animal->has_shell && layout->shell >= 0)
+    {
         nodes.shell_C = state[layout->shell];
+    }
     if (animal->has_limbs && layout->limbs >= 0)
+    {
         nodes.limbs_C = state[layout->limbs];
+    }
     return nodes;
 }
 
@@ -97,7 +109,9 @@ static void scale_skin(SkinBalanceInputs *in, f64 share, bool eyes)
 {
     scale_air_side(in, share);
     if (!eyes)
+    {
         in->evaporation.eyes_area_m2 = 0.0;
+    }
     in->core_to_skin_conductance_W_K *= share;
 }
 
@@ -133,8 +147,10 @@ static ConditionsTerms conditions_terms(const Animal *animal, const Conditions *
     terms.radiation = absorbed_radiation(pars, &animal->options, body_geometry, conditions, &terms.air);
     terms.convection = prepare_convection(pars, &animal->options, body_geometry, conditions, &terms.air);
     if (animal->has_limbs)
+    {
         terms.limb_convection =
             prepare_limb_convection(pars, &animal->options, pars->appendage_diameter_m, conditions, &terms.air);
+    }
     return terms;
 }
 
@@ -168,9 +184,13 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
                             ? (isnan(node_temperatures->limbs_C) ? temperature_core_C : node_temperatures->limbs_C)
                             : temperature_core_C;
     if (animal->has_shell)
+    {
         result.temperature_shell_C = shell_C;
+    }
     if (animal->has_limbs)
+    {
         result.temperature_limbs_C = limbs_C;
+    }
     // K_b from the core to the shell: the heating flow when the shell is warmer, else the cooling
     const f64 blood_shell = animal->has_shell
                                 ? blood_conductance(animal, pars,
@@ -396,7 +416,9 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     //   G_s = 4 epsilon sigma F A_s T_s^3 + h_c A_s + d(q_evap)/dT_s (+ h_w A_w), linearised at T_s
     result.time_constant_s = NAN;
     if (!with_time_constant)
+    {
         return result;
+    }
     const f64 ts = temperature_skin_air_C;
     const f64 skin_to_air = surface_to_surroundings_W_K(
         pars, &skin_inputs, &result.skin, ts, body_geometry->exposed_area_m2,
@@ -431,7 +453,9 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
             limb_inputs.core_to_skin_conductance_W_K +
             (tl > temperature_core_C ? limb_inputs.blood_heating_W_K : limb_inputs.blood_cooling_W_K);
         if (core_to_limbs > 0.0 && limb_to_air > 0.0)
+        {
             core_to_air += 1.0 / (1.0 / core_to_limbs + 1.0 / limb_to_air);
+        }
     }
     result.time_constant_s = heat_capacity / core_to_air;
     return result;
@@ -489,9 +513,13 @@ static Fluxes fluxes_nodes_steady(const Animal *animal, const BodyInputs *inputs
     f64 slope = NAN; // not used
     // the limbs depend on the core only
     if (animal->has_limbs)
+    {
         nodes.limbs_C = find_root_secant(limbs_rate, &rate, temperature_core_C, NAN, 1.0, lower, upper, 1e-8, &slope);
+    }
     if (animal->has_shell)
+    {
         nodes.shell_C = find_root_secant(shell_rate, &rate, temperature_core_C, NAN, 1.0, lower, upper, 1e-8, &slope);
+    }
     return fluxes(animal, inputs, conditions, terms, time_since_contact_s, temperature_core_C, body_mass_kg, posture,
                   with_time_constant, &skin, &nodes);
 }
@@ -506,11 +534,17 @@ static void body_derivatives(const Animal *animal, const BodyInputs *inputs, con
                state[layout->body_mass], posture, false, skin_guess, &nodes);
     *skin_guess = guess_from(&fluxes_now.skin);
     for (u64 i = 0; i < layout->size; ++i)
+    {
         rates[i] = 0.0;
+    }
     if (inputs->budget && layout->deb_time >= 0)
+    {
         rates[layout->deb_time] = fluxes_now.temperature_correction / seconds_per_day;
+    }
     if (layout->drinking >= 0)
+    {
         rates[layout->drinking] = fluxes_now.drinking_kg_s;
+    }
     rates[layout->temperature_core] = fluxes_now.temperature_core_rate_K_s;
     rates[layout->body_mass] = fluxes_now.storage_kg_s;
     rates[layout->evaporation] = fluxes_now.evaporation_kg_s;
@@ -519,9 +553,13 @@ static void body_derivatives(const Animal *animal, const BodyInputs *inputs, con
     rates[layout->uptake] = fluxes_now.uptake_kg_s;
     rates[layout->urination] = fluxes_now.urination_kg_s;
     if (animal->has_shell && layout->shell >= 0)
+    {
         rates[layout->shell] = fluxes_now.temperature_shell_rate_K_s;
+    }
     if (animal->has_limbs && layout->limbs >= 0)
+    {
         rates[layout->limbs] = fluxes_now.temperature_limbs_rate_K_s;
+    }
 }
 
 struct CoreRate

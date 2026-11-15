@@ -11,9 +11,13 @@ static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)
     const f64 cold = pars->uptake_cold_C;
     const f64 warm = pars->uptake_warm_C;
     if (temperature_core_C <= cold)
+    {
         return pars->uptake_conductance_cold_kg_s_per_m4;
+    }
     if (temperature_core_C >= warm)
+    {
         return pars->uptake_conductance_warm_kg_s_per_m4;
+    }
     const f64 weight = (temperature_core_C - cold) / (warm - cold);
     return pars->uptake_conductance_cold_kg_s_per_m4 +
            weight * (pars->uptake_conductance_warm_kg_s_per_m4 - pars->uptake_conductance_cold_kg_s_per_m4);
@@ -22,7 +26,9 @@ static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)
 static f64 scaled_erfc(f64 x)
 {
     if (x < 5.0)
+    {
         return exp(x * x) * erfc(x);
+    }
     // asymptotic series (Abramowitz and Stegun 7.1.23):
     //   exp(x^2) erfc(x) = 1 / (x sqrt(pi)) sum_n (-1)^n 1 3 ... (2n - 1) / (2 x^2)^n
     const f64 inverse = 1.0 / (2.0 * x * x);
@@ -75,7 +81,9 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
 {
     SoilUptake result = {};
     if (isnan(conditions->soil_water_potential_J_kg))
+    {
         return result;
+    }
 
     f64 k_soil = conditions->soil_conductivity_kg_s_per_m3;
     f64 diffusivity = conditions->soil_diffusivity_m2_s;
@@ -85,16 +93,24 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
         {
             const SoilProperties soil = campbell_soil_hydraulics(pars, conditions);
             if (isnan(k_soil))
+            {
                 k_soil = soil.conductivity_kg_s_per_m3;
+            }
             if (isnan(diffusivity))
+            {
                 diffusivity = soil.diffusivity_m2_s;
+            }
         }
         else
         {
             if (isnan(k_soil))
+            {
                 k_soil = INFINITY;
+            }
             if (isnan(diffusivity))
+            {
                 diffusivity = 0.0;
+            }
         }
     }
     result.soil_conductivity_kg_s_per_m3 = k_soil;
@@ -105,14 +121,18 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
     const f64 r0 = opts->uptake_radius == UptakeRadius_disk ? sqrt(geometry->contact_area_m2 / pi)
                                                             : sqrt(geometry->contact_area_m2 / (2.0 * pi));
     if (!(r0 > 0.0))
+    {
         return result; // no contact: no uptake
+    }
     const f64 k_frog = uptake_conductance(pars, temperature_core_C);
     const f64 potential_difference = conditions->soil_water_potential_J_kg - water_potential_body_J_kg;
     // skin resistance 1 / (2 pi r0^2 K_frog)
     const f64 skin_resistance = 1.0 / (2.0 * pi * r0 * r0 * k_frog);
 
     if (k_soil <= 0.0)
+    {
         return result; // soil cannot conduct
+    }
     if (isinf(k_soil))
     {
         // m_s = m_eq = 2 pi r0^2 K_frog (Psi_soil - Psi)

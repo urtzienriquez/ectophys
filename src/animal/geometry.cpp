@@ -73,13 +73,16 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
             {
                 case Silhouette_zenith:
                 case Silhouette_normal_parallel:
+                {
                     // Eq. 11 at z = 0 (normal to the beam) and z = 90 (parallel)
                     geometry.silhouette_normal_m2 =
                         tracy_silhouette_percent(pars, 0.0) / 100.0 * geometry.total_area_m2;
                     geometry.silhouette_parallel_m2 =
                         tracy_silhouette_percent(pars, 90.0) / 100.0 * geometry.total_area_m2;
                     break;
+                }
                 case Silhouette_allometric:
+                {
                     // A_normal = a W^b, A_parallel = c W^d (lizard: 3.798 W^0.683, 0.694 W^0.743;
                     // Porter and Tracy 1984, via NicheMapR)
                     if (!(pars->silhouette_normal_coefficient > 0.0 && pars->silhouette_parallel_coefficient > 0.0))
@@ -93,9 +96,12 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
                     geometry.silhouette_parallel_m2 =
                         pars->silhouette_parallel_coefficient * pow(w, pars->silhouette_parallel_exponent) * cm2;
                     break;
+                }
                 case Silhouette_count:
+                {
                     assert(false && "not a silhouette");
                     break;
+                }
             }
             // sphere, V = 4/3 pi R^3, or cylinder of length 4 R, V = 4 pi R^3 (NicheMapR's lizard)
             geometry.conduction_radius_m =
@@ -139,11 +145,15 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
             break;
         }
         case Shape_count:
+        {
             assert(false && "not a shape");
             break;
+        }
     }
     if (pars->convection_length_m > 0.0)
+    {
         geometry.characteristic_length_m = pars->convection_length_m;
+    }
 
     geometry.exposed_area_m2 = geometry.total_area_m2 - geometry.contact_area_m2;
     if (!(geometry.exposed_area_m2 > 0.0))
@@ -221,17 +231,25 @@ static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, con
         switch (geometry->posture.orientation)
         {
             case Orientation_average:
+            {
                 area = 0.5 * (geometry->silhouette_normal_m2 + geometry->silhouette_parallel_m2);
                 break;
+            }
             case Orientation_normal_to_sun:
+            {
                 area = geometry->silhouette_normal_m2;
                 break;
+            }
             case Orientation_parallel_to_sun:
+            {
                 area = geometry->silhouette_parallel_m2;
                 break;
+            }
             case Orientation_count:
+            {
                 assert(false && "not an orientation");
                 break;
+            }
         }
     }
     return area * geometry->silhouette_scale;
