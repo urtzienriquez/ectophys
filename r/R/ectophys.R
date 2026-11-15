@@ -335,7 +335,7 @@ model_environment <- function(...) {
   parts <- if (text == "") character(0) else trimws(strsplit(text, ",", fixed = TRUE)[[1]])
   parts <- parts[parts != ""]
   switch(type,
-         flag = if (text %in% c("true", "TRUE")) TRUE else if (text %in% c("false", "FALSE")) FALSE else NA,
+         flag = if (text %in% c("true", "TRUE", "1", "yes")) TRUE else if (text %in% c("false", "FALSE", "0", "no")) FALSE else NA,
          number = , numbers = suppressWarnings(as.numeric(parts)),
          texts = parts,
          text)
@@ -998,6 +998,7 @@ environment_at <- function(environment, parameters = model_parameters(), setting
     return(list(environment = NULL, microclimate = input$climate, conditions = input$conditions))
   }
   if (length(.pond(environment))) stop("run_model: a pond goes with a NicheMapR micro output; an environment table gives the water temperature where the animal is (temperature_water_C)", call. = FALSE)
+  if (!is.null(environment$conditions$solar_diffuse_fraction)) stop("run_model: solar_diffuse_fraction goes with a NicheMapR micro output; an environment table gives its direct and scattered sun (solar_direct_W_m2, solar_scattered_W_m2)", call. = FALSE)
   list(environment = .table_columns(environment$data), microclimate = NULL, conditions = .run_conditions(environment))
 }
 
@@ -1195,7 +1196,11 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 # a microclimate folder) and the other conditions.
 .microclimate_input <- function(environment) {
   conditions <- .check_values(.run_conditions(environment, .site_conditions(environment$data)), "environment", "conditions")
-  if (.is_folder(environment)) return(list(climate = as.character(environment$data), conditions = conditions))
+  if (.is_folder(environment)) {
+    given <- intersect(c(.pond_names, "solar_diffuse_fraction"), names(environment$conditions))
+    if (length(given)) stop("model_environment: ", paste(given, collapse = ", "), " of a microclimate folder are in its files (the pond's CSV files, site.csv)", call. = FALSE)
+    return(list(climate = as.character(environment$data), conditions = conditions))
+  }
   climate <- .microclimate_from_micro(environment$data, .condition(environment, "solar_diffuse_fraction"),
                                       .pond(environment), conditions)
   hourly <- .hourly_conditions(conditions, climate)

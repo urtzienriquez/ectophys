@@ -24,7 +24,13 @@ static bool read_decimal(const char *text, bool infinite_allowed, f64 *number)
            (isfinite(*number) || infinite_allowed);
 }
 
-// a finite decimal number (also inf for the parameters whose default is infinite)
+// a food density (deb_X, deb_X_<kind>): it may be unlimited
+static bool is_food_density(const char *name)
+{
+    return strncmp(name, "deb_X", 5) == 0;
+}
+
+// a finite decimal number (also inf for the parameters whose default is infinite, and food)
 static f64 to_number(const char *key, const char *value, bool infinite_allowed)
 {
     f64 number = 0.0;
@@ -118,7 +124,7 @@ struct ParameterEntry
 #define NUMBER(name, kind, group, text, ...)                                                                           \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
-        pars->name = to_number(key, value, isinf((f64)(__VA_ARGS__)));                                                 \
+        pars->name = to_number(key, value, isinf((f64)(__VA_ARGS__)) || is_food_density(#name));                       \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
@@ -366,6 +372,15 @@ static ValueLines read_value_lines(const char *path, Arena *arena)
         }
         value_line->key = trimmed(arena, copy_part(arena, content, (u64)(equals - content)));
         value_line->value = trimmed(arena, equals + 1);
+        // a key once per section (a second would silently replace the first)
+        for (u64 i = lines.count - 1; i-- > 0 && lines.lines[i].key;)
+        {
+            if (same_text(lines.lines[i].key, value_line->key))
+            {
+                fail("%s:%d: %s given twice (also line %d)", path, line_number, value_line->key, lines.lines[i].number);
+                return {};
+            }
+        }
     }
     return lines;
 }

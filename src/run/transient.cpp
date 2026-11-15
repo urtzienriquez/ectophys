@@ -628,7 +628,8 @@ static bool handle_target(TransientRun *run, u64 target_index)
         return false;
     if (run->targets.is_output[target_index])
         record_output(run, time_s, run->integrator.state);
-    if (hour_index < 0)
+    // the last time ends the run: no hour follows it to plan
+    if (hour_index < 0 || (u64)hour_index + 1 >= run->environment_times.count)
         return true;
     change_animal(run, (u64)hour_index);
     plan_drinking(run);

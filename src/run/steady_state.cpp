@@ -99,6 +99,10 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
         const f64 next = time_index + 1 < times->count
                              ? times->values[time_index + 1]
                              : time_s + (time_index > 0 ? time_s - times->values[time_index - 1] : 3600.0);
+        // the last row ends the run, as in transient: its hour is predicted (the decision) but not
+        // counted, and the energy budget does not advance past it
+        const bool last_row = time_index + 1 == times->count;
+        const f64 hours_counted = last_row ? 0.0 : (next - time_s) / 3600.0;
         if (life.cycle_changes && select_animal(&life, time_index, budget, &deb_state))
         {
             const Animal *previous_animal = animal;
@@ -164,17 +168,16 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
                 on_dry_bed = false;
             }
             if (on_dry_bed)
-                hours_dry_bed += (next - time_s) / 3600.0;
+                hours_dry_bed += hours_counted;
             if (blocked_by_ice(animal, habitat->microclimate, time_index, &choice, &chosen))
                 chosen = choice;
             if (blocked_by_ice(animal, habitat->microclimate, time_index, &chosen, &behaviour->default_choice))
-                hours_waiting_ice += (next - time_s) / 3600.0; // its usual place is the water
+                hours_waiting_ice += hours_counted; // its usual place is the water
             if (!same_choice(&chosen, &choice))
             {
                 if (!same_soil(&chosen.place, &choice.place))
                     contact_start = time_s;
-                if (time_index > 0)
-                    ++place_changes;
+                ++place_changes; // from hour 0, as in transient
                 choice = chosen;
             }
             conditions = conditions_at(habitat, &conditions_cache, &choice.place, time_s);
@@ -206,10 +209,9 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
         const LifeOutput where_in_life = life_output(&life, budget, &deb_state);
         if (behaviour)
         {
-            const f64 hours = (next - time_s) / 3600.0;
-            hours_by_kind[choice.place.microhabitat.kind] += hours;
+            hours_by_kind[choice.place.microhabitat.kind] += hours_counted;
             if (active)
-                hours_active += hours;
+                hours_active += hours_counted;
             const BehaviourOutput where = behaviour_output(&choice, habitat->microclimate, animal, active);
             append_result_row(result, time_s, standard_mass_g, &fluxes, &conditions, 0, NAN, NAN, &where,
                               budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
@@ -219,7 +221,7 @@ static void run_steady_state_in(const LifeCycle *cycle, RunEnvironment environme
             append_result_row(result, conditions.time_s, standard_mass_g, &fluxes, &conditions, 0, NAN, NAN, 0,
                               budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
         }
-        if (budget)
+        if (budget && !last_row)
         {
             const MicrohabitatKind kind = choice.place.microhabitat.kind;
             foraging = forages(animal_pars, &animal->options, deb_stage(budget, &deb_state) >= DebStage_juvenile, kind,

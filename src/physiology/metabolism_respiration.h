@@ -21,7 +21,7 @@ static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 bo
 struct Respiration
 {
     f64 water_kg_s; // m_o
-    f64 heat_W;     // L V (rho_l - rho_a)
+    f64 heat_W;     // L V (rho_l - rho_a), less the warming of the air breathed in
 };
 static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 respiratory_quotient,
                                f64 temperature_core_C, const Conditions *conditions, const AirState *air);

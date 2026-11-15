@@ -79,10 +79,24 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                 break;
             }
             case DrinkingWater_hours:
-                // h = floor(t / 3600) mod 24 in drinking_hours
+            {
+                // the hour of the day (that of the environment, else floor(t / 3600) mod 24) in
+                // drinking_hours, whole hours 0-23
+                for (u64 i = 0; i < pars->drinking_hours.count; ++i)
+                {
+                    const f64 drinking_hour = pars->drinking_hours.values[i];
+                    if (!(drinking_hour >= 0.0 && drinking_hour <= 23.0 && drinking_hour == floor(drinking_hour)))
+                    {
+                        fail("drinking_hours must be whole hours of the day, 0-23: %g", drinking_hour);
+                        return {};
+                    }
+                }
+                const bool hour_given = weather->hour.count == hours;
                 for (u64 i = 0; i < hours; ++i)
                 {
-                    const f64 hour = fmod(floor(weather->time_s.values[i] / 3600.0 + 1.0e-9), 24.0);
+                    const f64 hour = hour_given && !isnan(weather->hour.values[i])
+                                         ? weather->hour.values[i]
+                                         : fmod(floor(weather->time_s.values[i] / 3600.0 + 1.0e-9), 24.0);
                     for (u64 drinking_hour_index = 0; drinking_hour_index < pars->drinking_hours.count;
                          ++drinking_hour_index)
                     {
@@ -92,6 +106,7 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                     }
                 }
                 break;
+            }
             case DrinkingWater_given:
             {
                 const bool hourly = has_hourly_values(&weather->drinking_water_available, hours);
@@ -154,6 +169,7 @@ static Numbers table_drinking_water(const Parameters *pars, const ModelOptions *
     }
     DrinkingWeather weather = {};
     weather.time_s = table->times;
+    weather.hour = table_column(table, &Conditions::hour, false, arena);
     weather.rainfall_mm = table_column(table, &Conditions::rainfall_mm, true, arena);
     weather.dew_mm_h = table_column(table, &Conditions::dew_mm_h, true, arena);
     weather.temperature_substrate_C = table_column(table, &Conditions::temperature_substrate_C, true, arena);
@@ -169,6 +185,7 @@ static Numbers surface_drinking_water(const Parameters *pars, const ModelOptions
     const Microclimate *climate = habitat->microclimate;
     DrinkingWeather weather = {};
     weather.time_s = habitat->times;
+    weather.hour = climate->hour;
     weather.rainfall_mm = climate->rainfall_mm;
     weather.dew_mm_h = climate->dew_mm_h;
     const DepthTable *ground = &climate->open_soil.temperature_C;

@@ -70,6 +70,7 @@ struct DebState
     f64 survival;            // S
     f64 eggs_laid;           // laid since the start
     f64 clutches_laid;
+    f64 clutches_at_season_open; // clutches_laid when the season last opened
     f64 reproduction_released_J; // released since the start (deb_reproduction continuous)
     bool starved;                // e fell below 0.1
     // reproduction.h: season (season_opened_day: the day a calendar start opened it, else 0),

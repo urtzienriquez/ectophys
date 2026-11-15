@@ -58,8 +58,9 @@ static f64 goff_gratch_vapour_pressure(f64 temperature_C)
     return power_of_ten(log10_pressure_hpa) * 100.0; // hPa -> Pa
 }
 
-// ln e_sat (Pa) of goff_gratch_vapour_pressure() from -60 to 80 C: Chebyshev interpolants of
-// degree 8 in u = 2 (T - T_low) / 10 - 1 on 10 C pieces (0 C ends a piece). Made and checked by
+// ln e_sat (Pa) of goff_gratch_vapour_pressure() from -60 to 80 C: the Chebyshev interpolants of
+// degree 8 on 10 C pieces (0 C ends a piece), written as powers of u = 2 (T - T_low) / 10 - 1
+// (evaluated by Horner's rule). Made and checked by
 // tools/vapour_pressure_fit.cpp (./build.sh fit).
 const f64 vapour_pressure_low_C = -60.0, vapour_pressure_piece_C = 10.0;
 const s32 vapour_pressure_pieces = 14, vapour_pressure_degree = 8;

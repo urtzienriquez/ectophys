@@ -81,6 +81,7 @@ struct BreedingContext
     f64 temperature_mean_C;        // mean body temperature of the temperature cues
     f64 temperature_mean_before_C; // an hour before
     bool buffer_exhausted;         // in the last hour
+    bool laid_this_season;         // a clutch since the season opened
 };
 
 #define BATCH_RULE_VALUES(X) X(BatchRule, none) X(BatchRule, pecquerie) // deb_batch

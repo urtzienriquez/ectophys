@@ -66,7 +66,9 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
                         : brunt_sky_radiation(conditions->temperature_air_C, air->vapour_pressure_Pa);
     const f64 cover_radiation = emitted_longwave_W_m2(1.0, conditions->temperature_air_C);
     const f64 ground = isnan(conditions->longwave_ground_W_m2)
-                           ? emitted_longwave_W_m2(pars->ground_emissivity, conditions->temperature_substrate_C)
+                           ? emitted_longwave_W_m2(pars->ground_emissivity, isnan(conditions->temperature_ground_C)
+                                                                                ? conditions->temperature_substrate_C
+                                                                                : conditions->temperature_ground_C)
                            : conditions->longwave_ground_W_m2;
     // sky thermal: printed alpha sigma A6 R_s; here alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
     result.longwave_sky_W = pars->longwave_absorptivity * pars->view_factor * geometry->upper_half_area_m2 *

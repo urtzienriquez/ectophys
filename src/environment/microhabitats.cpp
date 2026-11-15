@@ -252,7 +252,8 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
     // the shade limits change from hour to hour: take the nearest this hour has
     const f64 shade_min = climate->shade_min_percent.values[hour], shade_max = climate->shade_max_percent.values[hour];
     const f64 shade = minimum(maximum(shade_wanted, shade_min), shade_max);
-    // w = (s_max - s) / (s_max - s_min), x = w x_open + (1 - w) x_shaded (as NicheMapR's ectotherm)
+    // w = (s_max - s) / (s_max - s_min), x = w x_open + (1 - w) x_shaded (NicheMapR's ectotherm
+    // takes (s_max - s) / s_max, the same when the minimum shade is 0)
     const f64 weight = shade_max > shade_min ? (shade_max - shade) / (shade_max - shade_min) : 1.0;
     // direct normal S = SOLR (1 - d) / cos(z) (at most 1367 W/m2), scattered SOLR d, both
     // x (1 - shade/100); sky sigma T_sky^4
@@ -272,6 +273,9 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
     conditions->wind_speed_m_s = maximum(mix_shade(weight, hour, &open->wind_speed_m_s, &shaded->wind_speed_m_s), 0.01);
     conditions->temperature_substrate_C =
         mix_soil_shade(weight, substrate_depth_index, hour, &open_soil->temperature_C, &shaded_soil->temperature_C);
+    // the ground radiates from its surface, whatever the node it conducts through (as NicheMapR)
+    conditions->temperature_ground_C =
+        mix_soil_shade(weight, 0, hour, &open_soil->temperature_C, &shaded_soil->temperature_C);
     conditions->pressure_Pa = pressure_at_elevation(climate->elevation_m);
     conditions->solar_direct_W_m2 = minimum(direct_normal, 1367.0) * open_sky;
     conditions->solar_scattered_W_m2 = solar * climate->diffuse_fraction * open_sky;
@@ -353,6 +357,7 @@ static void water_conditions(Conditions *conditions, const Microclimate *climate
     const f64 water = water_temperature_C(climate, hour, depth_fraction);
     surface_conditions(conditions, climate, hour, climate->shade_min_percent.values[hour], 0);
     conditions->temperature_substrate_C = water;
+    conditions->temperature_ground_C = NAN;      // the ground is the water
     conditions->soil_water_potential_J_kg = 0.0; // free water
     conditions->substrate_conductivity_W_m_K = liquid_water(water_properties, water).conductivity_W_m_K;
     conditions->temperature_water_C = water;
@@ -497,7 +502,7 @@ static f64 food_density(const Parameters *pars, const Conditions *conditions, Mi
     const f64 kind_hourly = conditions->*deb_X_of_kind_conditions[kind];
     if (!isnan(kind_hourly))
         return kind_hourly;
-    const f64 kind_parameter = pars->*deb_X_of_kind[kind];
+    const f64 kind_parameter = pars->*deb_X_of_kind[kind]; // -1: not given
     if (kind_parameter >= 0.0)
         return kind_parameter;
     return isnan(conditions->deb_X) ? pars->deb_X : conditions->deb_X;

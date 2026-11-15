@@ -232,8 +232,8 @@ static bool cue_fires(const Cue *cue, const BreedingContext *context)
             return context->temperature_mean_before_C < cue->value && context->temperature_mean_C >= cue->value;
         case CueKind_cool:
             return context->temperature_mean_before_C >= cue->value && context->temperature_mean_C < cue->value;
-        case CueKind_buffer_empty:
-            return context->buffer_exhausted;
+        case CueKind_buffer_empty: // after a clutch: a season does not end before its first
+            return context->buffer_exhausted && context->laid_this_season;
         case CueKind_count:
             assert(false && "not a cue");
             break;
@@ -256,8 +256,13 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
         state->temperature_mean_C += (temperature_body_C - state->temperature_mean_C) *
                                      (1.0 - exp(-hours / (24.0 * rules->temperature_mean_days)));
     }
-    const BreedingContext context = {day_of_year, latitude_deg, state->temperature_mean_C, before,
-                                     state->buffer_exhausted};
+    const bool was_in_season = state->in_season;
+    const BreedingContext context = {day_of_year,
+                                     latitude_deg,
+                                     state->temperature_mean_C,
+                                     before,
+                                     state->buffer_exhausted,
+                                     state->in_season && state->clutches_laid > state->clutches_at_season_open};
     // a calendar start opens the season only in the first hour of its day: closed that day, it
     // stays closed until next year
     const bool calendar_start = is_calendar(&rules->season_start);
@@ -290,6 +295,8 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
     {
         state->in_season = false;
     }
+    if (!was_in_season && state->in_season)
+        state->clutches_at_season_open = state->clutches_laid;
 }
 
 static f64 batch_target_J(const ReproductionRules *rules, const DebState *state, f64 egg_reserve_J)
@@ -373,7 +380,9 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
     // a clutch when the source exceeds its target, or the last, smaller batch (buffer_empty)
     const f64 target = batch_target_J(rules, state, egg_reserve_J);
     const bool complete = *source > target;
-    const bool last = rules->season_end.kind == CueKind_buffer_empty && state->buffer_exhausted && *source > 0.0;
+    // (the last holds at least one egg; less stays in the buffer)
+    const bool last =
+        rules->season_end.kind == CueKind_buffer_empty && state->buffer_exhausted && *source >= egg_reserve_J;
     if (!complete && !last)
         return false;
     const f64 laid = complete ? target : *source;

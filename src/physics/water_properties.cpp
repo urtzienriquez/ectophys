@@ -41,12 +41,12 @@ static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C)
     LiquidWater result = {};
     if (properties == WaterProperties_polynomials)
     {
-        // 0-40 C; beta_w at least 1e-5 / K
+        // 0-40 C; |beta_w| at least 1e-5 / K (beta_w < 0 below 4 C: the buoyancy is |beta_w| |T_s - T_w|)
         const f64 t = minimum(maximum(temperature_C, 0.0), 40.0);
         result.conductivity_W_m_K = 0.5694 + 1.876e-3 * t - 7.97e-6 * t * t;
         result.viscosity_m2_s = 1.792e-6 / (1.0 + 0.03368 * t + 2.21e-4 * t * t);
         result.diffusivity_m2_s = 1.33e-7 * (1.0 + 2.6e-3 * t);
-        result.expansion_per_K = maximum((-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);
+        result.expansion_per_K = maximum(fabs(-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);
         return result;
     }
     // reference, 0-96.85 C (the conductivity's 274-370 K extrapolated by < 1 K to 0 C)

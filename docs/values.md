@@ -246,7 +246,7 @@ What a microclimate or a table does not give: soil, substrate, the pond, food, w
 | `drinking_rain_mm` | drinking | number | `1` | rain: the rain of the last drinking_rain_h that leaves water to drink (mm; any rain above 0 at 0) |
 | `drinking_rain_h` | drinking | number | `24` | rain: the hours over which the rain is summed, and so how long its water lasts (h) |
 | `drinking_dew_h` | drinking | number | `2` | dew: the hours the dew lasts after the last hour with dew (h) |
-| `drinking_hours` | drinking | numbers | `5, 6, 7, 8` | hours: the hours of the day (0-23) with water to drink, e.g. 5, 6, 7, 8 (dew at dawn) |
+| `drinking_hours` | drinking | numbers | `5, 6, 7, 8` | hours: the hours of the day (0-23, the environment's hour, else from the start) with water to drink, e.g. 5, 6, 7, 8 (dew at dawn) |
 | `drinking_water_available` | drinking | number | `-1` | given: the water available at the surface, 0-1 (one value, or one per hour from R or the column of an environment table); -1 = none |
 | `temperature_water_profile_C` | pond | numbers |  | the water temperature of the pond at evenly spaced depth fractions (0 surface to 1 bottom), an hour x point matrix: a run of aquaclim (run_aqua()) or measured temperatures (one point = uniform water, two = surface and bottom); the temperature at a depth is linear between its points; none = no pond |
 | `water_depth_cm` | pond | numbers |  | the depth of the pond, one per hour (cm; 0 = dry); none = always water |

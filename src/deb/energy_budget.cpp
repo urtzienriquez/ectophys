@@ -118,8 +118,11 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     if (!filling)
         filling = &no_filling;
     const Parameters *pars = &budget->parameters;
+    // an embryo does not heat itself: no {p_T} or L_T before birth (DEBtool's get_lb)
+    const bool embryo = stage == DebStage_embryo;
+    const f64 heating_J_cm2_d = embryo ? 0.0 : pars->deb_p_T; // {p_T}
     const f64 em = budget->reserve_density_max, g = allocation_rule->investment_ratio,
-              lm = allocation_rule->length_max_cm, lt = budget->length_heating_cm;
+              lm = allocation_rule->length_max_cm, lt = embryo ? 0.0 : budget->length_heating_cm;
     const f64 v = pars->deb_v, kappa = allocation_rule->kappa;
     const f64 reserve = maximum(y[DebVariable_reserve], 0.0), length = maximum(y[DebVariable_length], 0.0);
     const f64 l2 = length * length, l3 = l2 * length;
@@ -129,7 +132,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     const f64 mobilisation_per_l2 = denominator > 0.0 ? reserve * em * v * (g + (length + lt) / lm) / denominator : 0.0;
     const f64 mobilisation = mobilisation_per_l2 * l2;
     // Eqs. 2.17, 2.19: p_S = [p_M] L^3 + {p_T} L^2;  p_J = k_J min(E_H, E_H^p)
-    const f64 somatic = pars->deb_p_M * l3 + pars->deb_p_T * l2;
+    const f64 somatic = pars->deb_p_M * l3 + heating_J_cm2_d * l2;
     const bool adult = stage == DebStage_adult;
     const f64 maturity_maintenance = pars->deb_k_J * (adult ? pars->deb_E_Hp : maximum(y[DebVariable_maturity], 0.0));
     const f64 growth = kappa * mobilisation - somatic;
@@ -152,7 +155,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     {
         // Eq. 2.21 as the kappa rule: dL/dt = (kappa p_C - p_S) / (3 [E_G] L^2)
         rates.d[DebVariable_length] =
-            (kappa * mobilisation_per_l2 - pars->deb_p_M * length - pars->deb_p_T) / (3.0 * pars->deb_E_G);
+            (kappa * mobilisation_per_l2 - pars->deb_p_M * length - heating_J_cm2_d) / (3.0 * pars->deb_E_G);
         rates.power[DebPower_growth] = growth;
     }
     else if (adult && (y[DebVariable_reproduction] > 0.0 || y[DebVariable_batch] > 0.0))
@@ -167,21 +170,25 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     {
         // deficits paid from the reproduction buffer, then from the batch buffer
         const bool buffer = y[DebVariable_reproduction] > 0.0, batch = y[DebVariable_batch] > 0.0;
-        f64 *paying = &(buffer || !batch ? rates.d[DebVariable_reproduction] : rates.d[DebVariable_batch]);
+        const DebVariable paying = buffer || !batch ? DebVariable_reproduction : DebVariable_batch;
         if (allocation < 0.0 && !buffer && !batch)
         {
             burnt -= allocation;
         }
-        else if (allocation < 0.0)
-        {
-            *paying += allocation;
-        }
-        else
+        else if (allocation >= 0.0)
         {
             // dE_R/dt = kappa_R p_R; (1 - kappa_R) p_R is dissipated
             rates.d[DebVariable_reproduction] = pars->deb_kap_R * allocation;
         }
-        *paying -= from_buffer;
+        f64 deficit = from_buffer + (allocation < 0.0 && (buffer || batch) ? -allocation : 0.0);
+        // a buffer pays at most what it holds over the step; the rest of the deficit is burnt
+        // from structure, as when it is empty
+        if (filling && filling->step_d > 0.0 && deficit > y[paying] / filling->step_d)
+        {
+            burnt += deficit - y[paying] / filling->step_d;
+            deficit = y[paying] / filling->step_d;
+        }
+        rates.d[paying] -= deficit;
         if (filling->on)
         {
             const BatchInputs inputs = {kappa,
@@ -196,9 +203,15 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
                                         filling->season_fraction,
                                         filling->step_d};
             const BatchDraw draw = batch_draw(&budget->reproduction, &inputs);
-            rates.d[DebVariable_reproduction] -= draw.rate_J_d;
-            rates.d[DebVariable_batch] += draw.rate_J_d;
-            rates.buffer_exhausted = draw.buffer_exhausted;
+            // the draw leaves the reproduction buffer at least empty over the step
+            const f64 left_J =
+                y[DebVariable_reproduction] + filling->step_d * (rates.d[DebVariable_reproduction] - draw.rate_J_d);
+            const f64 draw_J_d = filling->step_d > 0.0 && left_J < 0.0
+                                     ? maximum(draw.rate_J_d + left_J / filling->step_d, 0.0)
+                                     : draw.rate_J_d;
+            rates.d[DebVariable_reproduction] -= draw_J_d;
+            rates.d[DebVariable_batch] += draw_J_d;
+            rates.buffer_exhausted = draw.buffer_exhausted || draw_J_d < draw.rate_J_d;
         }
     }
     else

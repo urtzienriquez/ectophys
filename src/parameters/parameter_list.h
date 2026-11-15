@@ -389,7 +389,9 @@ NUMBER(drinking_rain_h, "environment", "drinking",
        "rain: the hours over which the rain is summed, and so how long its water lasts (h)", 24.0)
 NUMBER(drinking_dew_h, "environment", "drinking", "dew: the hours the dew lasts after the last hour with dew (h)", 2.0)
 NUMBERS(drinking_hours, "environment", "drinking",
-        "hours: the hours of the day (0-23) with water to drink, e.g. 5, 6, 7, 8 (dew at dawn)", "5, 6, 7, 8")
+        "hours: the hours of the day (0-23, the environment's hour, else from the start) with water to drink, e.g. 5, "
+        "6, 7, 8 (dew at dawn)",
+        "5, 6, 7, 8")
 NUMBER(drinking_water_available, "environment", "drinking",
        "given: the water available at the surface, 0-1 (one value, or one per hour from R or the column of an "
        "environment table); -1 = none",

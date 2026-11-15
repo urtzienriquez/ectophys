@@ -6,6 +6,13 @@
 #include "../numerics/root_finding.h"
 #include "../physics/constants.h"
 
+static f64 submerged_share(const Parameters *pars, const Conditions *conditions)
+{
+    if (isnan(conditions->temperature_water_C))
+        return 0.0;
+    return conditions->water_depth_fraction > 0.0 ? 1.0 : minimum(maximum(pars->submerged_fraction, 0.0), 1.0);
+}
+
 static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,
                                               const BodyGeometry *geometry, const Conditions *conditions,
                                               const AirState *air, f64 temperature_core_C,
@@ -26,9 +33,7 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
     if (!isnan(conditions->temperature_water_C))
     {
         // in water: A_w = f_sub (A_s + A_v); radiation, convection and evaporation act on 1 - f_sub.
-        // f_sub = submerged_fraction at the surface, 1 below it (water_depth_fraction > 0).
-        const f64 submerged =
-            conditions->water_depth_fraction > 0.0 ? 1.0 : minimum(maximum(pars->submerged_fraction, 0.0), 1.0);
+        const f64 submerged = submerged_share(pars, conditions);
         const f64 in_air = 1.0 - submerged;
         in.in_water = true;
         in.temperature_water_C = conditions->temperature_water_C;

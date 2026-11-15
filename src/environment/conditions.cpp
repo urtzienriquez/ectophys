@@ -333,6 +333,8 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
     // does the hour of the day (23 h is followed by 0 h)
     result.drinking_water_available = weight < 1.0 ? a->drinking_water_available : b->drinking_water_available;
     result.hour = weight < 1.0 ? a->hour : b->hour;
+    // and so does the start of the contact with the soil (a new contact starts at its row)
+    result.soil_contact_start_s = weight < 1.0 ? a->soil_contact_start_s : b->soil_contact_start_s;
     result.day_of_year = weight < 1.0 ? a->day_of_year : b->day_of_year; // and so does the day
     return result;
 }

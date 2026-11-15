@@ -5,6 +5,8 @@
 // = worked out from other columns). In water (from a microclimate) the substrate and the soil
 // are the water: its temperature, conductivity, potential 0.
 //   ground     temperature_substrate_C        T_v (air temperature)
+//              temperature_ground_C           the ground surface, for its long-wave radiation (NA = the
+//                                             substrate; from a microclimate, its soil surface)
 //   air        pressure_Pa                    (101325)
 //   radiation  radiation_absorbed_W_m2        Q_abs per unit radiating area, as in Tracy's Tables 4, 5, 7
 //                                             (NA = Eq. 5 from the components)
@@ -70,6 +72,7 @@
     X(humidity_air_percent, NAN, true)                                                                                 \
     X(wind_speed_m_s, NAN, true)                                                                                       \
     X(temperature_substrate_C, NAN, false)                                                                             \
+    X(temperature_ground_C, NAN, false) /* the ground surface that radiates (NaN = the substrate) */                   \
     X(pressure_Pa, 101325.0, false)                                                                                    \
     X(radiation_absorbed_W_m2, NAN, false)                                                                             \
     X(solar_direct_W_m2, 0.0, false)                                                                                   \

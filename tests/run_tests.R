@@ -80,6 +80,15 @@ holed_case <- still_case
 holed_case$microclimate$open_temperature_air_C[10] <- NA
 holed_ok <- grepl("must be a finite number", tryCatch({run_case(holed_case); ""}, error = conditionMessage))
 if (!holed_ok) failures["missing_value"] <- "a missing value in a microclimate is not refused"
+# values the model refuses rather than run with: a fraction above 1, a key repeated in a file, a
+# value of a microclimate given with a table, an impossible food density of a place
+refused <- function(expr) inherits(tryCatch({ force(expr); NULL }, error = function(e) e), "error")
+week <- read_environment("madison_year_open.csv")[1:48, ]
+checks_ok <- refused(run_model(model_environment(week), model_parameters(skin_wet_fraction = 3), model_settings())) &&
+  refused(model_parameters({ file <- tempfile(); writeLines(c("standard_mass_g = 5", "standard_mass_g = 6"), file); file })) &&
+  refused(run_model(model_environment(week, solar_diffuse_fraction = 0.3), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(week, deb_X_surface = -5), model_parameters(), model_settings()))
+if (!checks_ok) failures["checks"] <- "an impossible value was not refused"
 table_ok <- identical(model_values(), readRDS(file.path(test_dir, "reference", "parameter_table.rds")))
 if (!table_ok) failures["parameter_table"] <- "parameter table differs"
 timing <- sapply(c("frog", "newt", "lizard"), function(preset) {
@@ -87,12 +96,13 @@ timing <- sapply(c("frog", "newt", "lizard"), function(preset) {
   min(replicate(3, system.time(run_case(case))[["elapsed"]]))
 })
 reference_timing <- readRDS(file.path(test_dir, "reference", "timing.rds"))
-cat(sprintf("%d cases compared, %d failed\n", length(reference), length(setdiff(names(failures), c("parameter_table", "never_moves", "male", "hourly_food", "missing_value")))))
+cat(sprintf("%d cases compared, %d failed\n", length(reference), length(setdiff(names(failures), c("parameter_table", "never_moves", "male", "hourly_food", "missing_value", "checks")))))
 cat("behaviour that never moves:", if (is.na(failures["never_moves"])) "identical to the run without behaviour" else "DIFFERENT", "\n")
 cat("parameter table:", if (table_ok) "identical" else "DIFFERENT", "\n")
 cat("male from an entry:", if (male_ok) "as expected" else "WRONG", "\n")
 cat("food given hourly:", if (food_ok) "that of the kind of place, before deb_X" else "WRONG", "\n")
 cat("missing value in a microclimate:", if (holed_ok) "refused" else "NOT REFUSED", "\n")
+cat("impossible values:", if (checks_ok) "refused" else "NOT REFUSED", "\n")
 cat("year-run times (s), reference -> now:\n")
 print(round(rbind(reference = reference_timing, now = timing), 3))
 if (length(failures)) {

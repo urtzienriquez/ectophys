@@ -312,7 +312,23 @@ function with_hourly(data, conditions, values = Values("environment", Pair{Strin
             end
         end
     end
-    return data, add_values!(values, [key => value for (key, value) in conditions if !is_hourly(String(key), value)])
+    # the values of a microclimate given as conditions (as R moves them from a micro output): into
+    # the microclimate's Dict, the diffuse fraction under its name there
+    microclimate_names = Dict("solar_diffuse_fraction" => "diffuse_fraction", "temperature_water_profile_C" =>
+                              "temperature_water_profile_C", "water_depth_cm" => "water_depth_cm",
+                              "water_ice_m" => "water_ice_m")
+    given = [String(key) => value for (key, value) in conditions if haskey(microclimate_names, String(key))]
+    if !isempty(given)
+        data isa AbstractDict || error("model_environment: $(join(first.(given), ", ")) are values of a microclimate " *
+                                       "(its Dict, or the files of its folder), not of a table or a folder's conditions")
+        data = Dict{String,Any}(String(name) => value for (name, value) in data)
+        for (name, value) in given
+            data[microclimate_names[name]] = value
+        end
+    end
+    others = [key => value for (key, value) in conditions
+              if !is_hourly(String(key), value) && !haskey(microclimate_names, String(key))]
+    return data, add_values!(values, others)
 end
 
 Base.show(io::IO, e::Environment) =

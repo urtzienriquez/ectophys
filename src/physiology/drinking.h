@@ -29,6 +29,7 @@
 struct DrinkingWeather
 {
     Numbers time_s;                  // of the hours of the table or microclimate
+    Numbers hour;                    // of the day, 0-23 (empty: not given; then from time_s)
     Numbers rainfall_mm;             // rain of the hour
     Numbers dew_mm_h;                // dew fall
     Numbers temperature_substrate_C; // the ground, for dew without dew data

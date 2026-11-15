@@ -379,6 +379,11 @@ static void core_from_skin_columns(const Parameters *pars, const Conditions *con
 
 static SimulationResult run_core_from_skin(const Parameters *pars, const EnvironmentTable *environment, Arena *arena)
 {
+    if (resolve_options(pars).metabolism == Metabolism_deb)
+    {
+        fail("core_from_skin has no energy budget: deb = none, with metabolism allometric or none");
+        return {};
+    }
     SimulationResult result = {};
     result.arena = arena;
     for (u64 i = 0; i < environment->row_count; ++i)

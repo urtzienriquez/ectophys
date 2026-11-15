@@ -23,27 +23,31 @@ static f64 substrate_conductance_at(const Animal *animal, const Conditions *cond
     const f64 conductivity = isnan(conditions->substrate_conductivity_W_m_K)
                                  ? animal->parameters.substrate_conductivity_W_m_K
                                  : conditions->substrate_conductivity_W_m_K;
-    return substrate_to_core_conductance(&animal->parameters, &animal->options, geometry, conductivity);
+    // in water the submerged share of the contact area exchanges with the water (A_w = f_sub
+    // (A_s + A_v)), so only the rest conducts to the substrate
+    return (1.0 - submerged_share(&animal->parameters, conditions)) *
+           substrate_to_core_conductance(&animal->parameters, &animal->options, geometry, conductivity);
 }
 
 static void set_body_inputs_from_budget(const Parameters *pars, const EnergyBudget *budget, const DebFlows *rates,
                                         BodyInputs *inputs)
 {
     const MassBalance *balance = &budget->mass_balance;
-    const f64 oxygen_W = -rates->mass.oxygen_mol * millilitres_per_mol_gas * 20.1;
-    const f64 food_dry_g = -rates->mass.food_mol * balance->molar_mass_food;
-    const f64 faeces_dry_g = rates->mass.faeces_mol * balance->molar_mass_faeces;
-    const f64 urine_dry_g = rates->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste;
-    const f64 water_g = food_dry_g * (1.0 / pars->deb_d_X - 1.0) +
-                        rates->mass.water_mol * molar_mass_water / kilograms_per_gram -
-                        faeces_dry_g * pars->deb_faeces_water / (1.0 - pars->deb_faeces_water) -
-                        urine_dry_g * pars->deb_urine_water / (1.0 - pars->deb_urine_water);
+    // the budget's flows per physiological day, as heat (O2 at 20.1 J/ml) and water
+    const f64 oxygen_J_d = -rates->mass.oxygen_mol * millilitres_per_mol_gas * 20.1;
+    const f64 food_dry_g_d = -rates->mass.food_mol * balance->molar_mass_food;
+    const f64 faeces_dry_g_d = rates->mass.faeces_mol * balance->molar_mass_faeces;
+    const f64 urine_dry_g_d = rates->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste;
+    const f64 water_g_d = food_dry_g_d * (1.0 / pars->deb_d_X - 1.0) +
+                          rates->mass.water_mol * molar_mass_water / kilograms_per_gram -
+                          faeces_dry_g_d * pars->deb_faeces_water / (1.0 - pars->deb_faeces_water) -
+                          urine_dry_g_d * pars->deb_urine_water / (1.0 - pars->deb_urine_water);
     // CO2 produced / O2 consumed (the parameter when no oxygen is consumed)
     const f64 quotient = rates->mass.oxygen_mol < 0.0 ? rates->mass.carbon_dioxide_mol / -rates->mass.oxygen_mol
                                                       : pars->respiratory_quotient;
     inputs->heat_reference_W = rates->mass.heat_J / seconds_per_day;
-    inputs->oxygen_reference_W = oxygen_W / seconds_per_day;
-    inputs->water_reference_kg_s = water_g * kilograms_per_gram / seconds_per_day;
+    inputs->oxygen_reference_W = oxygen_J_d / seconds_per_day;
+    inputs->water_reference_kg_s = water_g_d * kilograms_per_gram / seconds_per_day;
     inputs->respiratory_quotient = quotient;
 }
 

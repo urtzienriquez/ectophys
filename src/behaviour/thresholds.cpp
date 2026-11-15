@@ -141,9 +141,14 @@ static Choice least_shade(ThresholdHour *threshold_hour, const Posture *posture,
     // s = s_min + step ceil((s - s_min) / step)
     if (step > 0.0)
     {
-        shade = minimum(shade_max, shade_min + step * ceil((shade - shade_min) / step - 1e-9));
+        const f64 steps = ceil((shade - shade_min) / step - 1e-9);
+        shade = minimum(shade_max, shade_min + step * steps);
         if (shade < shade_max && steady_excess(&excess, shade) > 0.0)
             shade = minimum(shade_max, shade + step);
+        // Brent's root is only within its tolerance, so the step below can be enough too: the
+        // least shade on the steps that keeps T_ss at the target
+        else if (steps >= 1.0 && steady_excess(&excess, shade_min + step * (steps - 1.0)) <= 0.0)
+            shade = shade_min + step * (steps - 1.0);
     }
     const Choice choice = surface_choice(shade, posture);
     if (is_explaining(decision))

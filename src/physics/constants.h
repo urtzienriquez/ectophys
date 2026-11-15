@@ -16,7 +16,8 @@ const f64 molar_mass_water = 0.01801528;             // kg / mol (2 x 1.00794 + 
 const f64 molar_mass_dry_air = 0.0289647;            // kg / mol
 const f64 gravitational_acceleration = 9.80665;      // standard, m / s2
 const f64 standard_pressure = 101325.0;              // Pa
-const f64 millilitres_per_mol_gas = 22413.96954;     // ideal gas at 0 C and 101.325 kPa
+const f64 millilitres_per_mol_gas = 22413.96954;
+const f64 latent_heat_of_fusion_J_kg = 333550.0; // of ice at 0 C     // ideal gas at 0 C and 101.325 kPa
 
 const f64 square_metres_per_square_centimetre = 1.0e-4;
 const f64 metres_per_centimetre = 0.01;

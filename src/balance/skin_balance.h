@@ -78,6 +78,9 @@ struct SkinBalanceInputs
     // share of the absorbed sunlight on the submerged part (0 unless water_light = attenuated)
     f64 submerged_solar_share;
 };
+// The share of the body in water, f_sub: submerged_fraction at the surface, 1 below it
+// (water_depth_fraction > 0), 0 out of water (temperature_water_C NaN).
+static f64 submerged_share(const Parameters *pars, const Conditions *conditions);
 static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,
                                               const BodyGeometry *geometry, const Conditions *conditions,
                                               const AirState *air, f64 temperature_core_C,

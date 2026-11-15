@@ -21,7 +21,7 @@ static EvaporationInputs prepare_evaporation(const Parameters *pars, const Model
     in.saturated_skin = opts->skin_humidity == SkinHumidity_saturated;
     in.skin_vapour_held_at_0_C = opts->skin_below_zero == SkinBelowZero_at_zero_C;
     in.water_potential_body_J_kg = water_potential_body_J_kg;
-    in.vapour_density_air = air->vapour_density_kg_m3;
+    in.vapour_density_air_kg_m3 = air->vapour_density_kg_m3;
     // eyes open while eyes_open_min_C <= T_c <= eyes_open_max_C; A_eyes = eyes_area_fraction (A_s + A_v)
     const bool eyes_open = temperature_core_C >= pars->eyes_open_min_C && temperature_core_C <= pars->eyes_open_max_C;
     in.eyes_area_m2 = eyes_open ? pars->eyes_area_fraction * geometry->total_area_m2 : 0.0;
