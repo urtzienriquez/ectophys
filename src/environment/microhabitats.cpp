@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../base/csv.h"
 #include "../base/text.h"
 #include "../physics/constants.h"
 #include "../physics/radiation.h"
@@ -472,8 +473,8 @@ static void microclimate_conditions(Conditions *conditions, const Microclimate *
     }
 }
 
-static EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
-                                            WaterProperties water_properties, Arena *arena)
+static NamedColumns place_environment(const Microclimate *climate, const Place *place, WaterProperties water_properties,
+                                      Arena *arena)
 {
     if (place->microhabitat.kind == MicrohabitatKind_surface)
     {

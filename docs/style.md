@@ -20,7 +20,7 @@ Performance gives the rules that keep the model fast.
   `std::unique_ptr`), and the end of the run frees its arena whole.
 - A name says what the thing holds, and a field does not repeat the name of what holds it: no
   `found->values.values[i]` or `value->value`. A list inside a struct is named for its role
-  (`EnvironmentColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
+  (`NamedColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
   `conditions_member`, and a pointer to a container is named for what it is (`given`, `cache`,
   `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
 - Parameters and locals are named for what they are, the same in the declaration and the
@@ -72,7 +72,7 @@ Performance gives the rules that keep the model fast.
   (a heap sort: the times of a run are two sorted lists one after the other, which an insertion
   sort would take in n^2). Copies are `memcpy`, fills are loops.
 - No `std::pair`: two values that go together are a struct with named fields (`NamedValue`,
-  `EnvironmentColumn`, `InfoItem`).
+  `NamedColumn`, `InfoItem`).
 - Text is written with `snprintf` (`number_text`, `%.10g`, and `integer_text` in
   `base/numbers.h`, returned as a `ShortText`; `append_format` into a `TextBuilder`) and split
   into arena lists by `split_text` (`base/text.h`, with the rules of `std::getline`); no

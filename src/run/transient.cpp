@@ -6,7 +6,6 @@
 #include <string.h>
 
 #include "../animal/animal.h"
-#include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
 #include "../balance/skin_balance.h"
 #include "../base/arena.h"

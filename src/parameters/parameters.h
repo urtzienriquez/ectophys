@@ -51,6 +51,11 @@ static ValueLines read_value_lines(const char *path, Arena *arena);
 // be of it (the errors name the file and the line).
 static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
                                Arena *arena);
+// Fails (base/errors.h) on a value out of its range, whatever the options: those that must be
+// positive or fractions, the initial and lethal hydration, the shade, the food density of each
+// kind of place, and the values that belong to a microclimate (the checks of a value that a
+// choice needs are in parameters/options.cpp).
+static void check_parameter_values(const Parameters *pars);
 // fails (base/errors.h) on unknown keys or bad values; texts and lists go into the arena
 static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena);
 // Writes every parameter as "key = value" (used to document a run).

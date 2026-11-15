@@ -24,7 +24,6 @@
 #include <math.h>
 
 #include "../animal/animal.h"
-#include "../animal/geometry.h"
 #include "skin_balance.h"
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"

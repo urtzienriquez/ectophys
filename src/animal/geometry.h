@@ -12,16 +12,10 @@
 
 #include <assert.h>
 
+#include "body_states.h"
 #include "../parameters/options.h"
 #include "../parameters/parameters.h"
 
-// body_state: index into options.body_states (0: usual).
-struct Posture
-{
-    Orientation orientation;
-    u64 body_state;
-};
-static Posture default_posture(const ModelOptions *opts);
 // the orientation in the output, as NicheMapR's POSTURE: 1 normal to the sun, 2 parallel, 0 in between
 static f64 posture_code(Orientation orientation)
 {
@@ -50,7 +44,7 @@ static f64 posture_code(Orientation orientation)
 
 struct BodyGeometry
 {
-    Posture posture;
+    Orientation orientation;
     f64 volume_m3;               // m3 (standard mass / body density)
     f64 total_area_m2;           // A_s + A_v, m2
     f64 contact_area_m2;         // A_v, touching the substrate, m2
@@ -71,9 +65,8 @@ struct BodyGeometry
 
 // Fails when a body state does not fit the body: exposed area > 0, exposed + contact <= total,
 // silhouette <= half the visible area (a line of sight crosses the surface at least twice).
-static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g);
 static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,
-                                          const Posture *posture);
+                                          Orientation orientation, const BodyState *state);
 
 // Silhouette receiving the direct beam, m2 (Tracy Eq. 11 at the zenith for silhouette = zenith).
 static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,

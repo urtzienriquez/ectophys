@@ -11,7 +11,6 @@
 #include <stdio.h>
 
 #include "../animal/animal.h"
-#include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
@@ -90,7 +89,7 @@ __attribute__((format(printf, 2, 3))) static void note(Decision *decision, const
 }
 static LongText choice_words(Decision *decision, const Choice *choice)
 {
-    return describe_choice(choice, decision->habitat->microclimate, &decision->animal->options);
+    return describe_choice(choice, decision->habitat->microclimate, decision->animal);
 }
 
 static Choice surface_choice(f64 shade_percent, const Posture *posture);

@@ -23,22 +23,8 @@ static f64 tracy_silhouette_percent(const Parameters *pars, f64 zenith_deg)
     return percent;
 }
 
-static Posture default_posture(const ModelOptions *opts)
-{
-    Posture posture = {};
-    posture.orientation = opts->orientation;
-    posture.body_state = opts->body_state;
-    return posture;
-}
-
-static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g)
-{
-    const Posture posture = default_posture(opts);
-    return compute_body_geometry(pars, opts, standard_mass_g, &posture);
-}
-
 static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,
-                                          const Posture *posture)
+                                          Orientation orientation, const BodyState *state)
 {
     if (!(standard_mass_g > 0.0 && isfinite(standard_mass_g)))
     {
@@ -46,7 +32,7 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
         return {};
     }
     BodyGeometry geometry = {};
-    geometry.posture = *posture;
+    geometry.orientation = orientation;
     geometry.silhouette_scale = 1.0;
     const f64 w = standard_mass_g;
     const f64 cm2 = square_metres_per_square_centimetre;
@@ -172,12 +158,6 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
 
     // body state factors: A_v' = f_contact A_v; A_s' = f_exposed A_s, or (A_s + A_v) - A_v' if
     // not given; A_vis = A_s' + A_v'; silhouettes x f_silhouette, or x A_vis / (A_s + A_v)
-    if (posture->body_state >= opts->body_state_count)
-    {
-        fail("a posture with an unknown body state");
-        return {};
-    }
-    const BodyState *state = &opts->body_states[posture->body_state];
     if (!body_state_unchanged(state))
     {
         const bool exposed_given = !isnan(state->exposed);
@@ -228,7 +208,7 @@ static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, con
     }
     else
     {
-        switch (geometry->posture.orientation)
+        switch (geometry->orientation)
         {
             case Orientation_average:
             {

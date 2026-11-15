@@ -7,6 +7,8 @@
 #include "../base/files.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
+#include "../environment/microhabitats.h"
+#include "options.h"
 
 // whether text holds nothing but whitespace
 static bool is_blank(const char *text)
@@ -472,4 +474,104 @@ static const char *parameter_table(const Parameters *pars, Arena *arena)
         append_format(&out, "\t%s\n", entry->description);
     }
     return out.chars;
+}
+
+static void check_parameter_values(const Parameters *pars)
+{
+    if (pars->blood_flow_heating_g_kg_s < 0.0 || pars->blood_flow_cooling_g_kg_s < 0.0 ||
+        pars->blood_flow_appendage_heating_g_kg_s < 0.0 || pars->blood_flow_appendage_cooling_g_kg_s < 0.0 ||
+        pars->appendage_tissue_conductance_W_K < 0.0)
+    {
+        fail("blood flows and appendage_tissue_conductance_W_K must not be negative");
+        return;
+    }
+    if (!(pars->exhaled_temperature_fraction >= 0.0 && pars->exhaled_temperature_fraction <= 1.0))
+    {
+        fail("exhaled_temperature_fraction must be between 0 and 1");
+        return;
+    }
+    // the parameters that must be positive, each written once: its value and its name come from
+    // the one list, so they cannot get out of step
+#define POSITIVE_PARAMETERS(X)                                                                                         \
+    X(standard_mass_g)                                                                                                 \
+    X(specific_heat_J_kg_K)                                                                                            \
+    X(substrate_depth_m) X(oxygen_extraction_percent) X(tissue_conductivity_W_m_K) X(body_density_kg_m3)
+#define POSITIVE_VALUE(name) pars->name,
+#define POSITIVE_NAME(name) #name,
+    const f64 positive_values[] = {POSITIVE_PARAMETERS(POSITIVE_VALUE)};
+    const char *const positive_names[] = {POSITIVE_PARAMETERS(POSITIVE_NAME)};
+#undef POSITIVE_PARAMETERS
+#undef POSITIVE_VALUE
+#undef POSITIVE_NAME
+    for (u64 i = 0; i < array_count(positive_values); ++i)
+    {
+        if (!(positive_values[i] > 0.0))
+        {
+            fail("%s must be positive: %g", positive_names[i], positive_values[i]);
+            return;
+        }
+    }
+    // and those that are fractions, 0 to 1
+    // clang-format would wrap the list
+    // clang-format off
+#define FRACTION_PARAMETERS(X)                                                                                         \
+    X(solar_absorptivity) X(longwave_absorptivity) X(longwave_emissivity) X(ground_emissivity) X(view_factor)          \
+    X(skin_wet_fraction) X(eyes_area_fraction) X(submerged_fraction) X(water_depth_fraction)
+    // clang-format on
+#define FRACTION_VALUE(name) pars->name,
+#define FRACTION_NAME(name) #name,
+    const f64 fraction_values[] = {FRACTION_PARAMETERS(FRACTION_VALUE)};
+    const char *const fraction_names[] = {FRACTION_PARAMETERS(FRACTION_NAME)};
+#undef FRACTION_PARAMETERS
+#undef FRACTION_VALUE
+#undef FRACTION_NAME
+    for (u64 i = 0; i < array_count(fraction_values); ++i)
+    {
+        if (!(fraction_values[i] >= 0.0 && fraction_values[i] <= 1.0))
+        {
+            fail("%s must be between 0 and 1: %g", fraction_names[i], fraction_values[i]);
+            return;
+        }
+    }
+    if (!(pars->hydration_initial > 0.0 && pars->hydration_initial <= 1.0))
+    {
+        fail("hydration_initial must be above 0 and at most 1: %g", pars->hydration_initial);
+        return;
+    }
+    if (!(pars->shade_percent >= 0.0 && pars->shade_percent <= 100.0))
+    {
+        fail("shade_percent must be between 0 and 100: %g", pars->shade_percent);
+        return;
+    }
+    // the values of a microclimate (R moves them there from a micro output): given elsewhere,
+    // they would be ignored
+    static const Parameters defaults = default_parameters();
+    const char *microclimate_value = pars->solar_diffuse_fraction != defaults.solar_diffuse_fraction
+                                         ? "solar_diffuse_fraction"
+                                     : pars->temperature_water_profile_C.count > 0 ? "temperature_water_profile_C"
+                                     : pars->water_depth_cm.count > 0              ? "water_depth_cm"
+                                     : pars->water_ice_m.count > 0                 ? "water_ice_m"
+                                                                                   : 0;
+    if (microclimate_value)
+    {
+        fail("%s is a value of the microclimate: give it with the microclimate (R: a micro output and its pond; "
+             "Julia: the microclimate's Dict; the command line: the folder's files)",
+             microclimate_value);
+        return;
+    }
+    // the food density of each kind of place: -1 (that of deb_X) or a density
+    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
+        const f64 food = pars->*deb_X_of_kind[kind];
+        if (!(food == -1.0 || food >= 0.0))
+        {
+            fail("%s must be at least 0 (inf = unlimited), or -1 for deb_X: %g", deb_X_names[kind], food);
+            return;
+        }
+    }
+    if (!(pars->hydration_lethal >= 0.0 && pars->hydration_lethal < 1.0))
+    {
+        fail("hydration_lethal must be at least 0 and below 1");
+        return;
+    }
 }

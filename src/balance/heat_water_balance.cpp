@@ -3,6 +3,7 @@
 
 #include <assert.h>
 
+#include "../animal/geometry.h"
 #include "../deb/mass_balance.h"
 #include "../numerics/root_finding.h"
 #include "../parameters/options.h"

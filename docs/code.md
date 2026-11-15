@@ -18,11 +18,12 @@ animal and its surroundings.
 
 | file | contents |
 |---|---|
-| `src/environment/conditions.*` | the conditions of a moment (`Conditions`), the environment table (from a CSV file or from R), interpolation |
+| `src/environment/conditions.*` | the conditions of a moment (`Conditions`), the environment table (from named columns: a CSV file, or given to the library), interpolation |
 | `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil depths, from a microclimate model output; the food of each kind of place |
 | `src/environment/microclimate_input.*` | the microclimate as named values (from the C library, or from a folder written by `write_model_input()` for the command line), made into a `Microclimate` and checked by one function |
-| `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes; postures |
-| `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options, body states and the geometry of each, recomputed when the standard mass changes |
+| `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes, for an orientation and a body state |
+| `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options and body states, the parameters and geometry of each state, recomputed when the standard mass changes; postures (`Posture`: an orientation and one of its body states) |
+| `src/animal/body_states.*` | body states (`BodyState`, the parameter `body_states`): what a body state changes, its text read, and the animal's list (usual, those given, pressed) with the usual one (`body_state`) |
 | `src/animal/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal, the parameters of each hour, and the animals of a cycle (`LifeAnimals`) |
 | `src/physics/radiation.*` | absorbed radiation Eq. 5, sky radiation |
 | `src/physics/conduction.*` | core to skin and substrate to core: Tracy's hemispheres (Eqs. 6, 7) and uniform heat generation |
@@ -44,14 +45,14 @@ animal and its surroundings.
 | `src/behaviour/behaviour.*` | the hourly choice of place and posture (regulation of temperature and water): `BehaviourRules`, `BehaviourMemory`, `make_choice()` (a `Choice`: a place and a posture); the target-range rules and the shelters; activity and foraging (`is_active`, `forages`) |
 | `src/behaviour/thresholds.cpp` | the threshold rules of NicheMapR's ectotherm (`behaviour_active = thresholds`, `behaviour_shelter = thresholds`) |
 | `src/behaviour/decision.h` | what both share: the hour, the decision, a search, the explanation |
-| `src/run/simulation.*` | the entry points, the same for every front end: `run_simulation` (a life cycle, one animal being `single_set_cycle()`; from a table's named columns, or a microclimate) resolves the periods and picks the mode; the geometry, core-from-skin and explained-decision (`explain_decision`) calculations; results in memory (`SimulationResult`: numbers, texts and dates by column) |
+| `src/run/simulation.*` | the entry points, the same for every front end: `run_simulation` (a life cycle, one animal being `single_set_cycle()`; from a table's named columns, or a microclimate) resolves the periods and picks the mode; the geometry, core-from-skin, place (`run_place_environment`) and explained-decision (`explain_decision`) calculations |
 | `src/run/transient.*` | mode transient: the run as data (`TransientRun`) and its steps, hour by hour |
 | `src/run/steady_state.*` | mode steady_state |
 | `src/run/given.*` | mode given |
-| `src/run/output.*` | the columns of the results, their names and their values |
+| `src/run/output.*` | the results in memory (`SimulationResult`: numbers, texts and dates by column, and the run information) and their columns for every mode, their names and their values |
 | `src/parameters/parameter_list.h` | every parameter once: its kind, name, group, description and default |
-| `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files |
-| `src/parameters/options.*` | the formulation options (shape, convection, ...) as enums, resolved once from the text parameters |
+| `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files; the checks of the values whatever the options (`check_parameter_values`) |
+| `src/parameters/options.*` | the formulation options (shape, convection, ...) as enums, resolved once from the text parameters, with the checks of the values a choice needs |
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/numerics/linear_algebra.h` | LU decomposition of the small matrices of the Rosenbrock stages |
@@ -60,7 +61,8 @@ animal and its surroundings.
 | `src/base/arena.h` | arenas: blocks from `malloc` given out in pieces and freed together, temporary memory, `F64List`, `copy_numbers` |
 | `src/base/text.h` | text in arenas: copies (`copy_text`, `copy_part`, `trimmed`), lists (`split_text`), `TextBuilder`, `LongText`, `same_text`, `names_text` |
 | `src/base/numbers.h` | reading a number from text (`read_number`, on `strtod`) and writing one (`number_text`, `integer_text`, as a `ShortText`) |
-| `src/base/files.h` | reading a file whole into memory (`read_entire_file`, in blocks of 64 KiB: a pipe can be read, a directory is an error) |
+| `src/base/files.h` | reading a file whole into memory (`read_entire_file`: at its size, or in blocks where it has none, as a pipe; a directory is an error), and the lines of a text file that say something (`read_content_lines`: comments and blank lines left out) |
+| `src/base/csv.h` | reading a CSV file into columns of numbers by name (`read_csv_columns`, `NamedColumns`): the environment table, the files of a microclimate folder, the hours of a period |
 | `src/base/profiler.h` | the block profiler (`./build.sh profiler`, section Performance) |
 | `src/base/threads.h` | work shared between threads (`run_workers`): the command line's batch and `ectophys_run_calls`; a thread that cannot start has its work done on the calling thread, and the profiler's build works on one |
 | `src/apps/main.cpp` | command-line program (CSV in, CSV out): an environment table, or a microclimate folder; a life cycle file; the calculations place and explain; a batch of calls on threads |

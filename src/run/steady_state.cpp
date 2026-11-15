@@ -5,7 +5,6 @@
 #include <math.h>
 
 #include "../animal/animal.h"
-#include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
 #include "../base/arena.h"
 #include "../base/numbers.h"

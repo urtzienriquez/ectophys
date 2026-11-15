@@ -7,7 +7,7 @@
 
 #include "../environment/conditions.h"
 #include "../parameters/parameters.h"
-#include "simulation.h"
+#include "output.h"
 
 static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *result);
 

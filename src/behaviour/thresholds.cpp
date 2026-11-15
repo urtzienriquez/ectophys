@@ -9,7 +9,6 @@
 
 #include <math.h>
 
-#include "../animal/geometry.h"
 #include "behaviour.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
@@ -212,7 +211,7 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
     const bool pressed = conditions.temperature_substrate_C > threshold_hour->steady_at_start_C;
     if (pressed)
     {
-        posture.body_state = decision->animal->options.pressed_body_state;
+        posture.body_state = decision->animal->pressed_body_state;
     }
     if (is_explaining(decision))
     {
@@ -224,9 +223,7 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
                  "  too cold: %s; the ground, %s, is warmer than T_ss: pressed against it (body state pressed, "
                  "contact x %s)",
                  turns, degrees_text(conditions.temperature_substrate_C).chars,
-                 decimal_text(
-                     decision->animal->options.body_states[decision->animal->options.pressed_body_state].contact, 2)
-                     .chars);
+                 decimal_text(decision->animal->body_states[decision->animal->pressed_body_state].contact, 2).chars);
         }
         else
         {

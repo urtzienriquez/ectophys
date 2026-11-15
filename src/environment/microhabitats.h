@@ -26,6 +26,7 @@
 #include <assert.h>
 
 #include "../base/arena.h"
+#include "../base/csv.h"
 #include "../base/numbers.h"
 #include "conditions.h"
 #include "../parameters/options.h"
@@ -228,8 +229,8 @@ static f64 water_temperature_C(const Microclimate *climate, u64 hour, f64 depth_
 
 // The environment of a place, every hour of the microclimate, as columns: those the microclimate
 // gives that kind of place (for R).
-static EnvironmentColumns place_environment(const Microclimate *climate, const Place *place,
-                                            WaterProperties water_properties, Arena *arena);
+static NamedColumns place_environment(const Microclimate *climate, const Place *place, WaterProperties water_properties,
+                                      Arena *arena);
 
 // The habitat of a run with a microclimate: the microclimate, and what turns it into the
 // conditions of any place at any hour. Read-only once made, so that several runs can share it.

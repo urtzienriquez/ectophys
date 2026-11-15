@@ -6,9 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../base/csv.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
-#include "conditions.h"
 #include "../parameters/options.h"
 #include "../physics/air_properties.h"
 
@@ -339,10 +339,10 @@ static bool can_open_file(const char *path)
 // every column of a CSV file of the folder as a value of its own: rows values, one column
 static void add_csv_columns(ClimateValues *given, const char *path, Arena *arena)
 {
-    const EnvironmentColumns columns = read_csv_columns(path, 0, "microclimate", arena);
+    const NamedColumns columns = read_csv_columns(path, 0, "microclimate", arena);
     for (u64 j = 0; j < columns.count && !failed(); ++j)
     {
-        const EnvironmentColumn *column = &columns.columns[j];
+        const NamedColumn *column = &columns.columns[j];
         add_climate_value(given, column->name, column->list.values, column->list.count, 1, arena);
     }
 }
@@ -351,7 +351,7 @@ static void add_csv_columns(ClimateValues *given, const char *path, Arena *arena
 // stored column after column
 static void add_csv_table(ClimateValues *given, const char *name, const char *path, Arena *arena)
 {
-    const EnvironmentColumns columns = read_csv_columns(path, 0, "microclimate", arena);
+    const NamedColumns columns = read_csv_columns(path, 0, "microclimate", arena);
     if (failed() || columns.count == 0)
     {
         return;

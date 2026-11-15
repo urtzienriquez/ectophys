@@ -33,7 +33,7 @@ struct EctophysCall
     bool is_life_cycle;
     LifeCycle cycle;
     bool environment_given;
-    EnvironmentColumns environment;
+    NamedColumns environment;
     bool microclimate_given;
     ClimateValues climate;
     // the result of the last calculation
@@ -244,7 +244,7 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
         fail("environment column given twice: %s", name);
         return leave_call(call);
     }
-    EnvironmentColumn *column = named_column(&call->environment, copy_text(&call->arena, name));
+    NamedColumn *column = named_column(&call->environment, copy_text(&call->arena, name));
     if (column)
     {
         const Numbers copy = copy_numbers(&call->arena, values, count);

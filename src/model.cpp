@@ -14,6 +14,7 @@
 #include "physiology/drinking.cpp"
 #include "animal/geometry.cpp"
 #include "animal/animal.cpp"
+#include "animal/body_states.cpp"
 #include "numerics/ode_solver.cpp"
 #include "parameters/parameters.cpp"
 #include "environment/conditions.cpp"

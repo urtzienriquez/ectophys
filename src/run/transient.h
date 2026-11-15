@@ -6,6 +6,7 @@
 #define ECTOPHYS_RUN_TRANSIENT_H
 
 #include "../animal/life_cycle.h"
+#include "output.h"
 #include "simulation.h"
 
 static void run_transient(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result);

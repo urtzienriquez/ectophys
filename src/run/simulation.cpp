@@ -3,13 +3,16 @@
 #include "../base/errors.h"
 
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "../animal/animal.h"
+#include "../animal/body_states.h"
 #include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
+#include "../base/csv.h"
+#include "../base/text.h"
 #include "../behaviour/behaviour.h"
+#include "../parameters/options.h"
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"
@@ -17,45 +20,6 @@
 #include "output.h"
 #include "steady_state.h"
 #include "transient.h"
-
-static f64 text_code(SimulationResult *result, const char *text)
-{
-    for (u64 i = 0; i < result->text_count; ++i)
-    {
-        if (same_text(result->texts[i], text))
-        {
-            return (f64)i;
-        }
-    }
-    if (result->text_count == array_count(result->texts))
-    {
-        fail("a result holds at most %d different texts", (s32)array_count(result->texts));
-        return NAN;
-    }
-    result->texts[result->text_count] = copy_text(result->arena, text);
-    return (f64)result->text_count++;
-}
-
-static SimulationResult columns_result(const EnvironmentColumns *columns, Arena *arena)
-{
-    SimulationResult result = {};
-    result.arena = arena;
-    result.column_count = columns->count;
-    const u64 rows = columns->count > 0 ? columns->columns[0].list.count : 0;
-    for (u64 j = 0; j < columns->count; ++j)
-    {
-        result.columns[j] = columns->columns[j].name;
-    }
-    reserve_rows(&result, rows);
-    for (u64 i = 0; i < rows; ++i)
-    {
-        for (u64 j = 0; j < columns->count; ++j)
-        {
-            append(arena, &result.cells, columns->columns[j].list.values[i]);
-        }
-    }
-    return result;
-}
 
 static SimulationResult run_place_environment(const Parameters *pars, const Microclimate *climate, Arena *arena)
 {
@@ -68,60 +32,12 @@ static SimulationResult run_place_environment(const Parameters *pars, const Micr
     {
         return {};
     }
-    const EnvironmentColumns table = place_environment(climate, &place, opts.water_properties, arena);
+    const NamedColumns table = place_environment(climate, &place, opts.water_properties, arena);
     if (failed())
     {
         return {};
     }
     return columns_result(&table, arena);
-}
-
-static ShortText date_text(f64 seconds)
-{
-    // the minute, then the day and the minute of the day
-    const s64 minutes = (s64)floor(seconds / 60.0 + 0.5);
-    const s64 days = minutes >= 0 ? minutes / 1440 : -((-minutes + 1439) / 1440);
-    const s64 minute_of_day = minutes - days * 1440;
-    // the days since 1970-01-01 as year, month and day (Hinnant's civil_from_days: eras of 400
-    // years, each year from 1 March so that the leap day is its last)
-    const s64 z = days + 719468;
-    const s64 era = (z >= 0 ? z : z - 146096) / 146097;
-    const s64 day_of_era = z - era * 146097;
-    const s64 year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
-    const s64 day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    const s64 month_index = (5 * day_of_year + 2) / 153; // 0 = March
-    const s64 day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    const s64 month = month_index < 10 ? month_index + 3 : month_index - 9;
-    const s64 year = year_of_era + era * 400 + (month <= 2 ? 1 : 0);
-    ShortText text;
-    snprintf(text.chars, sizeof(text.chars), "%04d-%02d-%02d %02d:%02d", (s32)year, (s32)month, (s32)day,
-             (s32)(minute_of_day / 60), (s32)(minute_of_day % 60));
-    return text;
-}
-
-static const char *cell_text(const SimulationResult *result, u64 row, u64 column, Arena *arena)
-{
-    const f64 cell = result->cells.values[row * result->column_count + column];
-    if (isnan(cell))
-    {
-        return 0;
-    }
-    switch (result->column_kinds[column])
-    {
-        case ColumnKind_number:
-        {
-            return 0;
-        }
-        case ColumnKind_text:
-        {
-            return result->texts[(u64)cell];
-        }
-        case ColumnKind_date:
-        {
-            return copy_text(arena, date_text(cell).chars);
-        }
-    }
-    return 0;
 }
 
 static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state)
@@ -158,7 +74,7 @@ static bool drinks(const LifeCycle *cycle, bool at_rate_only)
     }
     return false;
 }
-static SimulationResult run_simulation(const LifeCycle *given_cycle, const EnvironmentColumns *columns, Arena *arena)
+static SimulationResult run_simulation(const LifeCycle *given_cycle, const NamedColumns *columns, Arena *arena)
 {
     const Parameters *pars = &given_cycle->stages[0];
     if (pars->thermoregulation || pars->hydroregulation)
@@ -415,14 +331,15 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     }
     result.steps = explanation->steps;
     result.step_count = explanation->step_count;
-    add_info(&result, "chosen", describe_choice(&chosen, climate, &animal.options).chars);
+    add_info(&result, "chosen", describe_choice(&chosen, climate, &animal).chars);
     return result;
 }
 
-// the geometry of one standard mass, as columns
-static void geometry_columns(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g, ColumnSink *out)
+// the geometry of one standard mass in the usual posture (body_state), as columns
+static void geometry_columns(const Parameters *pars, const ModelOptions *opts, const BodyState *body_state,
+                             f64 standard_mass_g, ColumnSink *out)
 {
-    const BodyGeometry geometry = compute_body_geometry(pars, opts, standard_mass_g);
+    const BodyGeometry geometry = compute_body_geometry(pars, opts, standard_mass_g, opts->orientation, body_state);
     const f64 cm2 = 1.0 / square_metres_per_square_centimetre;
     add_column(out, "standard_mass_g", standard_mass_g);
     add_column(out, "area_total_cm2", geometry.total_area_m2 * cm2);
@@ -444,14 +361,18 @@ static SimulationResult run_body_geometry(const Parameters *pars, const Numbers 
     SimulationResult result = {};
     result.arena = arena;
     const ModelOptions opts = resolve_options(pars);
+    BodyState body_states[max_body_states];
+    u64 usual_index = 0, pressed_index = 0;
+    read_body_states(pars, body_states, &usual_index, &pressed_index);
+    const BodyState *body_state = &body_states[usual_index];
     ColumnSink header = {&result, 0}; // the names, from the first mass
-    geometry_columns(pars, &opts, standard_masses_g->count > 0 ? standard_masses_g->values[0] : pars->standard_mass_g,
-                     &header);
+    geometry_columns(pars, &opts, body_state,
+                     standard_masses_g->count > 0 ? standard_masses_g->values[0] : pars->standard_mass_g, &header);
     reserve_rows(&result, standard_masses_g->count);
     ColumnSink row = {0, &result};
     for (u64 mass_index = 0; mass_index < standard_masses_g->count; ++mass_index)
     {
-        geometry_columns(pars, &opts, standard_masses_g->values[mass_index], &row);
+        geometry_columns(pars, &opts, body_state, standard_masses_g->values[mass_index], &row);
     }
     if (failed())
     {

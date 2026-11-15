@@ -17,6 +17,7 @@
 
 #include "animal.h"
 #include "../base/arena.h"
+#include "../base/text.h"
 #include "../behaviour/behaviour.h"
 #include "../deb/energy_budget.h"
 #include "../environment/microhabitats.h"

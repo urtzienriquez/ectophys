@@ -30,7 +30,6 @@
 #include "../base/types.h"
 
 #include "../animal/animal.h"
-#include "../animal/geometry.h"
 #include "../balance/heat_water_balance.h"
 #include "../base/arena.h"
 #include "../base/text.h"
@@ -49,7 +48,7 @@ static bool same_choice(const Choice *a, const Choice *b);
 // the same soil: the time since contact goes on
 static bool same_soil(const Place *a, const Place *b);
 // e.g. "the surface at 30% shade, parallel to the sun, water_conserving"
-static LongText describe_choice(const Choice *choice, const Microclimate *climate, const ModelOptions *opts);
+static LongText describe_choice(const Choice *choice, const Microclimate *climate, const Animal *animal);
 
 // What the parameters fix, built once.
 struct BehaviourRules

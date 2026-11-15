@@ -26,6 +26,7 @@ static bool same_text(const char *a, const char *b)
     return strcmp(a, b) == 0;
 }
 
+const u64 max_name_size = 64; // names of body states and periods: 63 characters
 // text copied into a name of size bytes (its 0 included); false if it does not fit
 static bool copy_name(char *name, u64 size, const char *text)
 {

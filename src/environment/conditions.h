@@ -53,13 +53,12 @@
 #define ECTOPHYS_ENVIRONMENT_CONDITIONS_H
 
 #include "../base/types.h"
-#include "../base/errors.h"
 
 #include <assert.h>
 #include <math.h>
 
 #include "../base/arena.h"
-#include "../base/text.h"
+#include "../base/csv.h"
 
 // The columns, one per member of Conditions, in the order of the members: X(member, default,
 // required), each column named as its member. The default is taken when the column is absent or
@@ -137,51 +136,6 @@ static Conditions default_conditions();
 // interpolated: the nearer row is used), at time_s.
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s);
 
-// A column of an environment table; names and values in the arena of the call.
-struct EnvironmentColumn
-{
-    const char *name;
-    F64List list; // its values, one per row
-};
-struct EnvironmentColumns
-{
-    EnvironmentColumn columns[256];
-    u64 count;
-};
-// the column of the name among those given (0: none)
-static const EnvironmentColumn *given_column(const EnvironmentColumns *given, const char *name)
-{
-    for (u64 i = 0; i < given->count; ++i)
-    {
-        if (same_text(given->columns[i].name, name))
-        {
-            return &given->columns[i];
-        }
-    }
-    return 0;
-}
-// the column of the name, added (empty) if it is not there yet (0 when there is no room; the
-// name must outlive the columns)
-static EnvironmentColumn *named_column(EnvironmentColumns *given, const char *name)
-{
-    for (u64 i = 0; i < given->count; ++i)
-    {
-        if (same_text(given->columns[i].name, name))
-        {
-            return &given->columns[i];
-        }
-    }
-    if (given->count == array_count(given->columns))
-    {
-        fail("at most %d columns", (s32)array_count(given->columns));
-        return 0;
-    }
-    EnvironmentColumn *column = &given->columns[given->count++];
-    *column = {};
-    column->name = name;
-    return column;
-}
-
 struct NamedValue
 {
     const char *name;
@@ -191,7 +145,7 @@ struct NamedValue
 static Conditions missing_conditions();
 // The columns of rows that have a value (not NaN) in at least one row, named as their columns and in
 // the order of the column definitions, NaN where a row is missing; in the arena.
-static EnvironmentColumns columns_with_values(const Conditions *rows, u64 row_count, Arena *arena);
+static NamedColumns columns_with_values(const Conditions *rows, u64 row_count, Arena *arena);
 
 // The environment of a run: one row of conditions per time, and the times again, contiguous for
 // conditions_at(); in the arena it is made in.
@@ -201,16 +155,10 @@ struct EnvironmentTable
     u64 row_count;
     Numbers times;
 };
-// The numeric columns of a CSV file (a header of names, then rows of numbers; NA, NaN and Inf
-// allowed, a missing trailing field NA) whose names keep() accepts (0: every column), in the
-// arena; `what` names the file in the errors.
-static EnvironmentColumns read_csv_columns(const char *csv_path, bool (*keep)(const char *name), const char *what,
-                                           Arena *arena);
 // from named columns (of a CSV file, read_csv_columns(), or given to the library); unknown
 // columns are skipped; needs_weather = false: the air temperature, humidity and wind are not
 // required (mode given)
-static EnvironmentTable environment_table(const EnvironmentColumns *data, bool needs_time, bool needs_weather,
-                                          Arena *arena);
+static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena);
 // Linear interpolation in time (transient mode); outside the table the end rows are used.
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *time_hint);
 // A column of the table, in the arena; none if every_row and a row lacks it, or if no row

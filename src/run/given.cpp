@@ -17,6 +17,7 @@
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"
 #include "output.h"
+#include "simulation.h"
 
 static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *result)
 {

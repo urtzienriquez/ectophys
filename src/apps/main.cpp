@@ -269,7 +269,7 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
             const char *slash = strrchr(path, '/');
             const char *file =
                 slash ? folder_file(copy_part(arena, path, (u64)(slash - path)), line->value, arena) : line->value;
-            const EnvironmentColumns columns = read_csv_columns(file, 0, "period hours", arena);
+            const NamedColumns columns = read_csv_columns(file, 0, "period hours", arena);
             if (!failed() && columns.count > 0)
             {
                 period->given_hours = Numbers{columns.columns[0].list.values, columns.columns[0].list.count};
@@ -369,7 +369,7 @@ static Numbers standard_masses(const Parameters *pars, const char *environment_p
     {
         return copy_numbers(arena, &pars->standard_mass_g, 1);
     }
-    const EnvironmentColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
+    const NamedColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
     const EnvironmentTable table = environment_table(&columns, false, false, arena);
     if (failed())
     {
@@ -455,7 +455,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         }
         case Calculation_core_from_skin:
         {
-            const EnvironmentColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
+            const NamedColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
             const EnvironmentTable table = environment_table(&columns, false, true, arena);
             if (!failed())
             {
@@ -469,7 +469,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         {
             if (!from_microclimate) // a run from a table
             {
-                const EnvironmentColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
+                const NamedColumns columns = read_csv_columns(environment_path, 0, "environment", arena);
                 if (!failed())
                 {
                     result = run_simulation(&cycle, &columns, arena);

@@ -18,70 +18,12 @@
 
 #include "../animal/life_cycle.h"
 #include "../base/arena.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
+#include "../base/csv.h"
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
 #include "../parameters/parameters.h"
-
-// What a run reports besides its rows, as name and text.
-struct InfoItem
-{
-    const char *name;
-    const char *value;
-};
-
-// How the cells of a column are read: numbers; texts (a cell is the index of its text in the
-// result's texts); dates (a cell is the seconds since 1970-01-01 on the clock of the site,
-// written as "2015-07-01 13:00").
-enum ColumnKind : u32
-{
-    ColumnKind_number,
-    ColumnKind_text,
-    ColumnKind_date,
-};
-
-// A run's rows and reports, in the arena given to the call.
-struct SimulationResult
-{
-    Arena *arena;
-    const char *columns[256]; // texts of the code
-    ColumnKind column_kinds[256];
-    u64 column_count;
-    F64List cells;          // row i column j at [i * column_count + j] (NaN = missing)
-    const char *texts[256]; // the texts of the text columns, each once
-    u64 text_count;
-    const char *const *steps; // of an explained decision, in words
-    u64 step_count;
-    InfoItem info[64]; // how the run ended, solver steps
-    u64 info_count;
-    bool stopped_early;
-    f64 stop_time_s;
-    const char *stop_reason; // a text of the code
-};
-
-// copies value into the arena of the result
-static void add_info(SimulationResult *result, const char *name, const char *value)
-{
-    assert(result->info_count < array_count(result->info));
-    InfoItem item = {name, copy_text(result->arena, value)};
-    result->info[result->info_count++] = item;
-}
-
-static u64 result_rows(const SimulationResult *result)
-{
-    return result->column_count == 0 ? 0 : result->cells.count / result->column_count;
-}
-// the code of a text in the result's texts (added, copied into its arena, the first time)
-static f64 text_code(SimulationResult *result, const char *text);
-// named columns of numbers (a place's table) as a result, in the arena
-static SimulationResult columns_result(const EnvironmentColumns *columns, Arena *arena);
-// the text of a text or date cell, in the arena; 0 when missing or a number
-static const char *cell_text(const SimulationResult *result, u64 row, u64 column, Arena *arena);
-// "2015-07-01 13:00" of seconds since 1970-01-01 (the proleptic Gregorian calendar, no time zones)
-static ShortText date_text(f64 seconds);
+#include "output.h"
 
 // The environment of a run: one place given as a table, or a habitat whose places behaviour chooses
 // (one of them is set).
@@ -92,10 +34,6 @@ struct RunEnvironment
 };
 
 // For the run modes (run/transient.cpp, run/given.cpp, run/steady_state.cpp):
-// the names of the hours in each kind of place in the run information, hours_<kind>
-#define HOURS_NAME(type, kind) "hours_" #kind,
-const char *const hours_names[] = {MICROHABITAT_KIND_VALUES(HOURS_NAME)};
-#undef HOURS_NAME
 // The budget of a run, in *energy_budget, from the shared parameters: its address, or 0 without
 // the DEB model (or when its parameters fail). The state starts as the budget's (or as the
 // default one, without it).
@@ -108,7 +46,7 @@ static bool drinks(const LifeCycle *cycle, bool at_rate_only);
 // A run of a life cycle (animal/life_cycle.h; one animal: single_set_cycle()): in one place,
 // from the named columns of a table (the table route), or among the places of a microclimate,
 // with or without behaviour (the habitat route).
-static SimulationResult run_simulation(const LifeCycle *given_cycle, const EnvironmentColumns *columns, Arena *arena);
+static SimulationResult run_simulation(const LifeCycle *given_cycle, const NamedColumns *columns, Arena *arena);
 static SimulationResult run_simulation(const LifeCycle *given_cycle, const Microclimate *microclimate, Arena *arena);
 
 // The moment of a decision to explain: its hour (by the day of the year and the hour of the day

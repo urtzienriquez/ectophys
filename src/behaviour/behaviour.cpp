@@ -40,7 +40,7 @@ static LongText joined_words(const TextList *words)
     return text;
 }
 
-static LongText describe_choice(const Choice *choice, const Microclimate *climate, const ModelOptions *opts)
+static LongText describe_choice(const Choice *choice, const Microclimate *climate, const Animal *animal)
 {
     LongText text = {};
     u64 used = 0;
@@ -98,8 +98,8 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
     const char *state = "";
     if (choice->posture.body_state != 0)
     {
-        assert(choice->posture.body_state < opts->body_state_count);
-        state = opts->body_states[choice->posture.body_state].name;
+        assert(choice->posture.body_state < animal->body_state_count);
+        state = animal->body_states[choice->posture.body_state].name;
     }
     if (used < sizeof(text.chars))
     {
@@ -307,10 +307,10 @@ static Choice refuge_choice(Decision *decision, const Microhabitat *refuge, bool
     // in a retreat, short of water: the first body state with when=dry
     if (refuge->kind == MicrohabitatKind_retreat && dry)
     {
-        const ModelOptions *opts = &decision->animal->options;
-        for (u64 i = 0; i < opts->body_state_count; ++i)
+        const Animal *animal = decision->animal;
+        for (u64 i = 0; i < animal->body_state_count; ++i)
         {
-            if (opts->body_states[i].when_dry)
+            if (animal->body_states[i].when_dry)
             {
                 choice.posture.body_state = i;
                 break;
@@ -1158,12 +1158,12 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
             orientation = Orientation_normal_to_sun;
         }
     }
-    const ModelOptions *opts = &decision->animal->options;
-    Posture *postures = push_array(decision->memory->arena, Posture, opts->body_state_count + 1);
+    const Animal *animal = decision->animal;
+    Posture *postures = push_array(decision->memory->arena, Posture, animal->body_state_count + 1);
     u64 posture_count = 0;
-    for (u64 i = 0; i < opts->body_state_count; ++i)
+    for (u64 i = 0; i < animal->body_state_count; ++i)
     {
-        const BodyState *state = &opts->body_states[i];
+        const BodyState *state = &animal->body_states[i];
         if ((hot && state->when_hot) || (cold && state->when_cold) || (short_of_water && state->when_dry))
         {
             Posture candidate = {};
