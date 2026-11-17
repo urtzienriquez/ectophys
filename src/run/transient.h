@@ -9,6 +9,7 @@
 #include "output.h"
 #include "simulation.h"
 
-static void run_transient(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result);
+// arena: the run's own memory (its animals, targets and times), given back by the caller
+static void run_transient(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result, Arena *arena);
 
 #endif

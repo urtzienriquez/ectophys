@@ -17,9 +17,6 @@ struct DryAirProperties
     f64 thermal_expansion_per_K;       // 1 / K
 };
 
-// Of dry air (molar_mass_dry_air).
-static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa);
-
 // The air at one moment, computed once per model evaluation.
 struct AirState
 {
@@ -28,16 +25,14 @@ struct AirState
     f64 vapour_density_kg_m3;       // kg / m3
     f64 moist_specific_heat_J_kg_K; // J / (kg K)
 };
-static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa);
-
 // Saturation vapour pressure over water (or ice below 0 deg C), Pa.
 static f64 saturation_vapour_pressure(f64 temperature_C);
-
+// e = e_sat(T) h / 100 (Pa), at a relative humidity h (%)
+static f64 vapour_pressure_Pa(f64 temperature_C, f64 humidity_percent);
 // Water vapour density (kg / m3) at a given vapour pressure (Pa) and temperature.
 static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_C);
 
-// Specific heat of moist air (J / (kg K)) at a vapour pressure (Pa) (WETAIR).
-static f64 moist_air_specific_heat(f64 vapour_pressure_Pa, f64 pressure_Pa);
+static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa);
 
 // Latent heat of vaporisation of water (J / kg) at a given temperature (DRYAIR).
 static f64 latent_heat_of_vaporisation(f64 temperature_C);

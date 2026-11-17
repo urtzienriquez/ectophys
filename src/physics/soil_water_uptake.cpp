@@ -6,6 +6,8 @@
 
 #include "constants.h"
 
+// Skin hydraulic conductance K_frog (kg / (m2 s (J/kg))): Tracy's 1.3e-5 g/(cm2 min mb) at
+// 12-28 C and 4e-6 at 6 C, linear in between (Fig. 13), constant outside.
 static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)
 {
     // Tracy Fig. 13: K_cold at T_c <= T_cold, K_warm at T_c >= T_warm, linear in between
@@ -24,6 +26,7 @@ static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)
            weight * (pars->uptake_conductance_warm_kg_s_per_m4 - pars->uptake_conductance_cold_kg_s_per_m4);
 }
 
+// exp(x^2) erfc(x), stable for large x.
 static f64 scaled_erfc(f64 x)
 {
     // directly while exp(x^2) is finite and erfc(x) a normal number (to x = 26); beyond, the series,

@@ -31,9 +31,9 @@ struct EvaporationInputs
     f64 wet_area_m2;              // evaporating skin, f_wet (A_s - eyes), m2
     f64 skin_resistance_s_m;      // r_skin
 };
-static EvaporationInputs prepare_evaporation(const Parameters *pars, const ModelOptions *opts,
-                                             const BodyGeometry *geometry, const AirState *air, f64 temperature_core_C,
-                                             f64 water_potential_body_J_kg);
+static EvaporationInputs evaporation_terms(const Parameters *pars, const ModelOptions *opts,
+                                           const BodyGeometry *geometry, const AirState *air, f64 temperature_core_C,
+                                           f64 water_potential_body_J_kg);
 
 struct Evaporation
 {
@@ -51,7 +51,7 @@ static Evaporation evaporation(const EvaporationInputs *in, f64 temperature_skin
         in->saturated_skin ? 100.0 : humidity_skin_from_potential(in->water_potential_body_J_kg, temperature_skin_C);
     // rho_s = h_s rho_sat(T_s), over ice below 0 C
     const f64 vapour_density_skin = vapour_density_from_pressure(
-        saturation_vapour_pressure(temperature_skin_C) * result.humidity_skin_percent / 100.0, temperature_skin_C);
+        vapour_pressure_Pa(temperature_skin_C, result.humidity_skin_percent), temperature_skin_C);
     const f64 vapour_density_difference = vapour_density_skin - in->vapour_density_air_kg_m3; // rho_s - rho_a
     // eyes: m_eyes = A_eyes h_D (rho_s - rho_a)
     result.eyes_kg_s = in->eyes_area_m2 * mass_transfer_coefficient * vapour_density_difference;

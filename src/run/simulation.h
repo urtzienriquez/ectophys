@@ -7,6 +7,8 @@
 //     given         read from the environment (temperature_core_C)
 //   deb: the energy budget (src/deb/), in any mode
 //   behaviour: in transient and steady_state runs from a microclimate
+// and the other calculations: a decision explained, the energy budget alone, the body geometry,
+// the core from the skin, the environment of a place; and what each takes.
 
 #ifndef ECTOPHYS_RUN_SIMULATION_H
 #define ECTOPHYS_RUN_SIMULATION_H
@@ -33,19 +35,13 @@ struct RunEnvironment
     const Habitat *habitat;
 };
 
-// For the run modes (run/transient.cpp, run/given.cpp, run/steady_state.cpp):
-// The budget of a run, in *energy_budget, from the shared parameters: its address, or 0 without
-// the DEB model (or when its parameters fail). The state starts as the budget's (or as the
-// default one, without it).
-static EnergyBudget *set_up_budget(const Parameters *pars, const ModelOptions *opts, EnergyBudget *energy_budget,
-                                   DebState *state);
-// The standard mass of a table's row (default_g where it gives none), set on the animal when it
-// changes (the geometry made again); returns it
-static f64 take_row_mass(Animal *animal, f64 row_mass_g, f64 default_g);
-// whether any parameter set drinks, and whether any drinks at a rate (the water drunk is then a
-// state of the integration)
-static bool drinks_at_all(const LifeCycle *cycle);
-static bool drinks_at_rate(const LifeCycle *cycle);
+// Whether a calculation other than a run was given what it takes: a microclimate (place, explain, a
+// folder written) or an environment table (geometry's masses, core_from_skin, deb), and one
+// animal, not a life cycle; else it fails, naming the calculation.
+static bool given_what_it_takes(const char *calculation, bool takes_microclimate, bool given, bool life_cycle);
+// The environment table of the animal's usual place (microhabitat, shade_percent,
+// water_depth_fraction): what a run without behaviour takes from the microclimate.
+static SimulationResult run_place_environment(const Parameters *pars, const Microclimate *climate, Arena *arena);
 
 // A run of a life cycle (animal/life_cycle.h; one animal: single_set_cycle()): in one place,
 // from the named columns of a table (the table route), or among the places of a microclimate,
@@ -82,20 +78,24 @@ const char *const decision_moment_number_names[] = {DECISION_MOMENT_NUMBERS(DECI
 #define DECISION_MOMENT_POINTER(member, default_value) &DecisionMoment::member,
 f64 DecisionMoment::*const decision_moment_numbers[] = {DECISION_MOMENT_NUMBERS(DECISION_MOMENT_POINTER)};
 #undef DECISION_MOMENT_POINTER
+
 static DecisionMoment default_decision_moment();
+
 // A value of the moment by its name (day_of_year, ..., microhabitat), from its text.
 static void set_moment_value(DecisionMoment *now, const char *name, const char *text, Arena *arena);
+
 // One decision of behaviour explained: every option predicted, a row each (chosen 1 for the one
 // chosen), the steps of the rules in words (steps) and the place chosen (info "chosen").
 static SimulationResult explain_decision(const Parameters *pars, const Microclimate *climate, const DecisionMoment *now,
                                          Arena *arena);
-
-// The environment table of the animal's usual place (microhabitat, shade_percent,
-// water_depth_fraction): what a run without behaviour takes from the microclimate.
-static SimulationResult run_place_environment(const Parameters *pars, const Microclimate *climate, Arena *arena);
-// The body geometry (areas, lengths, volume, internal conductances) for each standard mass.
+// The energy budget alone (run_deb in R and Julia, the command line's deb): a run of the table
+// (time_s, temperature_core_C, foraging; day_of_year for a breeding season) in mode given, with
+// the DEB model of the settings, the standard one when they have deb = none.
+static SimulationResult run_energy_budget(const Parameters *pars, const NamedColumns *columns, Arena *arena);
+// The body geometry (areas, lengths, volume, internal conductances) for each standard mass (none:
+// the parameters').
 static SimulationResult run_body_geometry(const Parameters *pars, const Numbers *standard_masses_g, Arena *arena);
 // T_c from Eq. 7 at steady state with the measured temperature_skin_C, as Tracy's Table 3.
-static SimulationResult run_core_from_skin(const Parameters *pars, const EnvironmentTable *environment, Arena *arena);
+static SimulationResult run_core_from_skin(const Parameters *pars, const NamedColumns *columns, Arena *arena);
 
 #endif

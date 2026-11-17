@@ -1,5 +1,5 @@
 // Environmental conditions (Tracy's independent variables, Table 2) at one moment. A CSV file (or
-// R) gives one row per time (transient mode) or per case (steady-state modes), columns named as
+// the library: R, Julia) gives one row per time (transient mode) or per case (steady-state modes), columns named as
 // the members, SI units. Required: temperature_air_C, humidity_air_percent, wind_speed_m_s (the
 // air), and time_s in transient mode; the others below are optional, by group (default; NA often
 // = worked out from other columns). In water (from a microclimate) the substrate and the soil
@@ -134,16 +134,17 @@ static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hi
 // positive, the body's hydration above 0 and at most 1, foraging 0 or 1. The conditions of every
 // route (a table's rows, a microclimate's places and hours) are checked here, by this one function
 // (a microclimate's place-hour each time it is made).
-// where: the row or hour, for the message
-static bool check_conditions(const Conditions *conditions, const char *where);
-// A condition's value, or default_value where it is not given (NaN): of a table's row or a place
-static f64 row_or_default(f64 row_value, f64 default_value);
-// The conditions with every column at its default (the start of the conditions of a place,
-// microhabitats.cpp).
-static Conditions default_conditions();
+static bool check_conditions(const Conditions *conditions); // the caller adds the row or hour to the error
 // Linear interpolation between two rows (missing and infinite values are not
 // interpolated: the nearer row is used), at time_s.
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s);
+// A condition's value, or default_value where it is not given (NaN): of a table's row or a place
+static f64 row_or_default(f64 row_value, f64 default_value);
+// Whether the animal is in water (its temperature given) below the surface (water_depth_fraction > 0).
+static bool fully_under_water(const Conditions *conditions);
+// The conditions with every column at its default (the start of the conditions of a place,
+// microhabitats.cpp).
+static Conditions default_conditions();
 
 // The conditions with every member missing, for a calculation that writes only some of them.
 static Conditions missing_conditions();

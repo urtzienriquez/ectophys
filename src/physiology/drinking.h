@@ -38,23 +38,23 @@ struct DrinkingWeather
     Numbers drinking_water_available; // given, 0-1
 };
 
-// Water available at the surface each hour (0-1), in the arena.
-static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions *opts, const DrinkingWeather *weather,
-                                      Arena *arena);
+// Whether the animal drinks in the coming hour.
+static bool is_thirsty(const Parameters *pars, bool was_thirsty, f64 hydration, f64 temperature_core_C);
+// m_d (kg/s), drinking = "rate".
+static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f64 standard_mass_kg);
+// A refill (drinking = refill): the water available there (0-1) times what the body lacks, a (W - m) (kg).
+static f64 refill_kg(f64 available, f64 standard_mass_kg, f64 body_mass_kg);
 
-// The water to drink of every row of a table at the usual place: at the surface by
-// drinking_water, in the water 1, in a retreat 0.
-static Numbers table_drinking_water(const Parameters *pars, const ModelOptions *opts, const EnvironmentTable *table,
-                                    Arena *arena);
+// whether a run needs the water at the surface: the animal drinks, or the ground is wet (soil_water_uptake)
+static bool needs_surface_water(bool drinks, const ModelOptions *opts);
+// The table with the water available at the surface in every row (drinking_water_available, 0-1,
+// by drinking_water), in the arena; the place of each hour takes its share (drinking_water_in).
+static EnvironmentTable table_with_drinking_water(const Parameters *pars, const ModelOptions *opts,
+                                                  const EnvironmentTable *table, Arena *arena);
+
 // The water to drink at the surface of a microclimate every hour (the ground: the open soil
 // surface).
 static Numbers surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
                                       Arena *arena);
-
-// Whether the animal drinks in the coming hour.
-static bool is_thirsty(const Parameters *pars, bool was_thirsty, f64 hydration, f64 temperature_core_C);
-
-// m_d (kg/s), drinking = "rate".
-static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f64 standard_mass_kg);
 
 #endif

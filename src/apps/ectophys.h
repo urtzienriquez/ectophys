@@ -82,13 +82,17 @@ ECTOPHYS_API int ectophys_microclimate(EctophysCall *call, const char *name, con
  * (src/environment/microclimate_input.h): its values, as ectophys_microclimate gives them. Its
  * environment.txt is the caller's to read (as conditions). */
 ECTOPHYS_API int ectophys_microclimate_folder(EctophysCall *call, const char *folder);
-/* A file of "key = value" lines and "[section]" headers (a parameter, settings or life cycle
- * file; "#" starts a comment), its keys and sections checked as the command line does, as
- * columns of texts: section ("" before the first, else "stage <stage>" or "period <name>", each
- * once; its header a row with an empty key), key, value (of a period's hours, the path of its file,
- * beside the life cycle file unless absolute), and selection ("true" for a key of a period that
- * says when it holds: stages, days, hours_of_day, hours). */
+/* A file of "key = value" lines (a parameter, settings or conditions file; "#" starts a comment),
+ * its keys checked as the command line does, as columns of texts: key and value (a number written
+ * to be read back exactly, a flag true or false). A section fails: it belongs in a life cycle file. */
 ECTOPHYS_API int ectophys_value_file(EctophysCall *call, const char *path);
+/* A life cycle file (the animal's lines, then [stage ...] and [period ...] sections), read as the
+ * command line reads it, as columns of texts: section ("" before the first, else "stage <stage>" or
+ * "period <name>", each once; its header a row with an empty key), key, value (as
+ * ectophys_value_file gives it; of a period's hours, the path of its file, beside the life cycle
+ * file unless absolute), and selection ("true" for a key of a period that says when it holds:
+ * stages, days, hours_of_day, hours). */
+ECTOPHYS_API int ectophys_life_cycle_rows(EctophysCall *call, const char *path);
 /* A period's hours file of a life cycle file (a CSV file, a 0 or 1 per hour in its first column),
  * read as the command line reads it: one column of numbers, hours. */
 ECTOPHYS_API int ectophys_period_hours_file(EctophysCall *call, const char *path);
@@ -97,6 +101,10 @@ ECTOPHYS_API int ectophys_period_hours_file(EctophysCall *call, const char *path
 /* a run, from the microclimate if one was given (behaviour chooses the place every hour),
  * otherwise from the environment table */
 ECTOPHYS_API int ectophys_run(EctophysCall *call);
+/* The energy budget alone, from the environment table (time_s, temperature_core_C, foraging; and
+ * day_of_year for a breeding season on a day): in mode given, with the DEB model of the settings
+ * (the standard one when deb = none). R's and Julia's run_deb. */
+ECTOPHYS_API int ectophys_run_deb(EctophysCall *call);
 /* Many runs at once: ectophys_run on each call, on `threads` threads (each call has its own
  * memory and error: read each one's result, or error, after). Returns how many failed. */
 ECTOPHYS_API uint64_t ectophys_run_calls(EctophysCall *const *calls, uint64_t count, uint64_t threads);

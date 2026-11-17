@@ -11,6 +11,7 @@ static f64 emitted_longwave_W_m2(f64 emissivity, f64 temperature_C)
     return emissivity * stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(temperature_C));
 }
 
+// Brunt (1932), as Tracy used it: R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)), e_a in mb, W/m2.
 static f64 brunt_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa)
 {
     // Brunt (1932): R_sky = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb
@@ -19,6 +20,7 @@ static f64 brunt_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa)
     return emitted_longwave_W_m2(sky_emissivity, temperature_air_C);
 }
 
+// Brutsaert (1975) clear sky, as printed by Tracy (1982, Eq. D8), W/m2.
 static f64 brutsaert_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa)
 {
     // Brutsaert (1975), Tracy (1982, Eq. D8, p. 320): R_s = (0.286 p_w^0.14) sigma (t_a + T_0)^4,
@@ -80,4 +82,53 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
     result.total_W = result.solar_direct_W + result.solar_scattered_W + result.solar_reflected_W +
                      result.longwave_sky_W + result.longwave_ground_W;
     return result;
+}
+
+static void scale_radiation(AbsorbedRadiation *radiation, f64 share)
+{
+    radiation->solar_direct_W *= share;
+    radiation->solar_scattered_W *= share;
+    radiation->solar_reflected_W *= share;
+    radiation->longwave_sky_W *= share;
+    radiation->longwave_ground_W *= share;
+    radiation->total_W *= share;
+}
+
+static AbsorbedRadiation radiation_under_water(const AbsorbedRadiation *above, f64 submerged, f64 depth_m,
+                                               f64 attenuation_per_m, f64 *submerged_solar_share)
+{
+    const f64 in_air = 1.0 - submerged;
+    AbsorbedRadiation radiation = *above;
+    scale_radiation(&radiation, in_air);
+    const f64 under_water = submerged * exp(-attenuation_per_m * maximum(depth_m, 0.0));
+    const f64 sunlit = in_air + under_water;
+    const f64 solar = above->solar_direct_W + above->solar_scattered_W + above->solar_reflected_W;
+    radiation.solar_direct_W = above->solar_direct_W * sunlit;
+    radiation.solar_scattered_W = above->solar_scattered_W * sunlit;
+    radiation.solar_reflected_W = above->solar_reflected_W * sunlit;
+    radiation.total_W = in_air * (above->total_W - solar) + sunlit * solar;
+    *submerged_solar_share = sunlit > 0.0 ? under_water / sunlit : 0.0;
+    return radiation;
+}
+
+static AbsorbedRadiation split_off_solar(AbsorbedRadiation *radiation, f64 share)
+{
+    AbsorbedRadiation part = {};
+    part.solar_direct_W = share * radiation->solar_direct_W;
+    part.solar_scattered_W = share * radiation->solar_scattered_W;
+    part.solar_reflected_W = share * radiation->solar_reflected_W;
+    part.total_W = part.solar_direct_W + part.solar_scattered_W + part.solar_reflected_W;
+    radiation->solar_direct_W -= part.solar_direct_W;
+    radiation->solar_scattered_W -= part.solar_scattered_W;
+    radiation->solar_reflected_W -= part.solar_reflected_W;
+    radiation->total_W -= part.total_W;
+    return part;
+}
+
+static void add_solar(AbsorbedRadiation *sum, const AbsorbedRadiation *add)
+{
+    sum->solar_direct_W += add->solar_direct_W;
+    sum->solar_scattered_W += add->solar_scattered_W;
+    sum->solar_reflected_W += add->solar_reflected_W;
+    sum->total_W += add->total_W;
 }

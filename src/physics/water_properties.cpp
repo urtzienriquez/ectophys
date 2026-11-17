@@ -6,14 +6,9 @@
 #include "constants.h"
 #include "powers.h"
 
-// Kell's numerator N(t) and dN/dt
+// Kell's numerator N(t) and the denominator's coefficient
 const f64 kell[6] = {999.83952, 16.945176, -7.9870401e-3, -46.170461e-6, 105.56302e-9, -280.54253e-12};
 const f64 kell_denominator = 16.879850e-3;
-
-static f64 kell_numerator(f64 t)
-{
-    return kell[0] + t * (kell[1] + t * (kell[2] + t * (kell[3] + t * (kell[4] + t * kell[5]))));
-}
 
 // Kell (1975), as printed in Jones and Harris (1992, Eq. 1, p. 335), t in C, 0-150 C:
 //   rho = (999.83952 + 16.945176 t - 7.9870401e-3 t^2 - 46.170461e-6 t^3
@@ -22,7 +17,9 @@ static f64 kell_numerator(f64 t)
 // 998.203 kg/m3 at 20 C) and t on ITS-90
 static f64 water_density_kg_m3(f64 temperature_C)
 {
-    return kell_numerator(temperature_C) / (1.0 + kell_denominator * temperature_C);
+    const f64 t = temperature_C;
+    return (kell[0] + t * (kell[1] + t * (kell[2] + t * (kell[3] + t * (kell[4] + t * kell[5]))))) /
+           (1.0 + kell_denominator * t);
 }
 
 // Jamieson et al. (1969), in Sharqawy et al. (2010, Table 3, Eq. 9, p. 360), 273.15-453.15 K:
@@ -34,6 +31,11 @@ static f64 water_specific_heat_J_kg_K(f64 temperature_C)
 {
     const f64 kelvin = celsius_to_kelvin(temperature_C);
     return 1000.0 * (5.328 + kelvin * (-6.913e-3 + kelvin * (9.6e-6 + kelvin * 2.5e-9)));
+}
+
+static f64 within_water_properties_C(f64 temperature_C)
+{
+    return minimum(maximum(temperature_C, 0.0), 96.85);
 }
 
 static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C)
@@ -49,8 +51,7 @@ static LiquidWater liquid_water(WaterProperties properties, f64 temperature_C)
         result.expansion_per_K = maximum(fabs(-6.8e-5 + 1.67e-5 * t - 1.0e-7 * t * t), 1.0e-5);
         return result;
     }
-    // reference, 0-96.85 C (the conductivity's 274-370 K extrapolated by < 1 K to 0 C)
-    const f64 t = minimum(maximum(temperature_C, 0.0), 96.85);
+    const f64 t = within_water_properties_C(temperature_C);
     const f64 kelvin = celsius_to_kelvin(t);
     const f64 density = water_density_kg_m3(t);
     // viscosity, Kestin, Sokolov and Wakeham (1978, Eq. 16, p. 946), -8 to 150 C, log base 10:

@@ -123,8 +123,10 @@ load_ectophys <- function(force = FALSE) {
   .ectophys$library <- library
   entry <- function(name) getNativeSymbolInfo(paste0("r_ectophys_", name), .ectophys$library)
   model_run <- entry("model_run")
+  model_run_deb <- entry("model_run_deb")
   model_runs <- entry("model_runs")
   value_file <- entry("value_file")
+  life_cycle_rows <- entry("life_cycle_rows")
   check_values <- entry("check_values")
   period_hours_file <- entry("period_hours_file")
   body_geometry <- entry("body_geometry")
@@ -135,8 +137,10 @@ load_ectophys <- function(force = FALSE) {
   parameter_table <- entry("parameter_table")
   # the entry points of src/apps/r_glue.c
   .ectophys$model_run_cpp <- function(run) .Call(model_run, run)
+  .ectophys$model_run_deb_cpp <- function(run) .Call(model_run_deb, run)
   .ectophys$model_runs_cpp <- function(runs, threads) .Call(model_runs, runs, as.integer(threads))
   .ectophys$value_file_cpp <- function(path) .Call(value_file, path)
+  .ectophys$life_cycle_rows_cpp <- function(path) .Call(life_cycle_rows, path)
   .ectophys$check_values_cpp <- function(kind, names, caller) .Call(check_values, kind, names, caller)
   .ectophys$period_hours_file_cpp <- function(path) .Call(period_hours_file, path)
   .ectophys$body_geometry_cpp <- function(parameters, standard_masses_g) {
@@ -349,16 +353,15 @@ model_environment <- function(...) {
   parts <- if (text == "") character(0) else trimws(strsplit(text, ",", fixed = TRUE)[[1]])
   parts <- parts[parts != ""]
   switch(type,
-         flag = if (text %in% c("true", "TRUE", "1", "yes")) TRUE else if (text %in% c("false", "FALSE", "0", "no")) FALSE else NA,
+         flag = if (text == "true") TRUE else if (text == "false") FALSE else NA, # the library writes true or false
          number = , numbers = suppressWarnings(as.numeric(parts)),
          texts = parts,
          text)
 }
 
 # A file of "key = value" lines ("#" starts a comment) as a named list, read by the library
-# (the same reader as the command line's); `lines`: those already read.
+# (the same reader as the command line's; a section is refused there); `lines`: those already read.
 .read_value_file <- function(path, lines = .ectophys$value_file_cpp(path)) {
-  if (any(lines$section != "")) stop(path, ": sections ([...]) belong in a life cycle file (model_life_cycle())", call. = FALSE)
   table <- model_values()
   types <- table$type[match(lines$key, table$name)]
   stats::setNames(lapply(seq_along(lines$key), function(i) .parse_value(lines$value[i], types[i])), lines$key)
@@ -541,11 +544,11 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
 # A life cycle file (the command line's: the animal, then [stage ...] and [period ...]
 # sections), read by the library.
 .life_cycle_from_file <- function(path) {
-  lines <- .ectophys$value_file_cpp(path)
+  lines <- .ectophys$life_cycle_rows_cpp(path)
   base <- lines$section == ""
   values <- function(rows) {
     rows <- rows & lines$key != "" # not a section's header
-    .read_value_file(path, list(section = rep("", sum(rows)), key = lines$key[rows], value = lines$value[rows]))
+    .read_value_file(path, list(key = lines$key[rows], value = lines$value[rows]))
   }
   animal <- model_parameters(values(base))
   stages <- list()
@@ -762,8 +765,9 @@ run_deb <- function(temperature_C, parameters, settings, environment = model_env
   foraging <- rep_len(foraging, n)
   table <- data.frame(time_s = time_s, temperature_core_C = temperature_C, foraging = as.numeric(foraging))
   if (!is.null(day_of_year)) table$day_of_year <- rep_len(day_of_year, n)
-  model <- if (identical(settings$deb, "none")) "std" else settings$deb
-  .run_ectophys(table, parameters, model_settings(settings, mode = "given", deb = model), environment$conditions)
+  # in mode given, with the standard DEB model when the settings have none (the model's run_deb)
+  input <- list(environment = table, microclimate = NULL, conditions = environment$conditions)
+  .result_frame(.ectophys$model_run_deb_cpp(.run_spec(input, parameters, settings)), parameters, settings)
 }
 
 #' Body geometry
@@ -802,7 +806,7 @@ core_from_skin <- function(environment, parameters = model_parameters(), setting
 #' One body state
 #'
 #' One body state of the parameter body_states, as its text. The fields
-#' (parameters/options.h, BodyState): exposed, contact and silhouette are factors on the
+#' (animal/body_states.h, BodyState): exposed, contact and silhouette are factors on the
 #' usual body; solar_absorptivity, skin_resistance_s_m and skin_wet_fraction replace the
 #' parameter while the state is taken.
 #' @param name its name, a single word of letters, digits and _.
@@ -1291,7 +1295,7 @@ g_cm_min_mb_to_kg_s_per_m3 <- function(x) x * 1e-3 / (1e-2 * 60 * 0.1)
 cm2_min_to_m2_s <- function(x) x * 1e-4 / 60
 #' @rdname tracy_units
 #' @export
-blackbody_W_m2 <- function(temperature_C) 5.670367e-8 * (temperature_C + 273.15)^4
+blackbody_W_m2 <- function(temperature_C) 5.670374419e-8 * (temperature_C + 273.15)^4 # sigma of src/physics/constants.h
 
 #' Relative humidity from a psychrometer
 #'

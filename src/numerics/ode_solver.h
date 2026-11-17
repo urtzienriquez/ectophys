@@ -109,16 +109,16 @@ struct OdeIntegrator
 static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFunction *stop_condition, void *data,
                                          const f64 *initial_state, u64 state_count, f64 start_time,
                                          const SolverOptions *options);
+// Restarts the step-size control from the initial step (when the dynamics change).
+static void restart_step(OdeIntegrator *integrator);
+// The derivatives changed at the current state (the place, the inputs): the steps start again
+// from it, as after set_state.
+static void derivatives_changed(OdeIntegrator *integrator);
+// Replaces the state at the current time; the step size is kept.
+static void set_state(OdeIntegrator *integrator, const f64 *state);
 // Integrates to target_time (steps never cross it). Returns event, with time and state at the
 // event, if the stop condition becomes negative first or is negative at the start. A step whose
 // derivative function fails is rejected and retried shorter.
 static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time);
-// Replaces the state at the current time; the step size is kept.
-static void set_state(OdeIntegrator *integrator, const f64 *state);
-// The derivatives changed at the current state (the place, the inputs): the steps start again
-// from it, as after set_state.
-static void derivatives_changed(OdeIntegrator *integrator);
-// Restarts the step-size control from the initial step (when the dynamics change).
-static void restart_step(OdeIntegrator *integrator);
 
 #endif

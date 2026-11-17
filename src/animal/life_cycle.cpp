@@ -17,12 +17,16 @@ static bool must_be_shared(const char *name)
            (strncmp(name, "deb_", 4) == 0 && !same_text(name, "deb_K"));
 }
 
+// for first_difference(): every value counts
 static bool compare_every_value(const char *)
 {
     return true;
 }
 
-static Numbers read_number_ranges(const char *text, const char *what, f64 lowest, f64 highest, Arena *arena)
+// A period's selection of when it holds, as text (a life cycle file, R, Julia): "80-150, 200",
+// the whole numbers of its ranges and lists, from lowest to highest (days 1-366, hours of the day
+// 0-23), in the arena (none for NULL or ""); `what` names the value in an error.
+static Numbers parse_number_ranges(const char *text, const char *what, f64 lowest, f64 highest, Arena *arena)
 {
     F64List numbers = {};
     if (!text || !text[0])
@@ -43,7 +47,7 @@ static Numbers read_number_ranges(const char *text, const char *what, f64 lowest
         const char *part = trimmed(arena, parts.texts[i]);
         f64 first = 0.0, last = 0.0;
         u64 used = 0;
-        bool ok = part[0] && read_number(part, &first, &used);
+        bool ok = part[0] && parse_number(part, &first, &used);
         last = first;
         const char *after = part + (ok ? used : 0);
         while (*after == ' ')
@@ -57,7 +61,7 @@ static Numbers read_number_ranges(const char *text, const char *what, f64 lowest
             {
                 ++rest;
             }
-            ok = read_number(rest, &last, &used) && rest[used] == 0;
+            ok = parse_number(rest, &last, &used) && rest[used] == 0;
         }
         else
         {
@@ -75,6 +79,106 @@ static Numbers read_number_ranges(const char *text, const char *what, f64 lowest
         }
     }
     return Numbers{numbers.values, numbers.count};
+}
+
+static Stage parse_stage(const char *name)
+{
+    return (Stage)option_of_text("stage", name, stage_names, Stage_count, "");
+}
+
+static LifeCycle single_set_cycle(const Parameters *pars)
+{
+    LifeCycle cycle = {};
+    for (u64 stage_index = 0; stage_index < array_count(cycle.stages); ++stage_index)
+    {
+        Parameters *stage = &cycle.stages[stage_index];
+        *stage = *pars;
+    }
+    return cycle;
+}
+
+// whether some stage's parameters differ from the first's
+static bool stages_differ(const LifeCycle *cycle)
+{
+    for (u64 i = 1; i < Stage_count; ++i)
+    {
+        if (first_difference(&cycle->stages[0], &cycle->stages[i], compare_every_value))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool cycle_changes(const LifeCycle *cycle)
+{
+    return cycle->period_count > 0 || stages_differ(cycle);
+}
+
+static void prepare_life_cycle(LifeCycle *cycle)
+{
+    // the shared values first: a set that changes one is told so, not what its value would need
+    const Parameters *first = &cycle->stages[0];
+    for (u64 i = 1; i < parameter_set_count(cycle); ++i)
+    {
+        const char *different = first_difference(first, parameter_set(cycle, i), must_be_shared);
+        if (different)
+        {
+            fail("%s %s: %s differs; the stages and periods share the settings, the environment conditions and the "
+                 "parameters of the energy budget",
+                 i < Stage_count ? "stage" : "period",
+                 i < Stage_count ? stage_names[i] : cycle->periods[i - Stage_count].name, different);
+            return;
+        }
+    }
+    for (u64 i = 0; i < Stage_count && !failed(); ++i)
+    {
+        cycle->stage_options[i] = prepare_parameters(&cycle->stages[i]);
+    }
+    for (u64 i = 0; i < cycle->period_count && !failed(); ++i)
+    {
+        cycle->periods[i].options = prepare_parameters(&cycle->periods[i].parameters);
+        if (failed())
+        {
+            add_to_error(" (period %s)", cycle->periods[i].name);
+        }
+    }
+    if (failed())
+    {
+        return;
+    }
+    // what stages and periods need
+    const bool deb = cycle->stage_options[0].deb != DebModel_none;
+    if (stages_differ(cycle) && !deb)
+    {
+        fail("stages with different parameters need the energy budget (deb = std or romoli), which sets the stage");
+        return;
+    }
+    if (cycle->stage_options[0].mode == RunMode_given && cycle_changes(cycle))
+    {
+        fail("mode given runs one animal: no stages or periods");
+        return;
+    }
+    for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)
+    {
+        const Period *period = &cycle->periods[period_index];
+        // the name is a value of the output's period column (CSV): no commas or quotes
+        if (!period->name[0] || strpbrk(period->name, ",\""))
+        {
+            fail("period \"%s\": a period's name must not be empty or hold commas or quotes", period->name);
+            return;
+        }
+        if (period->stage_count > 0 && !deb)
+        {
+            fail("period %s: stages need the energy budget (deb = std or romoli)", period->name);
+            return;
+        }
+        if (period->days.count == 0 && period->hours_of_day.count == 0 && period->given_hours.count == 0)
+        {
+            fail("period %s: give its days of the year, its hours of the day or its hours", period->name);
+            return;
+        }
+    }
 }
 
 static Period *add_period(LifeCycle *cycle, const char *name, const Parameters *base)
@@ -113,27 +217,17 @@ static void add_period_stage(Period *period, const char *stage)
     period->stages[period->stage_count++] = parse_stage(stage);
 }
 
+// The keys of a period that say when it holds, not parameters: stages, days, hours_of_day,
+// hours (a file of a 0 or 1 per hour of the environment).
 static bool is_period_selection(const char *key)
 {
     return same_text(key, "stages") || same_text(key, "days") || same_text(key, "hours_of_day") ||
            same_text(key, "hours");
 }
 
-static const char *period_hours_path(const char *life_cycle_path, const char *hours, Arena *arena)
-{
-    const char *slash = strrchr(life_cycle_path, '/');
-    if (hours[0] == '/' || !slash)
-    {
-        return hours;
-    }
-    TextBuilder path = make_text_builder(arena);
-    append_format(&path, "%.*s/%s", (s32)(slash - life_cycle_path), life_cycle_path, hours);
-    return path.chars;
-}
-
 static Numbers read_period_hours(const char *path, Arena *arena)
 {
-    const NamedColumns columns = read_csv_columns(path, "period hours", arena);
+    const NamedColumns columns = read_csv_numbers(path, "period hours", arena);
     if (failed())
     {
         return {};
@@ -143,18 +237,14 @@ static Numbers read_period_hours(const char *path, Arena *arena)
         fail("period hours %s: no column", path);
         return {};
     }
-    if (columns.columns[0].text)
-    {
-        fail("bad number in period hours: %s (%s)", columns.columns[0].text, path);
-        return {};
-    }
     return Numbers{columns.columns[0].list.values, columns.columns[0].list.count};
 }
 
-static LifeCycleSection read_section_header(const char *header, const char *path, s32 line_number, Arena *arena)
+static LifeCycleSection parse_section_header(const char *header, const char *path, s32 line_number, Arena *arena)
 {
     const TextList words = line_words(header, arena);
     LifeCycleSection section = {};
+    section.line_number = line_number;
     if (words.count == 2 && same_text(words.texts[0], "stage"))
     {
         section.stage = parse_stage(words.texts[1]);
@@ -173,78 +263,134 @@ static LifeCycleSection read_section_header(const char *header, const char *path
     return {};
 }
 
-static Stage parse_stage(const char *name)
+static void set_period_selection(Period *period, const char *key, const char *value, const char *where, Arena *arena)
 {
-    return (Stage)choose_option("stage", name, stage_names, Stage_count, "");
+    TextBuilder what = make_text_builder(arena);
+    append_format(&what, "%s: %s", where, key);
+    if (same_text(key, "stages"))
+    {
+        const TextList stages = split_text(arena, value, ',');
+        for (u64 i = 0; i < stages.count && !failed(); ++i)
+        {
+            add_period_stage(period, trimmed(arena, stages.texts[i]));
+        }
+        if (failed())
+        {
+            add_to_error(" (%s)", where);
+        }
+    }
+    else if (same_text(key, "days"))
+    {
+        period->days = parse_number_ranges(value, what.chars, 1.0, 366.0, arena);
+    }
+    else if (same_text(key, "hours_of_day"))
+    {
+        period->hours_of_day = parse_number_ranges(value, what.chars, 0.0, 23.0, arena);
+    }
+    else
+    {
+        assert(same_text(key, "hours") && "not a key of selection");
+        period->given_hours = read_period_hours(value, arena);
+    }
 }
 
-static LifeCycle single_set_cycle(const Parameters *pars)
+static LifeCycleFile read_life_cycle_file(const char *path, Arena *arena)
 {
-    LifeCycle cycle = {};
-    for (u64 stage_index = 0; stage_index < array_count(cycle.stages); ++stage_index)
+    const ValueLines lines = read_value_lines(path, arena);
+    LifeCycleFile file = {};
+    file.lines = push_array(arena, LifeCycleLine, lines.count);
+    s32 section = -1;
+    for (u64 i = 0; i < lines.count && !failed(); ++i)
     {
-        Parameters *stage = &cycle.stages[stage_index];
-        *stage = *pars;
+        const ValueLine *line = &lines.lines[i];
+        if (!line->key) // a section's header
+        {
+            const LifeCycleSection header = parse_section_header(line->value, path, line->number, arena);
+            for (u64 s = 0; s < file.section_count && !failed(); ++s)
+            {
+                const LifeCycleSection *other = &file.sections[s];
+                if (other->is_period == header.is_period &&
+                    (header.is_period ? same_text(other->name, header.name) : other->stage == header.stage))
+                {
+                    fail("%s:%d: [%s] is given twice", path, line->number, line->value);
+                }
+            }
+            if (!failed() && file.section_count == array_count(file.sections))
+            {
+                fail("%s:%d: at most %d periods", path, line->number, (s32)max_periods);
+            }
+            if (!failed())
+            {
+                section = (s32)file.section_count;
+                file.sections[file.section_count++] = header;
+            }
+            continue;
+        }
+        LifeCycleLine *read = &file.lines[file.count++];
+        read->line = *line;
+        read->section = section;
+        read->is_selection = section >= 0 && file.sections[section].is_period && is_period_selection(line->key);
+        if (read->is_selection && same_text(line->key, "hours"))
+        {
+            read->line.value = path_beside(path, line->value, arena);
+        }
+    }
+    return failed() ? LifeCycleFile{} : file;
+}
+
+inline LifeCycle life_cycle_of_file(const LifeCycleFile *file, const char *path, Arena *arena)
+{
+    Parameters animal = default_parameters();
+    for (u64 i = 0; i < file->count && file->lines[i].section < 0 && !failed(); ++i)
+    {
+        set_parameter_line(&animal, path, &file->lines[i].line, "parameters", arena);
+    }
+    LifeCycle cycle = single_set_cycle(&animal);
+    Parameters *changed[array_count(file->sections)] = {};
+    Period *periods[array_count(file->sections)] = {};
+    for (u64 s = 0; s < file->section_count && !failed(); ++s)
+    {
+        const LifeCycleSection *section = &file->sections[s];
+        if (!section->is_period)
+        {
+            changed[s] = &cycle.stages[section->stage];
+            continue;
+        }
+        periods[s] = add_period(&cycle, section->name, &animal);
+        if (!periods[s])
+        {
+            add_to_error(" (%s:%d)", path, section->line_number);
+            break;
+        }
+        changed[s] = &periods[s]->parameters;
+    }
+    for (u64 i = 0; i < file->count && !failed(); ++i)
+    {
+        const LifeCycleLine *line = &file->lines[i];
+        if (line->section < 0)
+        {
+            continue;
+        }
+        if (!line->is_selection)
+        {
+            set_parameter_line(changed[line->section], path, &line->line, "parameters", arena);
+            continue;
+        }
+        TextBuilder where = make_text_builder(arena);
+        append_format(&where, "%s:%d", path, line->line.number);
+        set_period_selection(periods[line->section], line->line.key, line->line.value, where.chars, arena);
     }
     return cycle;
 }
 
-static void prepare_life_cycle(LifeCycle *cycle)
-{
-    // the shared values first: a set that changes one is told so, not what its value would need
-    const Parameters *first = &cycle->stages[0];
-    for (u64 i = 1; i < parameter_set_count(cycle); ++i)
-    {
-        const char *different = first_difference(first, parameter_set(cycle, i), must_be_shared);
-        if (different)
-        {
-            fail("%s %s: %s differs; the stages and periods share the settings, the environment conditions and the "
-                 "parameters of the energy budget",
-                 i < Stage_count ? "stage" : "period",
-                 i < Stage_count ? stage_names[i] : cycle->periods[i - Stage_count].name, different);
-            return;
-        }
-    }
-    for (u64 i = 0; i < Stage_count && !failed(); ++i)
-    {
-        cycle->stage_options[i] = prepare_parameters(&cycle->stages[i]);
-    }
-    for (u64 i = 0; i < cycle->period_count && !failed(); ++i)
-    {
-        cycle->periods[i].options = prepare_parameters(&cycle->periods[i].parameters);
-        if (failed())
-        {
-            add_to_error(" (period %s)", cycle->periods[i].name);
-        }
-    }
-}
-
-// whether some stage's parameters differ from the first's
-static bool stages_differ(const LifeCycle *cycle)
-{
-    for (u64 i = 1; i < Stage_count; ++i)
-    {
-        if (first_difference(&cycle->stages[0], &cycle->stages[i], compare_every_value))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool cycle_changes(const LifeCycle *cycle)
-{
-    return cycle->period_count > 0 || stages_differ(cycle);
-}
-
 static Stage life_stage(const EnergyBudget *budget, const DebState *state)
 {
-    const DebStage stage = deb_stage(budget, state);
-    if (stage == DebStage_embryo)
+    const BudgetPhase stage = budget_phase(budget, state);
+    if (stage == BudgetPhase_embryo)
     {
         return Stage_embryo;
     }
-    if (stage == DebStage_adult)
+    if (stage == BudgetPhase_adult)
     {
         return Stage_adult;
     }
@@ -270,11 +416,6 @@ static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const 
     for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)
     {
         Period *period = &cycle->periods[period_index];
-        if (period->days.count == 0 && period->hours_of_day.count == 0 && period->given_hours.count == 0)
-        {
-            fail("period %s: give its days of the year, its hours of the day or its hours", period->name);
-            return;
-        }
         if ((period->days.count > 0 && day_of_year->count != environment_hour_count) ||
             (period->hours_of_day.count > 0 && hour->count != environment_hour_count))
         {
@@ -312,40 +453,7 @@ static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const 
     }
 }
 
-static void check_life_cycle(const LifeCycle *cycle)
-{
-    const bool deb = cycle->stage_options[0].deb != DebModel_none; // prepared (prepare_life_cycle)
-    if (stages_differ(cycle) && !deb)
-    {
-        fail("stages with different parameters need the energy budget (deb = std or romoli), which sets the stage");
-        return;
-    }
-    for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)
-    {
-        const Period *period = &cycle->periods[period_index];
-        // the name is a value of the output's period column (CSV): no commas or quotes
-        if (!period->name[0] || strpbrk(period->name, ",\""))
-        {
-            fail("period \"%s\": a period's name must not be empty or hold commas or quotes", period->name);
-            return;
-        }
-        if (period->stage_count > 0 && !deb)
-        {
-            fail("period %s: stages need the energy budget (deb = std or romoli)", period->name);
-            return;
-        }
-    }
-    // every set's microhabitat must be known
-    for (u64 i = 0; i < parameter_set_count(cycle); ++i)
-    {
-        microhabitat_kind(parameter_set(cycle, i)->microhabitat);
-    }
-    if (failed())
-    {
-        return;
-    }
-}
-
+// The first period that holds, otherwise the stage (adult when budget and state are null).
 static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state)
 {
     // a carried embryo (viviparous) takes the adult's set
@@ -372,21 +480,12 @@ static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyB
     return (u64)stage;
 }
 
-static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state)
-{
-    return carried_by_mother(budget, state) ? pars->standard_mass_g : deb_masses(budget, state).total_g;
-}
-
-static bool egg_stays_put(const EnergyBudget *budget, const DebState *state)
-{
-    return budget && deb_stage(budget, state) == DebStage_embryo && !is_viviparous(budget);
-}
-
 static const BehaviourRules *behaviour_of(const LifeAnimal *animal)
 {
     return animal->has_behaviour ? &animal->rules : 0;
 }
 
+// The animal of the parameter set of the hour; true when the animal changed.
 static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budget, const DebState *state)
 {
     life->current_set = parameter_set_of_hour(life->cycle, hour, budget, state);
@@ -397,6 +496,23 @@ static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budge
     }
     life->current_animal = next;
     return true;
+}
+
+static const Animal *change_animal_for_hour(LifeAnimals *life, u64 hour, const EnergyBudget *budget,
+                                            const DebState *state, Posture *posture, bool *posture_forced)
+{
+    const Animal *previous = &life->animals[life->current_animal].animal;
+    if (!life->cycle_changes || !select_animal(life, hour, budget, state))
+    {
+        return 0;
+    }
+    LifeAnimal *next = &life->animals[life->current_animal];
+    if (budget)
+    {
+        set_standard_mass(&next->animal, body_standard_mass_g(current_parameters(life), budget, state));
+    }
+    *posture = posture_after(&next->animal, previous, posture, next->has_behaviour, posture_forced);
+    return previous;
 }
 
 static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habitat, const EnergyBudget *budget,
@@ -440,4 +556,44 @@ static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habi
     }
     select_animal(&life, 0, budget, state);
     return life;
+}
+
+static bool drinks_as(const LifeCycle *cycle, Drinking how)
+{
+    for (u64 i = 0; i < parameter_set_count(cycle); ++i)
+    {
+        const Drinking drinking = parameter_set_options(cycle, i)->drinking;
+        if (how == Drinking_count ? drinking != Drinking_none : drinking == how)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool drinks_at_all(const LifeCycle *cycle)
+{
+    return drinks_as(cycle, Drinking_count);
+}
+
+// ---- values for every parameter set (the command line) ----
+
+inline void read_everywhere(LifeCycle *cycle, const char *path, const char *kind, Arena *arena)
+{
+    const ValueLines lines = read_plain_value_lines(path, arena);
+    for (u64 i = 0; i < lines.count && !failed(); ++i)
+    {
+        for (u64 s = 0; s < parameter_set_count(cycle) && !failed(); ++s)
+        {
+            set_parameter_line((Parameters *)parameter_set(cycle, s), path, &lines.lines[i], kind, arena);
+        }
+    }
+}
+
+inline void set_everywhere(LifeCycle *cycle, const char *key, const char *value, Arena *arena)
+{
+    for (u64 s = 0; s < parameter_set_count(cycle) && !failed(); ++s)
+    {
+        set_parameter((Parameters *)parameter_set(cycle, s), key, value, arena);
+    }
 }

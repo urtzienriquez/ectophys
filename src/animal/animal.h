@@ -1,5 +1,6 @@
 // The animal as the model holds it: its parameters and options, and the body geometry of each
-// body state and orientation (animal/geometry.h), recomputed when the standard mass changes.
+// body state (animal/geometry.h; the orientation changes only the silhouette), recomputed when the standard mass
+// changes.
 
 #ifndef ECTOPHYS_ANIMAL_ANIMAL_H
 #define ECTOPHYS_ANIMAL_ANIMAL_H
@@ -19,16 +20,17 @@ struct Posture
     u64 body_state;
 };
 
+static bool same_posture(const Posture *a, const Posture *b)
+{
+    return a->orientation == b->orientation && a->body_state == b->body_state;
+}
+
 // What the parameters fix; the geometry is recomputed when the standard mass changes.
 struct Animal
 {
     Parameters parameters;
     ModelOptions options;
-    // [0] usual, those of body_states, and pressed (contact x 1.2, NicheMapR) unless defined
-    BodyState body_states[max_body_states];
-    u64 body_state_count;
-    u64 pressed_body_state;
-    Posture default_posture; // the orientation and body_state of the parameters
+    Posture usual_posture; // the orientation and body_state of the parameters
     // per body state: its physiological values in the parameters, and its geometry (the orientation
     // matters only to the silhouette, silhouette_area)
     Parameters state_parameters[max_body_states]; // [state]
@@ -48,4 +50,7 @@ static const Parameters *parameters_in(const Animal *animal, const Posture *post
 static Posture posture_after(const Animal *animal, const Animal *other, const Posture *posture, bool with_behaviour,
                              bool *forced);
 
+// The standard mass of a table's row (default_g where it gives none), set on the animal when it
+// changes (the geometry made again); returns it.
+static f64 take_row_mass(Animal *animal, f64 row_mass_g, f64 default_g);
 #endif

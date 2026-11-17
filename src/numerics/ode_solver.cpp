@@ -34,7 +34,7 @@ const f64 rodas_state_difference = 1.0e-6;
 
 // automatic: stiffness h |lambda|, lambda the fastest rate of the system. Explicit steps are
 // stable while h |lambda| < 3.3 (Dormand-Prince, Hairer and Wanner 1996, Sec. IV.2).
-// To Rosenbrock at the boundary (tested every 15 steps); a switch back within 30 steps doubles
+// To Rosenbrock above 3, short of the boundary (tested every 15 steps); a switch back within 30 steps doubles
 // the wait (up to 960), one that pays resets it.
 const f64 to_implicit_above = 3.0;
 const s32 first_explicit_steps_between_tests = 15;
@@ -44,46 +44,13 @@ const s32 max_explicit_steps_between_tests = 960;
 const f64 stability_boundary = 3.3;
 const s32 implicit_steps_to_switch = 15;
 
-static void evaluate(OdeIntegrator *integrator, f64 t, const f64 *y, f64 *rates);
-// base-point data for a step of size h: f (rosenbrock: also J and df/dt)
-static void start_at_base(OdeIntegrator *integrator, f64 h);
-static void compute_jacobian(OdeIntegrator *integrator);     // rosenbrock: J at the base point
-static void time_rate_for(OdeIntegrator *integrator, f64 h); // rosenbrock: df/dt at the base point
-// trial step of size h into trial; returns the scaled error norm
-static f64 attempt(OdeIntegrator *integrator, f64 h);
-static f64 attempt_dormand_prince(OdeIntegrator *integrator, f64 h);
-static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h);
-// automatic: the method of the next steps, from h |lambda|
-static void choose_method(OdeIntegrator *integrator, f64 stiffness);
-// automatic: an estimate of the largest |eigenvalue| of J (power iteration)
-static f64 fastest_rate(OdeIntegrator *integrator);
-
 static void evaluate(OdeIntegrator *integrator, f64 t, const f64 *y, f64 *rates)
 {
     ++integrator->evaluations;
     integrator->derivatives(integrator->data, t, y, rates);
 }
 
-static void start_at_base(OdeIntegrator *integrator, f64 h)
-{
-    evaluate(integrator, integrator->base_time, integrator->state, integrator->rates);
-    if (integrator->method != IntegrationMethod_rosenbrock)
-    {
-        return;
-    }
-    compute_jacobian(integrator);
-    if (integrator->options.method == IntegrationMethod_automatic)
-    {
-        choose_method(integrator, h * fastest_rate(integrator));
-        if (integrator->method != IntegrationMethod_rosenbrock)
-        {
-            return; // f is all an explicit step needs
-        }
-    }
-    time_rate_for(integrator, h);
-    integrator->step_factorised = 0.0; // must be factorised again
-}
-
+// rosenbrock: J at the base point
 static void compute_jacobian(OdeIntegrator *integrator)
 {
     TimeBlock("rosenbrock jacobian");
@@ -107,6 +74,26 @@ static void compute_jacobian(OdeIntegrator *integrator)
     }
 }
 
+// rosenbrock: df/dt at the base point
+static void time_rate_for(OdeIntegrator *integrator, f64 h)
+{
+    // df/dt at the base point, a forward difference as RODAS (Hairer and Wanner), whose delta =
+    // sqrt(u max(1e-5, |t|)) assumes rates exact to the unit roundoff u. The rates carry the error of
+    // the skin temperature solved in them (1e-9 C, skin_balance.cpp), up to about 1e-6 of a rate near
+    // equilibrium: delta = sqrt(1e-6) h, so that it does not swamp the difference. (The mean slope
+    // over the step, once taken for rates not smooth in time, such as soil uptake's sqrt(t), costs
+    // the method two orders.)
+    const f64 t = integrator->base_time;
+    const f64 rate_accuracy = 1.0e-6;
+    const f64 delta = sqrt(rate_accuracy) * h;
+    f64 *rates = integrator->trial;
+    evaluate(integrator, t + delta, integrator->state, rates);
+    for (u64 i = 0; i < integrator->state_count; ++i)
+    {
+        integrator->time_rate[i] = (rates[i] - integrator->rates[i]) / delta;
+    }
+}
+
 static f64 vector_length(const f64 *x, u64 n)
 {
     f64 sum = 0.0;
@@ -117,6 +104,7 @@ static f64 vector_length(const f64 *x, u64 n)
     return sqrt(sum);
 }
 
+// automatic: an estimate of the largest |eigenvalue| of J (power iteration)
 static f64 fastest_rate(OdeIntegrator *integrator)
 {
     // largest |eigenvalue| of J by power iteration (Golub and Van Loan 2013, Sec. 7.3.1),
@@ -168,6 +156,7 @@ static void switch_method(OdeIntegrator *integrator, IntegrationMethod method)
     integrator->needs_start = true;
 }
 
+// automatic: the method of the next steps, from h |lambda|
 static void choose_method(OdeIntegrator *integrator, f64 stiffness)
 {
     if (integrator->method == IntegrationMethod_dormand_prince)
@@ -195,29 +184,25 @@ static void choose_method(OdeIntegrator *integrator, f64 stiffness)
     }
 }
 
-static void time_rate_for(OdeIntegrator *integrator, f64 h)
+// base-point data for a step of size h: f (rosenbrock: also J and df/dt)
+static void start_at_base(OdeIntegrator *integrator, f64 h)
 {
-    // df/dt at the base point, a forward difference as RODAS (Hairer and Wanner), whose delta =
-    // sqrt(u max(1e-5, |t|)) assumes rates exact to the unit roundoff u. The rates carry the error of
-    // the skin temperature solved in them (1e-9 C, skin_balance.cpp), up to about 1e-6 of a rate near
-    // equilibrium: delta = sqrt(1e-6) h, so that it does not swamp the difference. (The mean slope
-    // over the step, once taken for rates not smooth in time, such as soil uptake's sqrt(t), costs
-    // the method two orders.)
-    const f64 t = integrator->base_time;
-    const f64 rate_accuracy = 1.0e-6;
-    const f64 delta = sqrt(rate_accuracy) * h;
-    f64 *rates = integrator->trial;
-    evaluate(integrator, t + delta, integrator->state, rates);
-    for (u64 i = 0; i < integrator->state_count; ++i)
+    evaluate(integrator, integrator->base_time, integrator->state, integrator->rates);
+    if (integrator->method != IntegrationMethod_rosenbrock)
     {
-        integrator->time_rate[i] = (rates[i] - integrator->rates[i]) / delta;
+        return;
     }
-}
-
-static f64 attempt(OdeIntegrator *integrator, f64 h)
-{
-    return integrator->method == IntegrationMethod_rosenbrock ? attempt_rosenbrock(integrator, h)
-                                                              : attempt_dormand_prince(integrator, h);
+    compute_jacobian(integrator);
+    if (integrator->options.method == IntegrationMethod_automatic)
+    {
+        choose_method(integrator, h * fastest_rate(integrator));
+        if (integrator->method != IntegrationMethod_rosenbrock)
+        {
+            return; // f is all an explicit step needs
+        }
+    }
+    time_rate_for(integrator, h);
+    integrator->step_factorised = 0.0; // must be factorised again
 }
 
 static f64 attempt_dormand_prince(OdeIntegrator *integrator, f64 h)
@@ -485,7 +470,8 @@ static void set_state(OdeIntegrator *integrator, const f64 *state)
 // state of a too long step), the message kept in last_failure (sizeof(global_error.message)).
 static f64 attempt_step(OdeIntegrator *integrator, f64 step_size, char *last_failure)
 {
-    const f64 norm = attempt(integrator, step_size);
+    const f64 norm = integrator->method == IntegrationMethod_rosenbrock ? attempt_rosenbrock(integrator, step_size)
+                                                                        : attempt_dormand_prince(integrator, step_size);
     if (!failed())
     {
         return norm;

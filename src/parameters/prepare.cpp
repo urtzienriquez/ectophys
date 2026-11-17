@@ -6,7 +6,9 @@
 
 #include "../base/text.h"
 #include "../deb/energy_budget.h"
+#include "../deb/mass_balance.h"
 #include "../deb/reproduction.h"
+#include "../environment/microhabitats.h"
 
 // The energy budget's parameters that must go together (with deb): what each choice needs. Its
 // constants and the egg are made with the budget (make_energy_budget), and checked there.
@@ -33,17 +35,18 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
         fail("deb_del_s0 (hungry again below it) must be at most deb_del_s1 (satiated above it)");
         return;
     }
-    // the compositions: the indices of C, H, O and N
-    const Numbers *const compositions[] = {&pars->deb_n_X, &pars->deb_n_V, &pars->deb_n_E, &pars->deb_n_P,
-                                           &pars->deb_n_N};
-    const char *const composition_names[] = {"deb_n_X", "deb_n_V", "deb_n_E", "deb_n_P", "deb_n_N"};
-    for (u64 i = 0; i < array_count(compositions); ++i)
+    // the minerals CO2, H2O, O2 and the nitrogenous waste: a matrix that is singular when the
+    // waste holds no nitrogen (its determinant is 4 n_N)
+    if (!(fabs(pars->deb_n_N.values[3]) >= 1e-12))
     {
-        if (compositions[i]->count != 4)
-        {
-            fail("%s needs 4 values: the indices of C, H, O and N", composition_names[i]);
-            return;
-        }
+        fail("deb_n_N: the mineral composition matrix is singular");
+        return;
+    }
+    if (pars->deb_h_N <= 0.0 && nitrogen_waste_enthalpy(&pars->deb_n_N) == 0.0)
+    {
+        fail("deb_h_N must be given for a nitrogenous waste other than ammonia (0, 3, 0, 1), "
+             "urea (1, 4, 1, 2) or uric acid (1, 0.8, 0.6, 0.8)");
+        return;
     }
     // the cues: a day of the year, or a temperature
     const CueKind cues[] = {opts->breeding_start, opts->breeding_end};
@@ -62,11 +65,6 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
             fail("%s = %s needs its temperature", cue_names[i], cue_kind_names[cues[i]]);
             return;
         }
-    }
-    if (!(pars->deb_clutch_size >= 1.0))
-    {
-        fail("deb_clutch_size must be at least 1 egg");
-        return;
     }
     if (opts->batch_size == BatchSize_structure && !(pars->deb_batch_J_cm3 > 0.0))
     {
@@ -115,6 +113,66 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
     }
 }
 
+// The behaviour's parameters that must go together: what regulation and its rules need.
+static void check_behaviour_choices(const Parameters *pars, const ModelOptions *opts)
+{
+    const bool regulates = pars->thermoregulation || pars->hydroregulation;
+    // behaviour, which moves the animal, has every surface place on the soil surface
+    if (regulates && pars->substrate_soil_node != 1.0)
+    {
+        fail("with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)");
+        return;
+    }
+    // the threshold rules are thresholds on the temperature (water only through a body state for dry)
+    const bool thresholds = opts->behaviour_active == BehaviourActive_thresholds;
+    if (thresholds && pars->hydroregulation && !pars->thermoregulation)
+    {
+        fail("behaviour_active = thresholds regulates the temperature: regulation must include temperature");
+        return;
+    }
+    if (thresholds && has_option(&opts->active_places, ActivePlace_water))
+    {
+        fail("the threshold rules (behaviour_active = thresholds) are for the surface: active_places must be "
+             "surface");
+        return;
+    }
+    if (regulates && !has_option(&opts->active_places, ActivePlace_surface) &&
+        opts->microhabitat.kind == MicrohabitatKind_surface)
+    {
+        fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
+        return;
+    }
+    const Numbers *range = &pars->water_depth_range; // two fractions (check_parameter_values)
+    if (!(pars->water_depth_fraction >= range->values[0] && pars->water_depth_fraction <= range->values[1]))
+    {
+        fail("water_depth_fraction must be within water_depth_range");
+        return;
+    }
+    const f64 t_pref = pars->temperature_preferred_C;
+    if (!(pars->temperature_voluntary_min_C <= t_pref && t_pref <= pars->temperature_voluntary_max_C))
+    {
+        fail("temperature_preferred_C must be between the voluntary minimum and maximum");
+        return;
+    }
+    if (!(pars->hydration_voluntary_min <= pars->hydration_resume))
+    {
+        fail("hydration_resume must be at least hydration_voluntary_min");
+        return;
+    }
+}
+
+// a breeding cue among those allowed (start_cues or end_cues)
+static CueKind cue_of_text(const char *parameter, const char *text, const CueKind *allowed, u64 count)
+{
+    const char *names[CueKind_count];
+    for (u64 i = 0; i < count; ++i)
+    {
+        names[i] = cue_kind_names[allowed[i]];
+    }
+    const u32 chosen = option_of_text(parameter, text, names, count, "");
+    return failed() ? CueKind_count : allowed[chosen];
+}
+
 static ModelOptions prepare_parameters(const Parameters *pars)
 {
     // the ranges first: the checks below assume them
@@ -123,20 +181,18 @@ static ModelOptions prepare_parameters(const Parameters *pars)
     {
         return {};
     }
+    // an option of its text, the key its field's name (a family's names: <field>_names)
+#define OPTION(field, Type) opts.field = (Type)option_of_text(#field, pars->field, field##_names, Type##_count, "")
     ModelOptions opts = {};
-    opts.shape = (Shape)choose_option("shape", pars->shape, shape_names, Shape_count, "");
-    opts.shape_solid =
-        (ShapeSolid)choose_option("shape_solid", pars->shape_solid, shape_solid_names, ShapeSolid_count, "");
-    opts.conduction = (Conduction)choose_option("conduction", pars->conduction, conduction_names, Conduction_count, "");
-    opts.convection = (Convection)choose_option("convection", pars->convection, convection_names, Convection_count, "");
-    opts.thermal_layers = (ThermalLayers)choose_option("thermal_layers", pars->thermal_layers, thermal_layers_names,
-                                                       ThermalLayers_count, "");
-    opts.appendages = (Appendages)choose_option("appendages", pars->appendages, appendages_names, Appendages_count, "");
-    opts.skin_regions =
-        (SkinRegions)choose_option("skin_regions", pars->skin_regions, skin_regions_names, SkinRegions_count, "");
-    opts.turbulence = (Turbulence)choose_option("turbulence", pars->turbulence, turbulence_names, Turbulence_count, "");
-    opts.sky_radiation =
-        (SkyRadiation)choose_option("sky_radiation", pars->sky_radiation, sky_radiation_names, SkyRadiation_count, "");
+    OPTION(shape, Shape);
+    OPTION(shape_solid, ShapeSolid);
+    OPTION(conduction, Conduction);
+    OPTION(convection, Convection);
+    OPTION(thermal_layers, ThermalLayers);
+    OPTION(appendages, Appendages);
+    OPTION(skin_regions, SkinRegions);
+    OPTION(turbulence, Turbulence);
+    OPTION(sky_radiation, SkyRadiation);
     if (opts.thermal_layers == ThermalLayers_core_shell &&
         !(pars->shell_mass_fraction > 0.0 && pars->shell_position > 0.0 && pars->shell_position < 1.0))
     {
@@ -163,9 +219,8 @@ static ModelOptions prepare_parameters(const Parameters *pars)
         fail("turbulence = kowalski_mitchell needs height_above_ground_m > 0");
         return {};
     }
-    opts.orientation =
-        (Orientation)choose_option("orientation", pars->orientation, orientation_names, Orientation_count, "");
-    opts.silhouette = (Silhouette)choose_option("silhouette", pars->silhouette, silhouette_names, Silhouette_count, "");
+    OPTION(orientation, Orientation);
+    OPTION(silhouette, Silhouette);
     // A_normal = a W^b, A_parallel = c W^d
     if (opts.silhouette == Silhouette_allometric &&
         !(pars->silhouette_normal_coefficient_cm2 > 0.0 && pars->silhouette_parallel_coefficient_cm2 > 0.0))
@@ -173,31 +228,26 @@ static ModelOptions prepare_parameters(const Parameters *pars)
         fail("silhouette = allometric needs silhouette_normal_coefficient_cm2 and "
              "silhouette_parallel_coefficient_cm2 (> 0)");
     }
-    opts.skin_humidity =
-        (SkinHumidity)choose_option("skin_humidity", pars->skin_humidity, skin_humidity_names, SkinHumidity_count, "");
-    opts.water_potential = (WaterPotential)choose_option("water_potential", pars->water_potential,
-                                                         water_potential_names, WaterPotential_count, "");
-    opts.soil_hydraulics = (SoilHydraulics)choose_option("soil_hydraulics", pars->soil_hydraulics,
-                                                         soil_hydraulics_names, SoilHydraulics_count, "");
-    opts.uptake_radius =
-        (UptakeRadius)choose_option("uptake_radius", pars->uptake_radius, uptake_radius_names, UptakeRadius_count, "");
-    opts.regulation_priority = (RegulationPriority)choose_option(
-        "regulation_priority", pars->regulation_priority, regulation_priority_names, RegulationPriority_count, "");
+    OPTION(skin_humidity, SkinHumidity);
+    OPTION(water_potential, WaterPotential);
+    OPTION(soil_hydraulics, SoilHydraulics);
+    OPTION(uptake_radius, UptakeRadius);
+    OPTION(regulation_priority, RegulationPriority);
     opts.retreat_ground =
-        choose_list("retreat_ground", &pars->retreat_ground, retreat_ground_names, RetreatGround_count);
+        options_of_texts("retreat_ground", &pars->retreat_ground, retreat_ground_names, RetreatGround_count);
     if (opts.retreat_ground.count == 0)
     {
         fail("retreat_ground must name a ground: open and/or shaded");
         return {};
     }
-    opts.deb = (DebModel)choose_option("deb", pars->deb, deb_model_names, DebModel_count, "");
-    opts.feeding = (Feeding)choose_option("feeding", pars->feeding, feeding_names, Feeding_count, "");
+    opts.deb = (DebModel)option_of_text("deb", pars->deb, deb_model_names, DebModel_count, "");
+    OPTION(feeding, Feeding);
     const bool deb = opts.deb != DebModel_none;
     // "auto": deb with the energy budget, else allometric
     opts.metabolism =
         same_text(pars->metabolism, "auto")
             ? (deb ? Metabolism_deb : Metabolism_allometric)
-            : (Metabolism)choose_option("metabolism", pars->metabolism, metabolism_names, Metabolism_count, "auto, ");
+            : (Metabolism)option_of_text("metabolism", pars->metabolism, metabolism_names, Metabolism_count, "auto, ");
     if (opts.metabolism == Metabolism_deb && !deb)
     {
         fail("metabolism = deb needs the energy budget (deb = std or romoli)");
@@ -209,22 +259,22 @@ static ModelOptions prepare_parameters(const Parameters *pars)
         return {};
     }
     // the energy budget's choices, made with it or without it (a misspelling is not ignored)
-    opts.deb_start = (DebStart)choose_option("deb_start", pars->deb_start, deb_start_names, DebStart_count, "");
-    opts.ageing_death = (AgeingDeath)choose_option("deb_ageing_death", pars->deb_ageing_death, ageing_death_names,
-                                                   AgeingDeath_count, "");
-    opts.temperature_correction = (TemperatureCorrection)choose_option(
+    OPTION(deb_start, DebStart);
+    opts.ageing_death = (AgeingDeath)option_of_text("deb_ageing_death", pars->deb_ageing_death, ageing_death_names,
+                                                    AgeingDeath_count, "");
+    opts.temperature_correction = (TemperatureCorrection)option_of_text(
         "deb_c_T", pars->deb_c_T, temperature_correction_names, TemperatureCorrection_count, "");
-    opts.batch = (BatchRule)choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
+    opts.batch = (BatchRule)option_of_text("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
     opts.batch_size =
-        (BatchSize)choose_option("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
-    opts.lambda_change = (LambdaChange)choose_option("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
-                                                     LambdaChange_count, "");
-    opts.reproduction_mode = (ReproductionMode)choose_option("deb_reproduction_mode", pars->deb_reproduction_mode,
-                                                             reproduction_mode_names, ReproductionMode_count, "");
-    opts.deb_reproduction = (DebReproduction)choose_option("deb_reproduction", pars->deb_reproduction,
-                                                           deb_reproduction_names, DebReproduction_count, "");
-    opts.breeding_start = find_cue_kind("deb_breeding_start", pars->deb_breeding_start, true);
-    opts.breeding_end = find_cue_kind("deb_breeding_end", pars->deb_breeding_end, false);
+        (BatchSize)option_of_text("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
+    opts.lambda_change = (LambdaChange)option_of_text("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
+                                                      LambdaChange_count, "");
+    opts.reproduction_mode = (ReproductionMode)option_of_text("deb_reproduction_mode", pars->deb_reproduction_mode,
+                                                              reproduction_mode_names, ReproductionMode_count, "");
+    OPTION(deb_reproduction, DebReproduction);
+    opts.breeding_start =
+        cue_of_text("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
+    opts.breeding_end = cue_of_text("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
     if (failed())
     {
         return {};
@@ -237,57 +287,54 @@ static ModelOptions prepare_parameters(const Parameters *pars)
             return {};
         }
     }
-    opts.behaviour_active = (BehaviourActive)choose_option("behaviour_active", pars->behaviour_active,
-                                                           behaviour_active_names, BehaviourActive_count, "");
-    opts.behaviour_shelter = (BehaviourShelter)choose_option("behaviour_shelter", pars->behaviour_shelter,
-                                                             behaviour_shelter_names, BehaviourShelter_count, "");
-    opts.refuges = choose_list("refuges", &pars->refuges, refuge_names, Refuge_count);
-    opts.active_periods = choose_list("active_periods", &pars->active_periods, active_period_names, ActivePeriod_count);
+    opts.body_states = read_body_states(pars);
+    opts.microhabitat = parse_place_name(pars->microhabitat);
+    if (failed())
+    {
+        return {};
+    }
+    OPTION(behaviour_active, BehaviourActive);
+    OPTION(behaviour_shelter, BehaviourShelter);
+    opts.refuges = options_of_texts("refuges", &pars->refuges, refuge_names, Refuge_count);
+    opts.active_periods =
+        options_of_texts("active_periods", &pars->active_periods, active_period_names, ActivePeriod_count);
     opts.foraging_places =
-        choose_list("foraging_places", &pars->foraging_places, microhabitat_kind_names, MicrohabitatKind_count);
+        options_of_texts("foraging_places", &pars->foraging_places, microhabitat_kind_names, MicrohabitatKind_count);
     opts.spawning_places =
-        choose_list("spawning_places", &pars->spawning_places, microhabitat_kind_names, MicrohabitatKind_count);
-    opts.active_places = choose_list("active_places", &pars->active_places, active_place_names, ActivePlace_count);
-    opts.water_light =
-        (WaterLight)choose_option("water_light", pars->water_light, water_light_names, WaterLight_count, "");
+        options_of_texts("spawning_places", &pars->spawning_places, microhabitat_kind_names, MicrohabitatKind_count);
+    opts.active_places = options_of_texts("active_places", &pars->active_places, active_place_names, ActivePlace_count);
+    check_behaviour_choices(pars, &opts);
+    if (failed())
+    {
+        return {};
+    }
+    OPTION(water_light, WaterLight);
     if (opts.water_light == WaterLight_attenuated &&
         !(pars->water_light_attenuation_per_m >= 0.0 && isfinite(pars->water_light_attenuation_per_m)))
     {
         fail("water_light = attenuated needs water_light_attenuation_per_m (K_d, 1/m, at least 0)");
         return {};
     }
-    opts.water_properties = (WaterProperties)choose_option("water_properties", pars->water_properties,
-                                                           water_properties_names, WaterProperties_count, "");
-    opts.solver =
-        (IntegrationMethod)choose_option("solver", pars->solver, integration_method_names, IntegrationMethod_count, "");
-    opts.on_dry_pond =
-        (OnDryPond)choose_option("on_dry_pond", pars->on_dry_pond, on_dry_pond_names, OnDryPond_count, "");
-    opts.drinking = (Drinking)choose_option("drinking", pars->drinking, drinking_names, Drinking_count, "");
+    OPTION(water_properties, WaterProperties);
+    opts.solver = (IntegrationMethod)option_of_text("solver", pars->solver, integration_method_names,
+                                                    IntegrationMethod_count, "");
+    OPTION(on_dry_pond, OnDryPond);
+    OPTION(drinking, Drinking);
     if (opts.drinking == Drinking_rate && !(pars->drinking_rate_per_h > 0.0))
     {
         fail("drinking = rate needs drinking_rate_per_h above 0");
     }
-    opts.wet_ground = (WetGround)choose_option("wet_ground", pars->wet_ground, wet_ground_names, WetGround_count, "");
+    OPTION(wet_ground, WetGround);
     opts.drinking_water =
-        choose_list("drinking_water", &pars->drinking_water, drinking_water_names, DrinkingWater_count);
-    for (u64 i = 0; i < pars->drinking_hours.count; ++i)
-    {
-        const f64 drinking_hour = pars->drinking_hours.values[i];
-        if (!(drinking_hour >= 0.0 && drinking_hour <= 23.0 && drinking_hour == floor(drinking_hour)))
-        {
-            fail("drinking_hours must be whole hours of the day, 0-23: %g", drinking_hour);
-            return {};
-        }
-    }
+        options_of_texts("drinking_water", &pars->drinking_water, drinking_water_names, DrinkingWater_count);
     // the run's
-    opts.mode = (RunMode)choose_option("mode", pars->mode, run_mode_names, RunMode_count, "");
-    opts.on_lethal_dehydration =
-        (OnLethalDehydration)choose_option("on_lethal_dehydration", pars->on_lethal_dehydration,
-                                           on_lethal_dehydration_names, OnLethalDehydration_count, "");
+    opts.mode = (RunMode)option_of_text("mode", pars->mode, run_mode_names, RunMode_count, "");
+    OPTION(on_lethal_dehydration, OnLethalDehydration);
     // a failed choice above left a zero value: return the zero stub
     if (failed())
     {
         return {};
     }
+#undef OPTION
     return opts;
 }

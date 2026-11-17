@@ -101,6 +101,14 @@ static BodyInputs default_body_inputs()
     inputs.respiratory_quotient = 0.8;
     return inputs;
 }
+// How a thirsty animal drinks in the coming hour: at a rate (drinking = rate), or by a refill after
+// the choice of place (refill) where the body's water is integrated (a transient run, a decision
+// explained; with the hydration fixed, steady state and mode given, it does not refill).
+static void set_drinking_inputs(BodyInputs *inputs, Drinking how, bool thirsty, bool water_integrated)
+{
+    inputs->drinking = thirsty && how == Drinking_rate;
+    inputs->refilling = water_integrated && thirsty && how == Drinking_refill;
+}
 // BodyInputs from the budget's rates at T_ref (per physiological day): heat, oxygen as
 // heat (20.1 J/ml O2) and the water of food processed, metabolism, faeces and urine. Food
 // water becomes body water when processed (as NicheMapR's DEB model); until then it is in

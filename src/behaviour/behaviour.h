@@ -7,12 +7,16 @@
 //   T_pref - (1 - p)(T_pref - VT_min)  to  T_pref + (1 - p)(VT_max - T_pref)   (p = temperature_precision)
 // and hydration above its voluntary minimum (until back at hydration_resume). Each option is
 // predicted for the end of the hour, T = T_ss + (T_b - T_ss) exp(-dt / tau), with conditions at
-// mid-hour; the first option with no shortfall is taken:
-//   1. the place of the parameters, 2. staying, 3. a posture (parallel to the sun when hot,
-//   normal when cold, water-conserving when dry), 4. the shade that brings T to the range edge
-//   (maximum when only dry), 5. a refuge (behaviour_shelter).
+// mid-hour; the first option with no shortfall is taken (target_range.cpp):
+//   1. the place of the parameters; then each active place (active_places) in its order: at the
+//   surface 2. staying, 3. a posture (parallel to the sun when hot, normal when cold, a body state
+//   whose `when` answers the need), 4. the shade that brings T to the range edge (maximum when only
+//   dry); in the water 2. staying, 3. the depth that brings T to the range edge;
+//   5. a shelter (behaviour_shelter, shelter.cpp), and in a retreat still short of water its first
+//   body state for dry.
 // Else the smallest shortfall in the need with priority (ties: the other need, then this order).
-// Outside its active periods it shelters.
+// Outside its active periods it shelters. The parts of a decision both rule sets share (the hour,
+// predictions, explanations) are in decision.h and decision.cpp; this file holds what the runs use.
 //
 // behaviour_active = "thresholds": NicheMapR's ectotherm (Kearney and Porter 2020), comparing
 // the full steady state T_ss at the start of the hour with thresholds (thresholds.cpp).
@@ -45,18 +49,18 @@ struct Choice
     Place place;     // where: the conditions are those of the place
     Posture posture; // how: the posture changes the body, not the conditions
 };
-// the same place and posture
-static bool same_choice(const Choice *a, const Choice *b);
 // e.g. "the surface at 30% shade, parallel to the sun, water_conserving"
 static LongText describe_choice(const Choice *choice, const Microclimate *climate, const Animal *animal);
+// the same place and posture
+static bool same_choice(const Choice *a, const Choice *b);
 
 // What the parameters fix, built once.
 struct BehaviourRules
 {
-    Choice default_choice;
-    Microhabitat retreats[64]; // the soil refuges, shallowest first
+    Choice usual_choice;
+    Microhabitat retreats[max_retreat_depths * RetreatGround_count]; // the soil refuges, shallowest first
     u64 retreat_count;
-    Microhabitat refuges[64]; // all refuges, in the order of the parameter refuges
+    Microhabitat refuges[max_retreat_depths * RetreatGround_count + 1]; // in the order of refuges, the water once
     u64 refuge_count;
     f64 target_low_C, target_high_C;
     f64 water_depth_fraction_min, water_depth_fraction_max; // water_depth_range
@@ -127,17 +131,27 @@ static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *o
                                    const EnergyBudget *budget, const DebState *state, const Conditions *conditions,
                                    f64 temperature_core_C, f64 hydration, bool satiated, const BodyInputs *inputs);
 
+// Within the voluntary temperatures and at or above the voluntary minimum hydration (where the
+// animal is active or forages).
+static bool within_voluntary_limits(const Parameters *pars, f64 temperature_core_C, f64 hydration);
+// Whether a clutch can be laid (or a male release his buffer): within the voluntary temperatures,
+// in a kind of place of spawning_places.
+static bool can_spawn(const Parameters *pars, const ModelOptions *opts, f64 temperature_core_C, MicrohabitatKind kind);
+// In an active place, within the voluntary temperatures and above the voluntary minimum hydration.
+static bool is_active(const BehaviourRules *rules, const Animal *animal, const Choice *choice, f64 temperature_core_C,
+                      f64 body_mass_kg);
 // The place for the hour from time_s to next_time_s (hour: index of time_s), given the body
 // state at time_s (its shell and limbs predicted at their steady state for the core).
-static Choice make_choice(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
-                          const InputsByKind *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
-                          f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Choice *current,
-                          f64 time_since_contact_s);
-// on_dry_pond = surface: the surface at the shade of the parameters.
-static Choice choice_on_dry_pond(const Animal *animal);
+static Choice choose_place(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
+                           const InputsByKind *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
+                           f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Choice *current,
+                           f64 time_since_contact_s);
 // A move into or out of water under ice, and enters_water_under_ice is off: it stays put.
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
                            const Choice *to);
+// The choice at the start of a run: behaviour's usual one, or without behaviour the posture of the
+// parameters (the place's kind: the table's row, every hour).
+static Choice start_choice(const BehaviourRules *rules, const Animal *animal);
 // What behaviour did over a run, for its information (run/output.h add_behaviour_info).
 struct BehaviourCounts
 {
@@ -146,8 +160,15 @@ struct BehaviourCounts
     s64 place_changes;
     bool on_dry_bed; // on the bed of a dried pond now
 };
+// An hour counted in its kind of place, and as active.
+static void count_hour(BehaviourCounts *counts, const Choice *choice, f64 hours, bool active);
+// A change of place or posture: a choice other than the last, or a posture forced by a change of
+// animal (posture_after).
+static void count_place_change(BehaviourCounts *counts, bool same_choice, bool posture_forced);
 // The hours of an hour counted (from `before` it) only up to a fraction of it: a run stopped within it.
 static void count_hours_until(BehaviourCounts *counts, const BehaviourCounts *before, f64 fraction);
+// on_dry_pond = surface: the surface at the shade of the parameters.
+static Choice choice_on_dry_pond(const Animal *animal);
 // The place chosen for an hour, as it can be taken: on the bed of a dried pond (on_dry_pond =
 // surface) instead of the water, and where it is (`current`) instead of a move into or out of water
 // under ice; a surface place at the shade of the hour. The
@@ -155,16 +176,5 @@ static void count_hours_until(BehaviourCounts *counts, const BehaviourCounts *be
 // (on_dry_pond = stop).
 static bool settle_choice(const BehaviourRules *rules, const Animal *animal, const Microclimate *climate, u64 hour,
                           f64 hours, const Choice *current, Choice *next, BehaviourCounts *counts);
-// Within the voluntary temperatures (where a clutch is laid), and at or above the voluntary
-// minimum hydration (where the animal is active or forages).
-static bool within_voluntary_temperatures(const Parameters *pars, f64 temperature_core_C);
-static bool within_voluntary_limits(const Parameters *pars, f64 temperature_core_C, f64 hydration);
-// In an active place, within the voluntary temperatures and above the voluntary minimum hydration.
-static bool is_active(const BehaviourRules *rules, const Animal *animal, const Choice *choice, f64 temperature_core_C,
-                      f64 body_mass_kg);
-// Whether the animal forages in the coming hour: born, in a place of foraging_places, not
-// satiated, and within the same limits as is_active (hydration: m / W).
-static bool forages(const Parameters *pars, const ModelOptions *opts, bool born, MicrohabitatKind kind,
-                    f64 temperature_core_C, f64 hydration, bool satiated);
 
 #endif

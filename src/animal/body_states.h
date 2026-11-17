@@ -45,12 +45,19 @@ static BodyState default_body_state()
     return state;
 }
 
-// Fails naming the field that is wrong.
-static BodyState parse_body_state(const char *text);
-// The body states of the parameters, into states (room for max_body_states): [0] usual, those of
-// body_states, and pressed (contact x 1.2, NicheMapR) unless defined. Returns their count, with
-// the index of body_state in *default_index and of pressed in *pressed_index. Fails on a name defined twice or
-// unknown.
-static u64 read_body_states(const Parameters *pars, BodyState *states, u64 *default_index, u64 *pressed_index);
+// The body states of an animal: [0] usual, those of body_states, and pressed (contact x 1.2,
+// NicheMapR) unless defined; the index of body_state (the usual posture's) and of pressed.
+struct BodyStates
+{
+    BodyState states[max_body_states];
+    u64 count;
+    u64 usual_index, pressed_index;
+};
+
+// the index of the body state of the name (states->count: none)
+static u64 find_body_state(const BodyStates *states, const char *name);
+// The body states of the parameters (read once, by prepare_parameters). Fails on a name defined
+// twice or unknown.
+static BodyStates read_body_states(const Parameters *pars);
 
 #endif

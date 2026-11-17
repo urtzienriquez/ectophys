@@ -7,12 +7,15 @@
 
 #include "../base/arena.h"
 #include "../base/csv.h"
+#include "../base/files.h"
+#include "../base/profiler.h"
 #include "../base/text.h"
 #include "../deb/mass_balance.h"
 #include "../parameters/options.h"
 #include "../physics/constants.h"
 #include "../physics/radiation.h"
 
+// the code of a text in the result's texts (added, copied into its arena, the first time)
 static f64 text_code(SimulationResult *result, const char *text)
 {
     for (u64 i = 0; i < result->text_count; ++i)
@@ -52,6 +55,7 @@ static SimulationResult columns_result(const NamedColumns *columns, Arena *arena
     return result;
 }
 
+// "2015-07-01 13:00" of seconds since 1970-01-01 (the proleptic Gregorian calendar, no time zones)
 static ShortText date_text(f64 seconds)
 {
     // the minute, then the day and the minute of the day
@@ -110,7 +114,7 @@ static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate
                                  : NAN;
     where.active = active;
     where.microhabitat = microhabitat_name(&choice->place.microhabitat, climate);
-    where.body_state = animal->body_states[choice->posture.body_state].name;
+    where.body_state = animal->options.body_states.states[choice->posture.body_state].name;
     return where;
 }
 
@@ -129,10 +133,13 @@ static void add_cell(ColumnSink *out, const char *name, ColumnKind kind, f64 cel
         append(out->row_into->arena, &out->row_into->cells, cell);
     }
 }
+// a column of numbers: its name in the header, or its value in the row
 static void add_column(ColumnSink *out, const char *name, f64 value)
 {
     add_cell(out, name, ColumnKind_number, value);
 }
+// a column of the interval that ended at the row (written so by every mode), and its value at the
+// last row once hour_rows() has moved it
 static void add_interval_column(ColumnSink *out, const char *name, f64 value, f64 last_value)
 {
     add_cell(out, name, ColumnKind_number, value);
@@ -169,6 +176,21 @@ static void add_text_column(ColumnSink *out, const char *name, const char *text)
 {
     add_cell(out, name, ColumnKind_text, out->row_into ? text_code(out->row_into, text) : 0.0);
 }
+// where the animal is and how it holds its body: the place (shade at the surface; a retreat's
+// depth and ground) and the posture
+static void place_columns(const Choice *choice, const char *microhabitat, f64 retreat_depth_cm, const char *body_state,
+                          ColumnSink *out)
+{
+    const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
+    const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
+    add_text_column(out, "microhabitat", microhabitat);
+    add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
+    add_column(out, "retreat_depth_cm", retreat ? retreat_depth_cm : NAN);
+    add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
+    add_text_column(out, "orientation", orientation_names[choice->posture.orientation]);
+    add_text_column(out, "body_state", body_state);
+}
+
 // the calendar of a row: the date (when the environment has dates), the day of the year and the hour
 static void calendar_columns(const Conditions *conditions, ColumnSink *out)
 {
@@ -190,11 +212,12 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     const f64 volume = state->length_cm * state->length_cm * state->length_cm;
     const f64 per_s = deb->interval_s > 0.0 ? 1.0 / deb->interval_s : NAN; // totals -> rates
     const f64 per_min = per_s * seconds_per_minute;
-    add_column(out, "stage", (f64)deb_stage(budget, state));
+    add_column(out, "stage", (f64)budget_phase(budget, state));
     add_column(out, "structure_cm3", volume);
     add_column(out, "length_mm", state->length_cm / pars->deb_del_M * 10.0); // L / delta_M
     add_column(out, "reserve_J", state->reserve_J);
-    add_column(out, "reserve_scaled", volume > 0.0 ? state->reserve_J / (budget->reserve_density_max * volume) : NAN);
+    add_column(out, "reserve_scaled",
+               volume > 0.0 ? scaled_reserve_density(budget, state->reserve_J, state->length_cm) : NAN);
     add_column(out, "maturity_J", state->maturity_J);
     add_column(out, "reproduction_J", state->reproduction_J);
     add_column(out, "stomach_J", state->stomach_J);
@@ -231,18 +254,16 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     {
         add_interval_column(out, "recycling_W", flows->recycling_J * per_s, NAN); // dE/dt = p_A - p_C + recycling
     }
-    add_interval_column(out, "oxygen_ml_min", -flows->mass.oxygen_mol * millilitres_per_mol_gas * per_min, NAN);
-    add_interval_column(out, "carbon_dioxide_ml_min",
-                        flows->mass.carbon_dioxide_mol * millilitres_per_mol_gas * per_min, NAN);
-    add_interval_column(out, "water_metabolic_g_min",
-                        flows->mass.water_mol * molar_mass_water / kilograms_per_gram * per_min, NAN);
-    add_interval_column(out, "food_eaten_g_min",
-                        flows->food_eaten_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X * per_min, NAN);
-    add_interval_column(out, "food_processed_dry_g_min", -flows->mass.food_mol * balance->molar_mass_food * per_min,
-                        NAN);
-    add_interval_column(out, "faeces_dry_g_min", flows->mass.faeces_mol * balance->molar_mass_faeces * per_min, NAN);
-    add_interval_column(out, "nitrogen_waste_g_min",
-                        flows->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste * per_min, NAN);
+    const MassAmounts amounts = mass_amounts(balance, &flows->mass);
+    add_interval_column(out, "oxygen_ml_min", amounts.oxygen_ml * per_min, NAN);
+    add_interval_column(out, "carbon_dioxide_ml_min", amounts.carbon_dioxide_ml * per_min, NAN);
+    add_interval_column(out, "water_metabolic_g_min", amounts.water_metabolic_g * per_min, NAN);
+    add_interval_column(
+        out, "food_eaten_g_min",
+        wet_mass_g(flows->food_eaten_J, pars->deb_mu_X, balance->molar_mass_food, pars->deb_d_X) * per_min, NAN);
+    add_interval_column(out, "food_processed_dry_g_min", amounts.food_dry_g * per_min, NAN);
+    add_interval_column(out, "faeces_dry_g_min", amounts.faeces_dry_g * per_min, NAN);
+    add_interval_column(out, "nitrogen_waste_g_min", amounts.nitrogen_waste_dry_g * per_min, NAN);
 }
 
 static void add_node_columns(const Parameters *pars, const ModelOptions *opts, NodeColumns *columns)
@@ -376,14 +397,8 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
         return;
     }
     const Choice *choice = behaviour->choice;
-    const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
     const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
-    add_text_column(out, "microhabitat", behaviour->microhabitat.chars);
-    add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
-    add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : NAN);
-    add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
-    add_text_column(out, "orientation", orientation_names[choice->posture.orientation]);
-    add_text_column(out, "body_state", behaviour->body_state);
+    place_columns(choice, behaviour->microhabitat.chars, behaviour->retreat_depth_cm, behaviour->body_state, out);
     add_column(out, "active", behaviour->active ? 1.0 : 0.0);
     add_column(out, "in_water", in_water ? 1.0 : 0.0);
     add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : NAN);
@@ -433,14 +448,11 @@ static void option_columns(const BehaviourExplanation::Predicted *option, const 
     const PredictedChoice none = {};
     const PredictedChoice *predicted = option ? &option->option : &none;
     const Choice *choice = &predicted->choice;
-    const bool retreat = choice->place.microhabitat.kind == MicrohabitatKind_retreat;
-    const bool in_water = choice->place.microhabitat.kind == MicrohabitatKind_water;
+    const BehaviourOutput where = behaviour_output(choice, climate, animal, false);
     add_text_column(out, "step", option ? option->step : "");
-    add_text_column(out, "microhabitat", microhabitat_name(&choice->place.microhabitat, climate).chars);
-    add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
-    add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : NAN);
-    add_text_column(out, "orientation", orientation_names[choice->posture.orientation]);
-    add_text_column(out, "body_state", animal->body_states[choice->posture.body_state].name);
+    place_columns(choice, where.microhabitat.chars, where.retreat_depth_cm, where.body_state, out);
+    add_column(out, "water_depth_fraction",
+               choice->place.microhabitat.kind == MicrohabitatKind_water ? choice->place.water_depth_fraction : NAN);
     add_column(out, "temperature_predicted_C", predicted->temperature_predicted_C);
     add_column(out, "temperature_steady_C", predicted->temperature_steady_C);
     add_column(out, "hydration_predicted", predicted->hydration_predicted);
@@ -492,7 +504,7 @@ static void add_stop_info(SimulationResult *result)
     {
         char notice[256];
         snprintf(notice, sizeof(notice), "the run stopped at %s at t = %.1f h%s", result->stop_reason,
-                 result->stop_time_s / 3600.0,
+                 result->stop_time_s / seconds_per_hour,
                  same_text(result->stop_reason, "lethal dehydration")
                      ? "; use on_lethal_dehydration = \"rehydrate\" in the settings to continue"
                      : "");
@@ -513,4 +525,104 @@ static void add_budget_info(SimulationResult *result, const EnergyBudget *budget
     {
         add_info(result, "deb_reproduction_released_J", number_text(state->reproduction_released_J).chars);
     }
+}
+
+static void geometry_columns(f64 standard_mass_g, const BodyGeometry *geometry, f64 silhouette_zenith0_m2,
+                             f64 substrate_to_core_W_K, ColumnSink *out)
+{
+    const f64 cm2 = 1.0 / square_metres_per_square_centimetre;
+    add_column(out, "standard_mass_g", standard_mass_g);
+    add_column(out, "area_total_cm2", geometry->total_area_m2 * cm2);
+    add_column(out, "area_contact_cm2", geometry->contact_area_m2 * cm2);
+    add_column(out, "area_exposed_cm2", geometry->exposed_area_m2 * cm2);
+    add_column(out, "area_core_cm2", geometry->core_area_m2 * cm2);
+    add_column(out, "convection_length_cm", geometry->characteristic_length_m / metres_per_centimetre);
+    add_column(out, "silhouette_zenith0_cm2", silhouette_zenith0_m2 * cm2);
+    add_column(out, "silhouette_normal_cm2", geometry->silhouette_normal_m2 * cm2);
+    add_column(out, "silhouette_parallel_cm2", geometry->silhouette_parallel_m2 * cm2);
+    add_column(out, "volume_cm3", geometry->volume_m3 * 1e6);
+    add_column(out, "core_to_skin_W_K", geometry->core_to_skin_conductance_W_K);
+    add_column(out, "substrate_to_core_W_K", substrate_to_core_W_K);
+}
+
+static void core_from_skin_columns(const Conditions *conditions, f64 standard_mass_g, f64 temperature_core_C,
+                                   ColumnSink *out)
+{
+    add_column(out, "time_s", conditions->time_s);
+    add_column(out, "standard_mass_g", standard_mass_g);
+    add_column(out, "temperature_skin_C", conditions->temperature_skin_C);
+    add_column(out, "temperature_substrate_C", conditions->temperature_substrate_C);
+    add_column(out, "temperature_core_C", temperature_core_C);
+}
+
+// ---- the result as files (the command line) ----
+
+// The output CSV: numbers with 10 significant digits, NA for a missing value.
+static void write_csv(FileWriter *out, const SimulationResult *result, Arena *arena)
+{
+    const u64 columns = result->column_count, rows = result_rows(result);
+    for (u64 j = 0; j < columns; ++j)
+    {
+        write_text(out, j ? "," : "");
+        write_text(out, result->columns[j]);
+    }
+    write_text(out, "\n");
+    const f64 *values = result->cells.values;
+    for (u64 i = 0; i < rows; ++i)
+    {
+        const TemporaryMemory row_texts = begin_temporary_memory(arena); // the texts of its cells
+        for (u64 j = 0; j < columns; ++j)
+        {
+            write_text(out, j ? "," : "");
+            if (result->column_kinds[j] == ColumnKind_number)
+            {
+                write_csv_number(out, values[i * columns + j], 10);
+                continue;
+            }
+            const char *cell = cell_text(result, i, j, arena);
+            write_text(out, cell ? cell : "NA");
+        }
+        write_text(out, "\n");
+        end_temporary_memory(row_texts);
+    }
+}
+
+static void write_info(const char *output_path, const Parameters *pars, const SimulationResult *result, Arena *arena)
+{
+    TextBuilder path = make_text_builder(arena);
+    append_format(&path, "%s.info", output_path);
+    TextBuilder text = make_text_builder(arena);
+    for (u64 item_index = 0; item_index < result->info_count; ++item_index)
+    {
+        const InfoItem *item = &result->info[item_index];
+        append_format(&text, "%s = %s\n", item->name, item->value);
+    }
+    for (u64 i = 0; i < result->step_count; ++i)
+    {
+        append_format(&text, "step = %s\n", result->steps[i]);
+    }
+    append_text(&text, "# parameters used\n");
+    append_text(&text, describe_parameters(pars, 0, false, arena));
+    if (!write_entire_file(path.chars, text.chars))
+    {
+        fail("cannot write the information file: %s", path.chars);
+    }
+}
+
+inline void write_result_files(const char *path, const Parameters *pars, const SimulationResult *result, Arena *arena)
+{
+    TimeBlock("write output");
+    FileWriter out = {};
+    if (!begin_file_writer(&out, path, arena))
+    {
+        fail("cannot write output file: %s", path);
+        return;
+    }
+    write_csv(&out, result, arena);
+    if (!end_file_writer(&out))
+    {
+        fail("cannot write output file: %s", path);
+        return;
+    }
+    write_info(path, pars, result, arena);
 }

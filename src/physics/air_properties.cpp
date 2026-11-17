@@ -6,6 +6,7 @@
 #include "constants.h"
 #include "powers.h"
 
+// Of dry air (molar_mass_dry_air).
 static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa)
 {
     DryAirProperties air = {};
@@ -115,14 +116,9 @@ static f64 saturation_vapour_pressure(f64 temperature_C)
     return exp(y);
 }
 
-static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa)
+static f64 vapour_pressure_Pa(f64 temperature_C, f64 humidity_percent)
 {
-    AirState air = {};
-    air.dry = dry_air_properties(temperature_air_C, pressure_Pa);
-    air.vapour_pressure_Pa = saturation_vapour_pressure(temperature_air_C) * humidity_air_percent / 100.0;
-    air.vapour_density_kg_m3 = vapour_density_from_pressure(air.vapour_pressure_Pa, temperature_air_C);
-    air.moist_specific_heat_J_kg_K = moist_air_specific_heat(air.vapour_pressure_Pa, pressure_Pa);
-    return air;
+    return saturation_vapour_pressure(temperature_C) * humidity_percent / 100.0;
 }
 
 static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_C)
@@ -132,6 +128,7 @@ static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_
     return vapour_pressure_Pa * molar_mass_water / (0.998 * universal_gas_constant * celsius_to_kelvin(temperature_C));
 }
 
+// Specific heat of moist air (J / (kg K)) at a vapour pressure (Pa) (WETAIR).
 static f64 moist_air_specific_heat(f64 vapour_pressure_Pa, f64 pressure_Pa)
 {
     // Tracy et al. 2016, Fig. 10: c_p = (1004.84 + 1864.40 r) / (1 + r)  (J/(kg K)); mixing ratio
@@ -140,6 +137,16 @@ static f64 moist_air_specific_heat(f64 vapour_pressure_Pa, f64 pressure_Pa)
     const f64 mixing_ratio =
         (0.6243881628537143 * 1.0053 * vapour_pressure_Pa) / (pressure_Pa - 1.0053 * vapour_pressure_Pa);
     return (1004.84 + mixing_ratio * 1864.40) / (1.0 + mixing_ratio);
+}
+
+static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 pressure_Pa)
+{
+    AirState air = {};
+    air.dry = dry_air_properties(temperature_air_C, pressure_Pa);
+    air.vapour_pressure_Pa = vapour_pressure_Pa(temperature_air_C, humidity_air_percent);
+    air.vapour_density_kg_m3 = vapour_density_from_pressure(air.vapour_pressure_Pa, temperature_air_C);
+    air.moist_specific_heat_J_kg_K = moist_air_specific_heat(air.vapour_pressure_Pa, pressure_Pa);
+    return air;
 }
 
 static f64 latent_heat_of_vaporisation(f64 temperature_C)

@@ -10,8 +10,9 @@
 
 // Tracy 1976 Eq. 11 (p. 300), z = angle (deg) between the beam and the frontal-plane normal:
 //   [A_silo / (A_s + A_v)] 100 = 1.38171e-6 z^4 - 1.93335e-4 z^3 + 4.75761e-3 z^2 - 0.167912 z + 45.8228
-// coefficients from silhouette_polynomial_percent in increasing powers, z limited to 0-90.
-static f64 tracy_silhouette_percent(const Parameters *pars, f64 zenith_deg)
+// coefficients from silhouette_polynomial_percent in increasing powers, z limited to 0-90; returned
+// as an area, x (A_s + A_v) / 100.
+static f64 tracy_silhouette_m2(const Parameters *pars, f64 zenith_deg, f64 total_area_m2)
 {
     const f64 zenith = minimum(maximum(zenith_deg, 0.0), 90.0);
     f64 percent = 0.0, power = 1.0;
@@ -21,7 +22,7 @@ static f64 tracy_silhouette_percent(const Parameters *pars, f64 zenith_deg)
         percent += coefficient * power;
         power *= zenith;
     }
-    return percent;
+    return percent / 100.0 * total_area_m2;
 }
 
 // The exposed area (visible less contact) in halves facing the sky and the ground, the contact in
@@ -70,10 +71,8 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
                 case Silhouette_normal_parallel:
                 {
                     // Eq. 11 at z = 0 (normal to the beam) and z = 90 (parallel)
-                    geometry.silhouette_normal_m2 =
-                        tracy_silhouette_percent(pars, 0.0) / 100.0 * geometry.total_area_m2;
-                    geometry.silhouette_parallel_m2 =
-                        tracy_silhouette_percent(pars, 90.0) / 100.0 * geometry.total_area_m2;
+                    geometry.silhouette_normal_m2 = tracy_silhouette_m2(pars, 0.0, geometry.total_area_m2);
+                    geometry.silhouette_parallel_m2 = tracy_silhouette_m2(pars, 90.0, geometry.total_area_m2);
                     break;
                 }
                 case Silhouette_allometric:
@@ -184,10 +183,9 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
         }
         geometry.silhouette_scale = isnan(state->silhouette) ? visible / normal_visible : state->silhouette;
         split_halves(&geometry, visible);
-        const f64 largest =
-            (orientation_matters(opts) ? geometry.silhouette_normal_m2
-                                       : tracy_silhouette_percent(pars, 0.0) / 100.0 * geometry.total_area_m2) *
-            geometry.silhouette_scale;
+        const f64 largest = (orientation_matters(opts) ? geometry.silhouette_normal_m2
+                                                       : tracy_silhouette_m2(pars, 0.0, geometry.total_area_m2)) *
+                            geometry.silhouette_scale;
         if (largest > 0.5 * visible * (1.0 + 1e-12))
         {
             fail("body state %s: the silhouette would be more than half the visible area of the body (a smaller "
@@ -209,7 +207,7 @@ static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, con
     f64 area = 0.0;
     if (!orientation_matters(opts))
     { // silhouette = zenith
-        area = tracy_silhouette_percent(pars, zenith_deg) / 100.0 * geometry->total_area_m2;
+        area = tracy_silhouette_m2(pars, zenith_deg, geometry->total_area_m2);
     }
     else
     {

@@ -154,7 +154,7 @@ end
 # a value written as text (a default, or a file's) as a Julia value of its type (model_values())
 function parse_value(text::AbstractString, type::AbstractString)
     parts = filter(!isempty, strip.(split(text, ',')))
-    type == "flag" && return text == "true"
+    type == "flag" && return text == "true" # the library writes a flag true or false
     type == "number" && return parse(Float64, text)
     type == "numbers" && return parse.(Float64, parts)
     type == "texts" && return String.(parts)
@@ -244,11 +244,17 @@ function model_settings(start = nothing; changes...)
     return add_values!(values, changes)
 end
 
-# the lines of a file of "key = value" lines and [section] headers, read by the library (the
-# command line's reader): a DataFrame of section, key and value
+# a file read by the library (the command line's reader): its key = value lines (a section
+# refused), or a life cycle file's rows (section, key, value, selection); a DataFrame
 function value_lines(path)
     with_call() do call
         check(call, ccall(c(:ectophys_value_file), Cint, (Ptr{Cvoid}, Cstring), call, path))
+        result(call)
+    end
+end
+function life_cycle_rows(path)
+    with_call() do call
+        check(call, ccall(c(:ectophys_life_cycle_rows), Cint, (Ptr{Cvoid}, Cstring), call, path))
         result(call)
     end
 end
@@ -261,7 +267,6 @@ function period_hours(path)
 end
 function read_value_file(path)
     lines = value_lines(path)
-    any(!=(""), lines.section) && error("$path: sections ([...]) belong in a life cycle file (model_life_cycle)")
     return [String(k) => String(v) for (k, v) in zip(lines.key, lines.value)]
 end
 
@@ -432,7 +437,7 @@ function model_life_cycle(animal::Values; embryo = nothing, larva = nothing, juv
               [(String(name), changed(period.changes), period) for (name, period) in periods])
 end
 function model_life_cycle(file::AbstractString)
-    lines = value_lines(file)
+    lines = life_cycle_rows(file)
     # the changes of a section, or (selection) the keys of a period that say when it holds
     rows(section, selection = "false") = [String(k) => String(v) for (s, k, v, w) in
                                           zip(lines.section, lines.key, lines.value, lines.selection)
@@ -665,14 +670,6 @@ function core_from_skin(environment::Environment, parameters::Values = model_par
     end
 end
 
-# the value of a name in values, else its default, as text
-function value_text(values::Values, name)
-    given = findlast(p -> p.first == name, values.values)
-    given === nothing || return values.values[given].second
-    table = model_values()
-    return table.default[findfirst(==(name), table.name)]
-end
-
 """
     body_state(name; exposed, contact, silhouette, solar_absorptivity, skin_resistance_s_m,
                skin_wet_fraction, when)
@@ -718,12 +715,11 @@ function run_deb(temperature_C, parameters::Values, settings::Values; environmen
                  environment.data)
     day_of_year === nothing ||
         (table.day_of_year = [Float64(day_of_year[(i - 1) % length(day_of_year) + 1]) for i in 1:n]) # recycled, as in R
-    model = value_text(settings, "deb")
-    deb_settings = model_settings(settings; mode = "given", deb = model == "none" ? "std" : model)
+    # in mode given, with the standard DEB model when the settings have none (the model's run_deb)
     with_call() do call
-        give_run(call, Environment(table, environment.conditions), parameters, deb_settings)
-        check(call, ccall(c(:ectophys_run), Cint, (Ptr{Cvoid},), call))
-        run_output(call, parameters, deb_settings)
+        give_run(call, Environment(table, environment.conditions), parameters, settings)
+        check(call, ccall(c(:ectophys_run_deb), Cint, (Ptr{Cvoid},), call))
+        run_output(call, parameters, settings)
     end
 end
 

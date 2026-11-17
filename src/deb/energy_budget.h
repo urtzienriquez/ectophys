@@ -128,12 +128,12 @@ struct DebFlows
     f64 growth_J;               // [E_G] dV (when growing)
     f64 allocation_J;           // (1 - kappa) p_C - p_J, to maturation or the buffer
     f64 recycling_J;            // romoli climax: kappa_V [E_G] p_L, structure recycled into the reserve
-    f64 reserve_change_J;       // d(E + E_R)
+    f64 reserve_change_J;       // d(E + E_R + E_B), and over a step the litter's
     f64 structure_change_cm3;   // dV
     MassFluxes mass;            // food, faeces, minerals, heat
 };
 
-// Wet masses (g); reproduction: the reproduction and batch buffers
+// Wet masses (g); reproduction: the reproduction and batch buffers and a litter carried
 struct DebMasses
 {
     f64 structure_g, reserve_g, reproduction_g, stomach_g, total_g;
@@ -184,42 +184,38 @@ struct EnergyBudget
 // kappa, g and L_m at a maturity and a temperature (romoli: kappa(T), and the climax, which does not feed)
 static AllocationRule make_allocation_rule(const EnergyBudget *budget, f64 maturity_J, f64 temperature_C);
 
-static EnergyBudget make_energy_budget(const Parameters *unzoomed, const ModelOptions *opts); // opts: prepared
-
-static f64 temperature_correction(const EnergyBudget *budget, f64 temperature_C); // c_T
-// the initial state of deb_start
-static DebState initial_deb_state(const EnergyBudget *budget);
-// Advances by tau physiological days; correction is the step's mean c_T (for ageing),
-// temperature_C for romoli's kappa(T). Returns the step's totals.
-static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *state, f64 tau_d, bool foraging,
-                                      f64 correction, f64 food_f, f64 temperature_C);
+static f64 temperature_correction(const EnergyBudget *budget, f64 temperature_C);
 // Rates per physiological day.
 static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *state, bool foraging, f64 food_f,
                                   f64 temperature_C);
-// A clutch, a birth or the males' release (reproduction.h). Returns whether it happened.
-static bool spawn(const EnergyBudget *budget, DebState *state);
-// A step of the budget as a run takes it (every run mode): the breeding season of its hours at
-// the body temperature of the season, the budget over tau_d physiological days, then a clutch
+// A step of the budget as a run takes it (every run mode): the breeding season of its hours and the
+// budget over tau_d physiological days at the body temperature temperature_C, then a clutch
 // laid (viviparous: the young born) if it can spawn (the caller's test: its place and
 // temperature).
-static DebFlows advance_budget_step(const EnergyBudget *budget, DebState *state, f64 day_of_year,
-                                    f64 temperature_season_C, f64 hours, f64 tau_d, bool foraging, f64 correction,
-                                    f64 food_f, f64 temperature_C, bool can_spawn);
+static DebFlows advance_budget_step(const EnergyBudget *budget, DebState *state, f64 day_of_year, f64 temperature_C,
+                                    f64 hours, f64 tau_d, bool foraging, f64 correction, f64 food_f, bool can_spawn);
+// A clutch, a birth or the males' release (reproduction.h). Returns whether it happened.
+static bool spawn(const EnergyBudget *budget, DebState *state);
 // the stage of the energy budget by maturity (Stage, animal/life_cycle.h, adds the larva)
-enum DebStage : u32
+enum BudgetPhase : u32
 {
-    DebStage_embryo,
-    DebStage_juvenile,
-    DebStage_adult,
-    DebStage_count
+    BudgetPhase_embryo,
+    BudgetPhase_juvenile,
+    BudgetPhase_adult,
+    BudgetPhase_count
 };
+// It feeds: born, and not in the climax of a metamorphosis (romoli).
+static bool feeds(BudgetPhase stage, const AllocationRule *rule)
+{
+    return stage >= BudgetPhase_juvenile && !rule->climax;
+}
 // the maturity that sets the stage and phase: E_H may fall (maturity maintenance above the
 // allocation), but birth, metamorphosis and puberty are not undone
 static f64 stage_maturity(const DebState *state)
 {
     return maximum(state->maturity_J, state->maturity_reached_J);
 }
-static DebStage deb_stage(const EnergyBudget *budget, const DebState *state);
+static BudgetPhase budget_phase(const EnergyBudget *budget, const DebState *state);
 static DebMasses deb_masses(const EnergyBudget *budget, const DebState *state);
 
 static bool has_batch(const EnergyBudget *budget)
@@ -234,12 +230,6 @@ static bool reproduces_continuously(const EnergyBudget *budget)
 {
     return budget->reproduction.continuous;
 }
-// deb_ageing_death = median: dies when S < 0.5, the median life span (DEBtool get_t50_s;
-// Kooijman 2010, section 6.1).
-static bool died_of_ageing(const EnergyBudget *budget, const DebState *state)
-{
-    return budget->ageing_death == AgeingDeath_median && state->survival < 0.5;
-}
 // Why the budget stops a run now: "starvation", "ageing", or 0 (it goes on, or there is no budget).
 static const char *budget_stop_reason(const EnergyBudget *budget, const DebState *state)
 {
@@ -247,7 +237,10 @@ static const char *budget_stop_reason(const EnergyBudget *budget, const DebState
     {
         return 0;
     }
-    return state->starved ? "starvation" : died_of_ageing(budget, state) ? "ageing" : 0;
+    // deb_ageing_death = median: dies when S < 0.5, the median life span (DEBtool get_t50_s; Kooijman
+    // 2010, section 6.1)
+    const bool aged = budget->ageing_death == AgeingDeath_median && state->survival < 0.5;
+    return state->starved ? "starvation" : aged ? "ageing" : 0;
 }
 // With a stomach, between meals (DebState satiated): a satiated animal does not forage.
 static bool is_satiated(const EnergyBudget *budget, const DebState *state)
@@ -257,7 +250,23 @@ static bool is_satiated(const EnergyBudget *budget, const DebState *state)
 // A viviparous embryo develops in its mother, at her body temperature.
 static bool carried_by_mother(const EnergyBudget *budget, const DebState *state)
 {
-    return is_viviparous(budget) && deb_stage(budget, state) == DebStage_embryo;
+    return is_viviparous(budget) && budget_phase(budget, state) == BudgetPhase_embryo;
 }
+
+// The budget of a run, in *energy_budget: its address, or 0 without the DEB model (or when its
+// parameters fail). The state starts as the budget's (or as the default one, without it).
+static EnergyBudget *set_up_budget(const Parameters *pars, const ModelOptions *opts, EnergyBudget *energy_budget,
+                                   DebState *state);
+// (g) The budget's wet mass, or for a carried embryo the mother's (pars->standard_mass_g).
+static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state);
+// Whether the animal is an egg (an oviparous embryo), which stays at its usual place.
+static bool egg_stays_put(const EnergyBudget *budget, const DebState *state);
+// The flows of an interval added to those of the intervals before (the outputs' totals).
+static void add_deb_flows(DebFlows *sum, const DebFlows *add);
+// e = E / ([E_m] L^3), the scaled reserve density.
+static f64 scaled_reserve_density(const EnergyBudget *budget, f64 reserve_J, f64 length_cm);
+
+// E / mu w / d rho_w (g): energy of reserve or food as a wet volume at water density.
+static f64 wet_mass_g(f64 energy_J, f64 potential_J_mol, f64 molar_mass, f64 dry_fraction);
 
 #endif

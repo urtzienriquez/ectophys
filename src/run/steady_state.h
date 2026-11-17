@@ -10,6 +10,8 @@
 #include "output.h"
 #include "simulation.h"
 
-static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result);
+// arena: the run's own memory, given back by the caller
+static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result,
+                             Arena *arena);
 
 #endif

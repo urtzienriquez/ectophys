@@ -12,26 +12,6 @@
 #include "../physics/constants.h"
 #include "options.h"
 
-// whether text holds nothing but whitespace
-static bool is_blank(const char *text)
-{
-    for (; *text; ++text)
-    {
-        if (!is_space(*text))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool read_decimal(const char *text, bool infinite_allowed, f64 *number)
-{
-    u64 used = 0;
-    return read_number(text, number, &used) && is_blank(text + used) && !strpbrk(text, "xX") && !isnan(*number) &&
-           (isfinite(*number) || infinite_allowed);
-}
-
 // a food density (deb_X, deb_X_<kind>): it may be unlimited
 static bool is_food_density(const char *name)
 {
@@ -47,7 +27,7 @@ static f64 to_number(const char *key, const char *value, bool infinite_allowed, 
         return NAN;
     }
     f64 number = 0.0;
-    if (read_decimal(value, infinite_allowed, &number))
+    if (parse_decimal(value, infinite_allowed, &number))
     {
         return number;
     }
@@ -55,18 +35,28 @@ static f64 to_number(const char *key, const char *value, bool infinite_allowed, 
     return {};
 }
 
-static bool to_bool(const char *key, const char *value)
+// a flag written as text: 1 (true, TRUE, 1, yes), 0 (false, FALSE, 0, no), or -1 (neither)
+static s32 flag_of_text(const char *value)
 {
     if (same_text(value, "true") || same_text(value, "TRUE") || same_text(value, "1") || same_text(value, "yes"))
     {
-        return true;
+        return 1;
     }
     if (same_text(value, "false") || same_text(value, "FALSE") || same_text(value, "0") || same_text(value, "no"))
     {
-        return false;
+        return 0;
     }
-    fail("parameter %s: not true/false: %s", key, value);
-    return {};
+    return -1;
+}
+
+static bool to_bool(const char *key, const char *value)
+{
+    const s32 flag = flag_of_text(value);
+    if (flag < 0)
+    {
+        fail("parameter %s: not true/false: %s", key, value);
+    }
+    return flag == 1;
 }
 
 // a list of numbers, comma-separated, in the arena
@@ -340,30 +330,6 @@ static const char *given_in(const char *kind, bool command_line)
                                          : "model_environment()";
 }
 
-// Levenshtein's edit distance between two names (insertions, deletions and substitutions), at most
-// 64 characters of each
-static u64 edit_distance(const char *a, const char *b)
-{
-    const u64 a_length = minimum((u64)strlen(a), (u64)64), b_length = minimum((u64)strlen(b), (u64)64);
-    u64 row[65];
-    for (u64 j = 0; j <= b_length; ++j)
-    {
-        row[j] = j;
-    }
-    for (u64 i = 1; i <= a_length; ++i)
-    {
-        u64 diagonal = row[0];
-        row[0] = i;
-        for (u64 j = 1; j <= b_length; ++j)
-        {
-            const u64 above = row[j];
-            row[j] = minimum(minimum(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
-            diagonal = above;
-        }
-    }
-    return row[b_length];
-}
-
 static bool check_value_name(const char *name, const char *kind, const char *caller)
 {
     const ParameterEntry *entry = find_entry(name);
@@ -372,20 +338,20 @@ static bool check_value_name(const char *name, const char *kind, const char *cal
         // the closest names, up to a quarter of the name's letters away, the closest first
         LongText close = {};
         const u64 most = maximum((u64)1, (u64)strlen(name) / 4);
-        u64 used = 0, shown = 0;
+        u64 shown = 0;
         for (u64 distance = 1; distance <= most && shown < 5; ++distance)
         {
             for (u64 i = 0; i < array_count(entry_table) && shown < 5; ++i)
             {
                 if (edit_distance(name, entry_table[i].name) == distance)
                 {
-                    used += (u64)snprintf(close.chars + used, sizeof(close.chars) - minimum(used, sizeof(close.chars)),
-                                          "%s%s", shown++ ? ", " : " (did you mean ", entry_table[i].name);
+                    append_long_text(&close, "%s%s", shown++ ? ", " : " (did you mean ", entry_table[i].name);
                 }
             }
         }
+        append_long_text(&close, "%s", shown ? "?)" : "");
         fail("%s%sunknown name %s%s; see model_values() (or ectophys --defaults)", caller, caller[0] ? ": " : "", name,
-             shown ? strcat(close.chars, "?)") : "");
+             close.chars);
         return false;
     }
     if (kind && !same_text(entry->kind, kind))
@@ -440,6 +406,21 @@ static ValueLines read_value_lines(const char *path, Arena *arena)
     return lines;
 }
 
+static ValueLines read_plain_value_lines(const char *path, Arena *arena)
+{
+    const ValueLines lines = read_value_lines(path, arena);
+    for (u64 i = 0; i < lines.count; ++i)
+    {
+        if (!lines.lines[i].key)
+        {
+            fail("%s:%d: a section ([%s]) belongs in a life cycle file", path, lines.lines[i].number,
+                 lines.lines[i].value);
+            return {};
+        }
+    }
+    return lines;
+}
+
 static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
                                Arena *arena)
 {
@@ -451,16 +432,37 @@ static void set_parameter_line(Parameters *pars, const char *path, const ValueLi
     find_entry(line->key)->set(pars, line->key, line->value, arena);
 }
 
-inline const char *describe_parameters(const Parameters *pars, Arena *arena)
+// whether a value differs between a and b: numbers exactly (entry->same), other values as text
+static bool values_differ(const ParameterEntry *entry, const Parameters *a, const Parameters *b, Arena *arena)
 {
+    if (entry->same)
+    {
+        return !entry->same(a, b);
+    }
+    TextBuilder value_a = make_text_builder(arena), value_b = make_text_builder(arena);
+    entry->get(a, &value_a);
+    entry->get(b, &value_b);
+    return !same_text(value_a.chars, value_b.chars);
+}
+
+static const char *describe_parameters(const Parameters *pars, const char *kind, bool changed_only, Arena *arena)
+{
+    const Parameters defaults = default_parameters();
     TextBuilder out = make_text_builder(arena);
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
-        append_text(&out, entry->name);
-        append_text(&out, " = ");
-        entry->get(pars, &out);
-        append_text(&out, "\n");
+        if (kind && !same_text(entry->kind, kind))
+        {
+            continue;
+        }
+        if (changed_only && !values_differ(entry, pars, &defaults, arena))
+        {
+            continue;
+        }
+        TextBuilder value = make_text_builder(arena);
+        entry->get(pars, &value);
+        append_format(&out, "%s = %s\n", entry->name, value.chars);
     }
     return out.chars;
 }
@@ -478,22 +480,7 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
     for (u64 entry_index = 0; entry_index < array_count(entry_table) && !different; ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
-        if (!compared(entry->name))
-        {
-            continue;
-        }
-        if (entry->same)
-        {
-            if (!entry->same(a, b))
-            {
-                different = entry->name;
-            }
-            continue;
-        }
-        TextBuilder value_a = make_text_builder(&arena), value_b = make_text_builder(&arena);
-        entry->get(a, &value_a);
-        entry->get(b, &value_b);
-        if (!same_text(value_a.chars, value_b.chars))
+        if (compared(entry->name) && values_differ(entry, a, b, &arena))
         {
             different = entry->name;
         }
@@ -504,7 +491,7 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
 
 static bool is_hourly_condition(const char *name)
 {
-    return strncmp(name, "deb_X", 5) == 0 || same_text(name, "drinking_water_available");
+    return is_food_density(name) || same_text(name, "drinking_water_available");
 }
 
 static const char *parameter_table(const Parameters *pars, Arena *arena)
@@ -578,6 +565,31 @@ const ParameterRange parameter_ranges[] = {
 #undef AT_LEAST_ZERO
 #undef FRACTION
 
+inline const char *exact_value_text(const char *key, const char *value, Arena *arena)
+{
+    const ParameterEntry *entry = find_entry(key);
+    if (entry && same_text(entry->type, "flag") && flag_of_text(value) >= 0)
+    {
+        return flag_of_text(value) ? "true" : "false";
+    }
+    if (!entry || !(same_text(entry->type, "number") || same_text(entry->type, "numbers")))
+    {
+        return value;
+    }
+    const TextList parts = split_text(arena, value, ',');
+    TextBuilder text = make_text_builder(arena);
+    for (u64 i = 0; i < parts.count; ++i)
+    {
+        f64 number = 0.0;
+        if (!parse_decimal(parts.texts[i], false, &number))
+        {
+            return value; // not numbers: as written (refused where it is read)
+        }
+        append_format(&text, "%s%s", i ? ", " : "", exact_number_text(number).chars);
+    }
+    return text.chars;
+}
+
 static void check_parameter_values(const Parameters *pars)
 {
     for (u64 i = 0; i < array_count(parameter_ranges); ++i)
@@ -622,9 +634,51 @@ static void check_parameter_values(const Parameters *pars)
             return;
         }
     }
-    // the body states are the animal's (animal/animal.h), read when it is made; read here too, so
-    // that a misspelling is not ignored where no animal is made
-    BodyState body_states[max_body_states] = {};
-    u64 default_index = 0, pressed_index = 0;
-    read_body_states(pars, body_states, &default_index, &pressed_index);
+    // the compositions: the indices of C, H, O and N
+    const Numbers *const compositions[] = {&pars->deb_n_X, &pars->deb_n_V, &pars->deb_n_E, &pars->deb_n_P,
+                                           &pars->deb_n_N};
+    const char *const composition_names[] = {"deb_n_X", "deb_n_V", "deb_n_E", "deb_n_P", "deb_n_N"};
+    for (u64 i = 0; i < array_count(compositions); ++i)
+    {
+        if (compositions[i]->count != 4)
+        {
+            fail("%s needs 4 values: the indices of C, H, O and N", composition_names[i]);
+            return;
+        }
+    }
+    // whole numbers, and lists of their own shape
+    if (!(pars->substrate_soil_node >= 1.0 && pars->substrate_soil_node == floor(pars->substrate_soil_node)))
+    {
+        fail("substrate_soil_node must be a whole number from 1 (the soil surface)");
+        return;
+    }
+    for (u64 i = 0; i < pars->drinking_hours.count; ++i)
+    {
+        const f64 drinking_hour = pars->drinking_hours.values[i];
+        if (!(drinking_hour >= 0.0 && drinking_hour <= 23.0 && drinking_hour == floor(drinking_hour)))
+        {
+            fail("drinking_hours must be whole hours of the day, 0-23: %g", drinking_hour);
+            return;
+        }
+    }
+    const Numbers *range = &pars->water_depth_range;
+    if (range->count != 2 ||
+        !(0.0 <= range->values[0] && range->values[0] <= range->values[1] && range->values[1] <= 1.0))
+    {
+        fail("water_depth_range must be two depth fractions, 0 <= shallowest <= deepest <= 1");
+        return;
+    }
+    if (pars->retreat_depths_cm.count > max_retreat_depths)
+    {
+        fail("retreat_depths_cm: at most %d depths", (s32)max_retreat_depths);
+        return;
+    }
+    for (u64 i = 0; i < pars->retreat_depths_cm.count; ++i)
+    {
+        if (!(pars->retreat_depths_cm.values[i] > 0.0))
+        {
+            fail("retreat_depths_cm: retreats must be below the surface");
+            return;
+        }
+    }
 }

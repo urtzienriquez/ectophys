@@ -9,7 +9,8 @@
 
 #include <math.h>
 
-#include "behaviour.h"
+#include "../base/numbers.h"
+#include "../base/profiler.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
 #include "../numerics/root_finding.h"
@@ -30,52 +31,6 @@ static bool in_threshold_active_period(Decision *decision, u64 hour)
     return in_active_period(decision, hour);
 }
 
-static Choice retreat_by_soil_temperature(Decision *decision, u64 hour)
-{
-    // NicheMapR's SELDEP.f: the shallowest retreat with soil within CT_min and
-    // CT_max - (CT_max - VT_max) / 2, else the deepest (at each depth, the grounds in the order of
-    // retreat_ground; the deepest of the last)
-    const f64 lowest = decision->animal->parameters.temperature_critical_min_C;
-    const f64 highest = decision->animal->parameters.temperature_critical_max_C -
-                        0.5 * (decision->animal->parameters.temperature_critical_max_C -
-                               decision->animal->parameters.temperature_voluntary_max_C);
-    Choice choice = {};
-    choice.posture = decision->animal->default_posture;
-    choice.place.microhabitat = decision->rules->retreats[decision->rules->retreat_count - 1];
-    if (is_explaining(decision))
-    {
-        note(decision,
-             "shelter (behaviour_shelter = thresholds, NicheMapR's SELDEP.f): the shallowest retreat whose soil is "
-             "between CT_min %s and CT_max - (CT_max - VT_max) / 2 = %s, or the deepest",
-             degrees_text(lowest).chars, degrees_text(highest).chars);
-    }
-    bool found = false;
-    for (u64 retreat_index = 0; retreat_index < decision->rules->retreat_count; ++retreat_index)
-    {
-        const Microhabitat *retreat = &decision->rules->retreats[retreat_index];
-        const f64 soil = soil_temperature_C(decision, retreat, hour);
-        const bool within = soil > lowest && soil < highest;
-        if (is_explaining(decision))
-        {
-            Choice at = choice;
-            at.place.microhabitat = *retreat;
-            note(decision, "  %s: soil %s%s", choice_words(decision, &at).chars, degrees_text(soil).chars,
-                 within ? ", within: it takes it" : ", outside");
-        }
-        if (within)
-        {
-            choice.place.microhabitat = *retreat;
-            found = true;
-            break;
-        }
-    }
-    if (is_explaining(decision) && !found)
-    {
-        note(decision, "  none is within: the deepest, %s", choice_words(decision, &choice).chars);
-    }
-    return choice;
-}
-
 // T_ss - target at a trial shade (below: target - T_ss)
 struct SteadyExcess
 {
@@ -88,7 +43,22 @@ struct SteadyExcess
 
 static f64 steady_temperature(Decision *decision, const HourState *hour_state, const Choice *choice)
 {
-    return predict_steady_state(decision, hour_state, choice).temperature_steady_C;
+    TimeBlock("behaviour prediction");
+    ++decision->memory->prediction_count;
+    const Conditions conditions =
+        conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
+    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // the hour's middle
+    const Fluxes steady = fluxes_at_steady_state(
+        decision->animal, &decision->inputs->of_kind[choice->place.microhabitat.kind], &conditions,
+        hour_state->hydration, contact, &choice->posture, hour_state->temperature_core_C);
+    PredictedChoice option = {};
+    option.choice = *choice;
+    option.temperature_predicted_C = steady.temperature_core_C;
+    option.temperature_steady_C = steady.temperature_core_C;
+    option.hydration_predicted = hour_state->hydration;
+    // the shortfalls stay 0: the steady state is where it ends up
+    record_option(decision, &option);
+    return steady.temperature_core_C;
 }
 
 static f64 steady_excess(void *data, f64 shade)
@@ -107,11 +77,11 @@ struct ThresholdHour
     f64 shade_min_percent, shade_max_percent; // the shade of the hour (%)
     Posture usual;
     bool orientable;
-    Choice open_choice;     // in the open, usual posture
-    Choice start_choice;    // in the open, in the posture the hour starts in
-    bool kept_cold_posture; // the start is in the cold posture of the last hour
-    f64 steady_at_start_C;  // T_ss at the start
-    f64 steady_in_open_C;   // T_ss at open_choice; NaN until predicted
+    Choice open_choice;       // in the open, usual posture
+    Choice hour_start_choice; // in the open, in the posture the hour starts in
+    bool kept_cold_posture;   // the start is in the cold posture of the last hour
+    f64 steady_at_start_C;    // T_ss at the start
+    f64 steady_in_open_C;     // T_ss at open_choice; NaN until predicted
 };
 
 // without retreats, the surface place reached so far
@@ -124,8 +94,7 @@ static Choice underground_or(ThresholdHour *threshold_hour, const Choice *at_sur
         {
             note(decision, "it goes underground");
         }
-        OptionSearch fresh = {}; // a search of its own
-        return shelter_choice(decision, &fresh, threshold_hour->hour_state, false);
+        return shelter_choice(decision, 0, threshold_hour->hour_state, false);
     }
     if (is_explaining(decision))
     {
@@ -202,7 +171,7 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
     Decision *decision = threshold_hour->decision;
     if (threshold_hour->kept_cold_posture)
     {
-        return threshold_hour->start_choice.posture;
+        return threshold_hour->hour_start_choice.posture;
     }
     Posture posture = threshold_hour->usual;
     if (threshold_hour->orientable)
@@ -214,7 +183,7 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
     const bool pressed = conditions.temperature_substrate_C > threshold_hour->steady_at_start_C;
     if (pressed)
     {
-        posture.body_state = decision->animal->pressed_body_state;
+        posture.body_state = decision->animal->options.body_states.pressed_index;
     }
     if (is_explaining(decision))
     {
@@ -226,7 +195,11 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
                  "  too cold: %s; the ground, %s, is warmer than T_ss: pressed against it (body state pressed, "
                  "contact x %s)",
                  turns, degrees_text(conditions.temperature_substrate_C).chars,
-                 decimal_text(decision->animal->body_states[decision->animal->pressed_body_state].contact, 2).chars);
+                 decimal_text(
+                     decision->animal->options.body_states.states[decision->animal->options.body_states.pressed_index]
+                         .contact,
+                     2)
+                     .chars);
         }
         else
         {
@@ -241,7 +214,7 @@ static f64 facing_temperature(ThresholdHour *threshold_hour, const Choice *facin
 {
     Decision *decision = threshold_hour->decision;
     decision->step = "cold posture";
-    const f64 temperature = same_posture(&facing->posture, &threshold_hour->start_choice.posture)
+    const f64 temperature = same_posture(&facing->posture, &threshold_hour->hour_start_choice.posture)
                                 ? threshold_hour->steady_at_start_C
                                 : steady_temperature(decision, threshold_hour->hour_state, facing);
     if (is_explaining(decision))
@@ -267,7 +240,8 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     // 1. NicheMapR's emergence: in a burrow colder than T_RB_min, stay underground
     if (hour_state->current.place.microhabitat.kind == MicrohabitatKind_retreat)
     {
-        const f64 soil = soil_temperature_C(decision, &hour_state->current.place.microhabitat, hour_state->hour);
+        const f64 soil = retreat_temperature_C(decision->habitat->microclimate, &hour_state->current.place.microhabitat,
+                                               hour_state->hour);
         const bool stays = soil < pars->temperature_emergence_min_C;
         if (is_explaining(decision))
         {
@@ -277,8 +251,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         }
         if (stays)
         {
-            OptionSearch fresh = {}; // a search of its own
-            return shelter_choice(decision, &fresh, hour_state, false);
+            return shelter_choice(decision, 0, hour_state, false);
         }
     }
     else if (is_explaining(decision))
@@ -300,8 +273,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     }
     if (can_burrow && !active_period)
     {
-        OptionSearch fresh = {}; // a search of its own
-        return shelter_choice(decision, &fresh, hour_state, false);
+        return shelter_choice(decision, 0, hour_state, false);
     }
     // 2b. NicheMapR's satiation: underground unless T_b has reached T_pref and T_RB_min
     if (can_burrow && decision->memory->satiated &&
@@ -312,8 +284,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         {
             note(decision, "2b. satiated, and its body below T_pref or T_RB_min: it goes underground");
         }
-        OptionSearch fresh = {}; // a search of its own
-        return shelter_choice(decision, &fresh, hour_state, false);
+        return shelter_choice(decision, 0, hour_state, false);
     }
     if (is_explaining(decision) && decision->memory->satiated)
     {
@@ -325,7 +296,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     const Microclimate *climate = decision->habitat->microclimate;
     const f64 shade_min = climate->shade_min_percent.values[hour_state->hour],
               shade_max = climate->shade_max_percent.values[hour_state->hour];
-    const Posture usual = decision->animal->default_posture;
+    const Posture usual = decision->animal->usual_posture;
     const bool orientable = orientation_matters(&decision->animal->options);
     const Choice open = surface_choice(shade_min, &usual);
     const f64 basking = pars->temperature_basking_min_C;

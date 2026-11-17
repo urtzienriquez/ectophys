@@ -15,7 +15,9 @@
 
 #include "../base/types.h"
 
+#include "../numerics/linear_algebra.h"
 #include "../parameters/parameters.h"
+#include "../physics/constants.h"
 
 struct MassFluxes
 {
@@ -42,9 +44,22 @@ struct MassBalance
     f64 enthalpy_organic[4];        // h of X, V, E, P
     f64 enthalpy_nitrogen_waste;
 };
+// h_N of ammonia, urea or uric acid (DEBtool get_N_waste; J/C-mol), 0 for another waste.
+static f64 nitrogen_waste_enthalpy(const Numbers *n_N);
 static MassBalance make_mass_balance(const Parameters *pars);
 // Fluxes over an interval (or rates, with all inputs per unit time).
 static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64 reserve_change_J,
                               f64 structure_change_cm3);
+
+// The fluxes in the units of the body, over the same time: the gases in ml at 0 C and 101.325 kPa
+// (oxygen consumed, carbon dioxide produced), the dry masses (g) of the food processed, the
+// faeces and the nitrogenous waste, and the metabolic water (g).
+struct MassAmounts
+{
+    f64 oxygen_ml, carbon_dioxide_ml;
+    f64 food_dry_g, faeces_dry_g, nitrogen_waste_dry_g;
+    f64 water_metabolic_g;
+};
+static MassAmounts mass_amounts(const MassBalance *balance, const MassFluxes *fluxes);
 
 #endif

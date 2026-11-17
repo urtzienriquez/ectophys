@@ -6,16 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static f64 body_state_number(const char *state, const char *field, const char *value)
-{
-    f64 number = 0.0;
-    if (!read_decimal(value, false, &number))
-    {
-        fail("body_states: %s: %s must be a number, not %s", state, field, value);
-        return {};
-    }
-    return number;
-}
+#include "../base/numbers.h"
 
 static bool body_state_unchanged(const BodyState *state)
 {
@@ -23,6 +14,24 @@ static bool body_state_unchanged(const BodyState *state)
            isnan(state->solar_absorptivity) && isnan(state->skin_resistance_s_m) && isnan(state->skin_wet_fraction);
 }
 
+// the factors and values a body state may give, each from 0 (or above it) to highest
+struct BodyStateField
+{
+    const char *name;
+    f64 BodyState::*member;
+    bool zero_allowed;
+    f64 highest;
+};
+const BodyStateField body_state_fields[] = {
+    {"exposed", &BodyState::exposed, false, INFINITY},
+    {"contact", &BodyState::contact, true, INFINITY},
+    {"silhouette", &BodyState::silhouette, false, INFINITY},
+    {"solar_absorptivity", &BodyState::solar_absorptivity, true, 1.0},
+    {"skin_resistance_s_m", &BodyState::skin_resistance_s_m, true, INFINITY},
+    {"skin_wet_fraction", &BodyState::skin_wet_fraction, true, 1.0},
+};
+
+// Fails naming the field that is wrong.
 static BodyState parse_body_state(const char *text)
 {
     // the words, in place (a name and at most a field=value of each field of BodyState)
@@ -87,59 +96,29 @@ static BodyState parse_body_state(const char *text)
         }
         const char *field = word, *value = equals + 1;
         word[equals - word] = 0; // the field ends at the =
-        if (same_text(field, "exposed"))
+        u64 f = 0;
+        while (f < array_count(body_state_fields) && !same_text(field, body_state_fields[f].name))
         {
-            state.exposed = body_state_number(state.name, field, value);
-            if (!(state.exposed > 0.0))
-            {
-                fail("body_states: %s: exposed must be positive", state.name);
-                return {};
-            }
+            ++f;
         }
-        else if (same_text(field, "contact"))
+        if (f < array_count(body_state_fields))
         {
-            state.contact = body_state_number(state.name, field, value);
-            if (!(state.contact >= 0.0))
+            const BodyStateField *rule = &body_state_fields[f];
+            f64 number = 0.0;
+            if (!parse_decimal(value, false, &number))
             {
-                fail("body_states: %s: contact must be at least 0", state.name);
+                fail("body_states: %s: %s must be a number, not %s", state.name, field, value);
                 return {};
             }
-        }
-        else if (same_text(field, "silhouette"))
-        {
-            state.silhouette = body_state_number(state.name, field, value);
-            if (!(state.silhouette > 0.0))
+            if (!((rule->zero_allowed ? number >= 0.0 : number > 0.0) && number <= rule->highest))
             {
-                fail("body_states: %s: silhouette must be positive", state.name);
+                fail("body_states: %s: %s must be %s", state.name, field,
+                     rule->highest == 1.0 ? "between 0 and 1"
+                     : rule->zero_allowed ? "at least 0"
+                                          : "positive");
                 return {};
             }
-        }
-        else if (same_text(field, "solar_absorptivity"))
-        {
-            state.solar_absorptivity = body_state_number(state.name, field, value);
-            if (!(state.solar_absorptivity >= 0.0 && state.solar_absorptivity <= 1.0))
-            {
-                fail("body_states: %s: solar_absorptivity must be between 0 and 1", state.name);
-                return {};
-            }
-        }
-        else if (same_text(field, "skin_resistance_s_m"))
-        {
-            state.skin_resistance_s_m = body_state_number(state.name, field, value);
-            if (!(state.skin_resistance_s_m >= 0.0))
-            {
-                fail("body_states: %s: skin_resistance_s_m must be at least 0", state.name);
-                return {};
-            }
-        }
-        else if (same_text(field, "skin_wet_fraction"))
-        {
-            state.skin_wet_fraction = body_state_number(state.name, field, value);
-            if (!(state.skin_wet_fraction >= 0.0 && state.skin_wet_fraction <= 1.0))
-            {
-                fail("body_states: %s: skin_wet_fraction must be between 0 and 1", state.name);
-                return {};
-            }
+            state.*rule->member = number;
         }
         else if (same_text(field, "when"))
         {
@@ -182,73 +161,69 @@ static BodyState parse_body_state(const char *text)
     return state;
 }
 
-static u64 read_body_states(const Parameters *pars, BodyState *states, u64 *default_index, u64 *pressed_index)
+// the index of the body state of the name (states->count: none)
+static u64 find_body_state(const BodyStates *states, const char *name)
 {
-    u64 count = 0;
+    for (u64 i = 0; i < states->count; ++i)
+    {
+        if (same_text(states->states[i].name, name))
+        {
+            return i;
+        }
+    }
+    return states->count;
+}
+
+static BodyStates read_body_states(const Parameters *pars)
+{
+    BodyStates read = {};
     // usual, those of body_states, and pressed (contact x 1.2, NicheMapR) unless defined
     BodyState usual = default_body_state();
     copy_name(usual.name, max_name_size, "usual");
-    states[count++] = usual;
+    read.states[read.count++] = usual;
     for (u64 text_index = 0; text_index < pars->body_states.count; ++text_index)
     {
-        const char *text = pars->body_states.texts[text_index];
-        const BodyState state = parse_body_state(text);
+        const BodyState state = parse_body_state(pars->body_states.texts[text_index]);
+        if (failed())
+        {
+            return {};
+        }
         if (same_text(state.name, "usual"))
         {
             fail("body_states: usual is the body without changes, and cannot be defined");
-            return 0;
+            return {};
         }
-        for (u64 other_index = 0; other_index < count; ++other_index)
+        if (find_body_state(&read, state.name) < read.count)
         {
-            const BodyState *other = &states[other_index];
-            if (same_text(other->name, state.name))
-            {
-                fail("body_states: %s is defined twice", state.name);
-                return 0;
-            }
+            fail("body_states: %s is defined twice", state.name);
+            return {};
         }
         // room for usual, the states given and pressed
-        if (count + 1 >= max_body_states)
+        if (read.count + 1 >= max_body_states)
         {
             fail("body_states: at most %d states", (s32)max_body_states - 2);
-            return 0;
+            return {};
         }
-        states[count++] = state;
+        read.states[read.count++] = state;
     }
-    *pressed_index = count;
-    for (u64 i = 0; i < count; ++i)
-    {
-        if (same_text(states[i].name, "pressed"))
-        {
-            *pressed_index = i;
-        }
-    }
-    if (*pressed_index == count)
+    read.pressed_index = find_body_state(&read, "pressed");
+    if (read.pressed_index == read.count)
     {
         BodyState pressed = default_body_state();
         copy_name(pressed.name, max_name_size, "pressed");
         pressed.contact = 1.2;
-        states[count++] = pressed;
+        read.states[read.count++] = pressed;
     }
-    *default_index = count;
-    LongText names = {};
-    u64 used = 0;
-    for (u64 i = 0; i < count; ++i)
+    read.usual_index = find_body_state(&read, pars->body_state);
+    if (read.usual_index == read.count)
     {
-        if (same_text(states[i].name, pars->body_state))
+        LongText names = {};
+        for (u64 i = 0; i < read.count; ++i)
         {
-            *default_index = i;
+            append_long_text(&names, "%s%s", i ? ", " : "", read.states[i].name);
         }
-        if (used < sizeof(names.chars))
-        {
-            used += (u64)maximum(
-                snprintf(names.chars + used, sizeof(names.chars) - used, "%s%s", i ? ", " : "", states[i].name), 0);
-        }
-    }
-    if (*default_index == count)
-    {
         fail("body_state: %s is not one of the body states (%s)", pars->body_state, names.chars);
-        return 0;
+        return {};
     }
-    return count;
+    return read;
 }

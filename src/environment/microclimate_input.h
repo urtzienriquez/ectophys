@@ -1,6 +1,7 @@
 // The microclimate as named values, made into a Microclimate (microhabitats.h) by one function
 // that checks it, whoever gives them: R and Julia through the library (ectophys_microclimate),
-// the command line from a folder written by write_model_input() in R or Julia.
+// the command line and the library (ectophys_microclimate_folder) from a folder written by
+// write_model_input() in R or Julia.
 //   a number            elevation_m, ground_reflectivity, diffuse_fraction
 //   a list              depths_cm: the soil depths (cm), the columns of the soil tables
 //   one value per depth the soil's hydraulics: soil_air_entry_J_kg, soil_campbell_b,
@@ -46,9 +47,17 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
 // solar_global_W_m2, every soil table the depths of depths_cm. It points into the values.
 static Microclimate microclimate_from_values(const ClimateValues *given);
 
+// Whether a path is a microclimate folder: it holds climate.csv.
+inline bool is_microclimate_folder(const char *path, Arena *arena);
 // The values of a microclimate folder, in the arena.
 static ClimateValues read_microclimate_folder(const char *folder, Arena *arena);
-// The path of a file of a folder, in the arena.
-static const char *folder_file(const char *folder, const char *file, Arena *arena);
+// The conditions of the environment beside the values, "key = value" lines (optional).
+const char *const folder_conditions_file = "environment.txt";
+// The values written into a folder (that exists), as read_microclimate_folder reads them, and the
+// conditions that differ from their defaults in environment.txt; the file of a table not given is
+// removed (left from an earlier write, it would be read back). Nothing is written that a run would
+// refuse. Inline: only the library writes one.
+inline void write_microclimate_folder(const ClimateValues *given, const Parameters *conditions, const char *folder,
+                                      Arena *arena);
 
 #endif

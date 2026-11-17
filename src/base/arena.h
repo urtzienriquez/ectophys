@@ -146,7 +146,7 @@ static void append(Arena *arena, F64List *list, f64 value)
 }
 
 // count values copied into the arena
-static Numbers copy_numbers(Arena *arena, const f64 *values, u64 count)
+inline Numbers copy_numbers(Arena *arena, const f64 *values, u64 count)
 {
     f64 *copy = push_array(arena, f64, count);
     if (count)

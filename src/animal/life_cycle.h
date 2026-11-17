@@ -9,6 +9,7 @@
 // stages: days of the year, hours of the day, or a 0/1 per hour of the environment. Every hour the animal is the first
 // period that holds, otherwise its stage; the state carries over. All sets share the settings, the environment
 // conditions and deb_* but deb_K: one budget runs through the life.
+// Also the life cycle file, each set prepared, and the animals of a cycle (one per distinct set).
 
 #ifndef ECTOPHYS_ANIMAL_LIFE_CYCLE_H
 #define ECTOPHYS_ANIMAL_LIFE_CYCLE_H
@@ -31,10 +32,7 @@ enum Stage : u32
     STAGE_VALUES(OPTION_VALUE) Stage_count
 };
 const char *const stage_names[] = {STAGE_VALUES(OPTION_NAME)};
-static Stage parse_stage(const char *name); // fails on another name
-// for first_difference(): every value counts
-static bool compare_every_value(const char *name);
-
+static Stage parse_stage(const char *name);
 struct Period
 {
     char name[max_name_size];
@@ -72,20 +70,17 @@ static const ModelOptions *parameter_set_options(const LifeCycle *cycle, u64 ind
     return &(index < Stage_count ? cycle->stage_options[index] : cycle->periods[index - Stage_count].options);
 }
 
-// Every parameter set of the cycle prepared, once (prepare_parameters): where every run starts.
-// Fails when a set changes a value the sets share.
-static void prepare_life_cycle(LifeCycle *cycle);
-
 // The same parameters at every stage, no periods.
 static LifeCycle single_set_cycle(const Parameters *pars);
 
-// A period's selection of when it holds, as text (a life cycle file, R, Julia): "80-150, 200",
-// the whole numbers of its ranges and lists, from lowest to highest (days 1-366, hours of the day
-// 0-23), in the arena (none for NULL or ""); `what` names the value in an error.
-static Numbers read_number_ranges(const char *text, const char *what, f64 lowest, f64 highest, Arena *arena);
-// The keys of a period that say when it holds, not parameters: stages, days, hours_of_day,
-// hours (a file of a 0 or 1 per hour of the environment).
-static bool is_period_selection(const char *key);
+// Whether stages differ or there are periods.
+static bool cycle_changes(const LifeCycle *cycle);
+
+// Every parameter set of the cycle prepared, once (prepare_parameters): where every run starts.
+// Fails when a set changes a value the sets share, when stages differ or periods name stages
+// without the energy budget, when a period's name would break the output or it says not when it
+// holds, or when mode given has stages or periods.
+static void prepare_life_cycle(LifeCycle *cycle);
 
 // A new period of the cycle, named name, with the parameters base (its days and hours none yet); 0
 // (an error) when one has that name, the cycle holds all it can, or the name is too long.
@@ -93,17 +88,9 @@ static Period *add_period(LifeCycle *cycle, const char *name, const Parameters *
 // A stage, by name, at which the period holds (at most every stage once)
 static void add_period_stage(Period *period, const char *stage);
 
-// Whether stages differ or there are periods.
-static bool cycle_changes(const LifeCycle *cycle);
-
-static Stage life_stage(const EnergyBudget *budget, const DebState *state);
-
 // A period's hours file: a CSV file whose first column is a 0 or 1 per hour of the environment
 // (checked with the periods: resolve_periods), in the arena; the same for every front end.
 static Numbers read_period_hours(const char *path, Arena *arena);
-// The path of a period's hours file (its key hours) of a life cycle file: as given when absolute,
-// else beside the life cycle file. The same for every front end (ectophys_value_file gives it).
-static const char *period_hours_path(const char *life_cycle_path, const char *hours, Arena *arena);
 // A section of a life cycle file, from its header: [stage <stage>] or [period <name>] (a name in
 // double quotes may hold spaces); path and line_number name the line in an error.
 struct LifeCycleSection
@@ -111,20 +98,41 @@ struct LifeCycleSection
     bool is_period;
     Stage stage;              // of a stage
     char name[max_name_size]; // of a period
+    s32 line_number;          // of its header
 };
-static LifeCycleSection read_section_header(const char *header, const char *path, s32 line_number, Arena *arena);
+// When a period holds, from one of its keys of selection (is_period_selection) as text: its stages
+// ("adult, juvenile"), days ("80-150, 200"), hours of the day, or hours (the path of a file,
+// read_period_hours); `where` names the file and line, or the caller, in an error.
+static void set_period_selection(Period *period, const char *key, const char *value, const char *where, Arena *arena);
+
+// A parameter or life cycle file, read once for every front end: its lines, each in its section
+// (-1: the animal's, before the first), the sections each once (a section without lines is still
+// one). A period's hours file is found beside the life cycle file unless its path is absolute.
+struct LifeCycleLine
+{
+    ValueLine line;
+    s32 section;       // index into LifeCycleFile::sections, -1: none
+    bool is_selection; // a key of a period that says when it holds (is_period_selection)
+};
+struct LifeCycleFile
+{
+    LifeCycleLine *lines;
+    u64 count;
+    LifeCycleSection sections[Stage_count + max_periods];
+    u64 section_count;
+};
+static LifeCycleFile read_life_cycle_file(const char *path, Arena *arena);
+// The life cycle of a file: the animal of its first lines, changed by each section; path names
+// the file in an error.
+inline LifeCycle life_cycle_of_file(const LifeCycleFile *file, const char *path, Arena *arena);
+
+static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 
 // The hours of every period, from the calendar of the environment (day_of_year and hour of the
 // day of each of its hours, empty when not given), in the arena. A period's given hours are 0 or
 // 1 (another value, NaN too, is an error).
 static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const Numbers *hour,
                             u64 environment_hour_count, Arena *arena);
-// Fails when stages differ or periods name stages without the energy budget, or when a period's
-// name would break the output (after prepare_life_cycle).
-static void check_life_cycle(const LifeCycle *cycle);
-
-// The first period that holds, otherwise the stage (adult when budget and state are null).
-static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state);
 
 // The animals of a life cycle, built once: one per distinct parameter set. BodyInputs and
 // BehaviourMemory belong to the run, not to an animal, so a new stage carries them on.
@@ -149,17 +157,25 @@ static const Parameters *current_parameters(const LifeAnimals *life)
     return &life->animals[life->current_animal].animal.parameters;
 }
 
-// (g) the budget's wet mass, or for a carried embryo the mother's (p->standard_mass_g)
-static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state);
-// an egg (oviparous embryo) stays at its usual place
-static bool egg_stays_put(const EnergyBudget *budget, const DebState *state);
 // or null without a microclimate
 static const BehaviourRules *behaviour_of(const LifeAnimal *animal);
-// The animal of the parameter set of the hour; true when the animal changed.
-static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budget, const DebState *state);
-// The animals of the life cycle (with their behaviour rules when places is given), and the
+// The animal of the hour, when it is another than the last (select_animal): at the budget's mass,
+// in the posture carried over (posture_after, with *posture_forced when it has no such body state).
+// Returns the last animal, or 0 when it stays.
+static const Animal *change_animal_for_hour(LifeAnimals *life, u64 hour, const EnergyBudget *budget,
+                                            const DebState *state, Posture *posture, bool *posture_forced);
+// The animals of the life cycle (with their behaviour rules when a habitat is given), and the
 // animal of hour 0.
 static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habitat, const EnergyBudget *budget,
                                      const DebState *state, Arena *arena);
 
+// Whether any parameter set drinks as `how` (at a rate: the water drunk is a state of the
+// integration), or at all.
+static bool drinks_as(const LifeCycle *cycle, Drinking how);
+static bool drinks_at_all(const LifeCycle *cycle);
+
+// The "key = value" lines of a file, of a kind (settings, environment), and one value (key=value),
+// given to every parameter set: the settings and conditions they share.
+inline void read_everywhere(LifeCycle *cycle, const char *path, const char *kind, Arena *arena);
+inline void set_everywhere(LifeCycle *cycle, const char *key, const char *value, Arena *arena);
 #endif

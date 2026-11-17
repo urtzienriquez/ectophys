@@ -525,7 +525,9 @@ of) is that of the hour that starts there; `life_stage` is the state at the row'
 `run_deb(temperature_C, parameters, settings, model_environment(deb_f = 0.8))` runs the
 energy budget alone (`mode = "given"`, the standard model unless the settings name
 another): it needs only the body temperature (and whether the animal forages, TRUE or FALSE, in each interval;
-`day_of_year` for a breeding season on a day, a solstice or an equinox).
+`day_of_year` for a breeding season on a day, a solstice or an equinox). The command line's
+`deb` calculation is the same, from a CSV file with the columns `time_s`, `temperature_core_C`
+and `foraging` (0 or 1), and `day_of_year` when needed.
 A given row's temperature and foraging hold until the next row, and so do an output row's
 foraging and flows: a run's output can be given back as it is. The DEB columns of a row are
 the state at its time and what happens from it to the next row, in every mode; the budget
@@ -541,6 +543,7 @@ row, its `foraging` the fraction of that time spent foraging (0 or 1 with hourly
     bin/ectophys PARAMETER_FILE ENVIRONMENT OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
     bin/ectophys geometry PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
     bin/ectophys core_from_skin PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
+    bin/ectophys deb PARAMETER_FILE TEMPERATURES_CSV OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
     bin/ectophys place PARAMETER_FILE MICROCLIMATE_FOLDER OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
     bin/ectophys explain PARAMETER_FILE MICROCLIMATE_FOLDER OUTPUT_CSV [SETTINGS_FILE] now.day_of_year=D now.hour=H now.temperature_core_C=T [now.<name>=value ...]
     bin/ectophys batch BATCH_FILE [threads=N]

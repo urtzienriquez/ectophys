@@ -36,8 +36,7 @@ static f64 core_to_skin_conductance(const Parameters *pars, const ModelOptions *
     {
         return 2.0 * k * geometry->volume_m3 / geometry->ellipsoid_shape_term_m2;
     }
-    const bool sphere = opts->shape == Shape_allometric && opts->shape_solid == ShapeSolid_sphere;
-    if (sphere)
+    if (allometric_sphere(opts))
     {
         return 6.0 * k * geometry->volume_m3 / (R * R); // sphere
     }

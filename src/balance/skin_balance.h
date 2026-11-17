@@ -54,6 +54,13 @@ static SkinGuess guess_from(const SkinBalance *solved)
     return {solved->temperature_skin_C, solved->residual_slope_W_K};
 }
 
+// Blood flow (Tracy 1982, Eq. 9): of heating toward a node warmer than the core, else of cooling;
+// the flows, conductances (W/K) or rates, as given.
+static f64 blood_of_direction(f64 node_C, f64 core_C, f64 heating, f64 cooling)
+{
+    return node_C > core_C ? heating : cooling;
+}
+
 // The parts of Eq. 6 independent of T_s.
 struct SkinBalanceInputs
 {
@@ -93,13 +100,16 @@ struct ConditionsTerms
     AbsorbedRadiation radiation;
     ConvectionInputs convection, limb_convection;
 };
-static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,
-                                              const BodyGeometry *geometry, const Conditions *conditions,
-                                              const ConditionsTerms *terms, f64 temperature_core_C,
-                                              f64 water_potential_body_J_kg);
-static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
+static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const ModelOptions *opts,
+                                            const BodyGeometry *geometry, const Conditions *conditions,
+                                            const ConditionsTerms *terms, f64 temperature_core_C,
+                                            f64 water_potential_body_J_kg);
 // h_w A_w, the conductance between the submerged skin at T_s and the water (W/K; in water).
 static f64 water_conductance_W_K(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
+static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
+// The net heat into the surface (W): absorbed, from the inner node (with_inner) and from the
+// water, less emitted, convected and evaporated (zero at the surface's temperature).
+static f64 surface_net_W(const SkinBalance *balance, bool with_inner);
 // The temperatures a body temperature is searched in: within margin_K of the core, air,
 // substrate and water temperatures.
 struct TemperatureRange
@@ -109,8 +119,5 @@ struct TemperatureRange
 static TemperatureRange temperature_range(f64 core_C, f64 air_C, f64 substrate_C, f64 water_C, f64 margin_K);
 // Solves Eq. 6 for T_s from a guess or, without one, from the inner node's temperature.
 static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const SkinGuess *guess);
-// The net heat into the surface (W): absorbed, from the inner node (with_inner) and from the
-// water, less emitted, convected and evaporated (zero at the surface's temperature).
-static f64 surface_net_W(const SkinBalance *balance, bool with_inner);
 
 #endif

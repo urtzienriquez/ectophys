@@ -1,5 +1,5 @@
-// Text split into its items: the lists of the parameters, the fields of the environment
-// table and of the parameter table.
+// Text in arenas and by value: copies, comparison, splitting into items and words, building
+// (TextBuilder in an arena, LongText by value) and the lists of names written in messages.
 
 #ifndef ECTOPHYS_BASE_TEXT_H
 #define ECTOPHYS_BASE_TEXT_H
@@ -24,6 +24,21 @@ static const char *copy_text(Arena *arena, const char *text)
 static bool same_text(const char *a, const char *b)
 {
     return strcmp(a, b) == 0;
+}
+
+// the index of name among the count names (count: none)
+static u64 index_of_name(const char *name, const char *const *names, u64 count)
+{
+    u64 i = 0;
+    while (i < count && !same_text(names[i], name))
+    {
+        ++i;
+    }
+    return i;
+}
+static bool name_in_list(const char *name, const char *const *names, u64 count)
+{
+    return index_of_name(name, names, count) < count;
 }
 
 // a value not given (NaN): empty, NA (R), NaN or nan, in a CSV field or a parameter's value
@@ -199,25 +214,59 @@ static const char *trimmed(Arena *arena, const char *text)
     return copy_part(arena, first, (u64)(end - first));
 }
 
+// Levenshtein's edit distance between two names (insertions, deletions and substitutions), at most
+// 64 characters of each
+static u64 edit_distance(const char *a, const char *b)
+{
+    const u64 a_length = minimum((u64)strlen(a), (u64)64), b_length = minimum((u64)strlen(b), (u64)64);
+    u64 row[65];
+    for (u64 j = 0; j <= b_length; ++j)
+    {
+        row[j] = j;
+    }
+    for (u64 i = 1; i <= a_length; ++i)
+    {
+        u64 diagonal = row[0];
+        row[0] = i;
+        for (u64 j = 1; j <= b_length; ++j)
+        {
+            const u64 above = row[j];
+            row[j] = minimum(minimum(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+            diagonal = above;
+        }
+    }
+    return row[b_length];
+}
+
 // A longer text held by value (a list of names in a message, a place described).
 struct LongText
 {
     char chars[1024];
 };
 
+// formatted as printf does, after what text holds (cut at its end)
+__attribute__((format(printf, 2, 3))) static void append_long_text(LongText *text, const char *format, ...)
+{
+    const u64 used = strlen(text->chars);
+    va_list values;
+    va_start(values, format);
+    vsnprintf(text->chars + used, sizeof(text->chars) - used, format, values);
+    va_end(values);
+}
+
 // the names of an option family as its error message lists them: "a, b or c" (last: "or"),
 // "a, b and/or c" (last: "and/or")
 static LongText names_text(const char *const *names, u64 count, const char *last)
 {
     LongText text = {};
-    u64 used = 0;
-    for (u64 i = 0; i < count && used < sizeof(text.chars); ++i)
+    for (u64 i = 0; i < count; ++i)
     {
-        const s32 written = i == 0 ? snprintf(text.chars + used, sizeof(text.chars) - used, "%s", names[i])
-                            : i + 1 == count
-                                ? snprintf(text.chars + used, sizeof(text.chars) - used, " %s %s", last, names[i])
-                                : snprintf(text.chars + used, sizeof(text.chars) - used, ", %s", names[i]);
-        used += (u64)maximum(written, 0);
+        if (i > 0 && i + 1 == count)
+        {
+            append_long_text(&text, " %s %s", last, names[i]);
+            continue;
+        }
+        append_long_text(&text, "%s%s", i ? ", " : "", names[i]);
     }
     return text;
 }

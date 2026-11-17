@@ -1,6 +1,6 @@
-// The internals of a decision of behaviour, shared by behaviour.cpp (target_range and the
-// shelters) and thresholds.cpp (NicheMapR's threshold rules): the hour, the decision and a
-// search, the explanation, and the functions both use.
+// The internals of a decision of behaviour, shared by the rule sets: the hour, the decision and a
+// search, the explanation, and the functions they share, declared here and defined in
+// decision.cpp, target_range.cpp, shelter.cpp and thresholds.cpp (NicheMapR's threshold rules).
 
 #ifndef ECTOPHYS_BEHAVIOUR_DECISION_H
 #define ECTOPHYS_BEHAVIOUR_DECISION_H
@@ -16,23 +16,11 @@
 #include "behaviour.h"
 #include "../environment/microhabitats.h"
 
-static bool same_posture(const Posture *a, const Posture *b)
-{
-    return a->orientation == b->orientation && a->body_state == b->body_state;
-}
-
-static ShortText decimal_text(f64 value, s32 decimals)
-{
-    ShortText text;
-    snprintf(text.chars, sizeof(text.chars), "%.*f", decimals, value);
-    return text;
-}
-static ShortText degrees_text(f64 value)
-{
-    ShortText text;
-    snprintf(text.chars, sizeof(text.chars), "%.2f C", value);
-    return text;
-}
+// within this of the target range counts as in it (the shade is solved to this precision)
+const f64 thermal_tolerance_C = 0.05;
+// shortfalls closer than these are ties
+const f64 thermal_tie_C = 0.05;
+const f64 hydric_tie = 1e-4;
 
 struct HourState
 {
@@ -91,43 +79,31 @@ static LongText choice_words(Decision *decision, const Choice *choice)
 }
 
 static Choice surface_choice(f64 shade_percent, const Posture *posture);
-static Choice refuge_choice(Decision *decision, const Microhabitat *refuge);
-static Choice water_choice(Decision *decision, f64 depth_fraction);
 // false for a dry pond, or a move into or out of water under ice (blocked_by_ice)
 static bool is_available(Decision *decision, const HourState *hour_state, const Choice *choice);
-static PredictedChoice predict_option(Decision *decision, const HourState *hour_state, const Choice *choice);
-static PredictedChoice predict_steady_state(Decision *decision, const HourState *hour_state, const Choice *choice);
+// An option predicted, kept for an explanation (and its search).
+static void record_option(Decision *decision, const PredictedChoice *option);
+// The time on the soil of a place, elapsed_s into the hour.
+static f64 soil_contact_of(const HourState *hour_state, const Choice *choice, f64 elapsed_s);
 static bool meets_targets(const PredictedChoice *option);
 static LongText option_verdict(Decision *decision, const PredictedChoice *option);
-static LongText describe_period(Decision *decision, u64 hour);
 static bool is_better(Decision *decision, const PredictedChoice *a, const PredictedChoice *b); // strictly
 // true when the place meets the targets
 static bool consider_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, const Choice *choice,
                             PredictedChoice *result);
 // the current place if as good as the best
 static Choice best_or_current(Decision *decision, const OptionSearch *search, const HourState *hour_state);
-static bool can_shelter(Decision *decision);
-// False when no refuge, or none meets the targets (first_in_range).
-static bool choose_shelter(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first,
-                           Choice *chosen);
-// Sheltered in a retreat and still short of water there (no depth avoids it): its first body state
-// for dry (when=dry), when that does better (regulation_priority).
-static Choice conserve_water(Decision *decision, OptionSearch *search, const HourState *hour_state,
-                             const Choice *chosen);
-// It shelters (choose_shelter; without a refuge meeting the targets, the best place found or where it
-// is), then saves water if it must (conserve_water). usual_first: its usual place first, if a shelter.
-static Choice shelter_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first);
+// The hour's state, its targets and the explanation of them, then the rule set of
+// behaviour_active (choose_by_thresholds, choose_by_target_range).
 static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_time_s, f64 temperature_core_C,
                             f64 body_mass_kg, const Choice *current, f64 time_since_contact_s);
-// target_range options; true when one meets the targets. usual: the usual place's option, if
-// predicted
-static bool try_surface_places(Decision *decision, OptionSearch *search, const HourState *hour_state,
-                               const PredictedChoice *usual, Choice *chosen);
-static bool try_water_places(Decision *decision, OptionSearch *search, const HourState *hour_state,
-                             const PredictedChoice *usual, Choice *chosen);
 static bool in_active_period(Decision *decision, u64 hour);
-static f64 soil_temperature_C(Decision *decision, const Microhabitat *retreat, u64 hour);
-static Choice retreat_by_soil_temperature(Decision *decision, u64 hour);
+static Choice choose_by_target_range(Decision *decision, const HourState *hour_state);
+static bool can_shelter(Decision *decision);
+// It shelters (choose_shelter; without a refuge meeting the targets, the best place found or where it
+// is), then saves water if it must (conserve_water). usual_first: its usual place first, if a shelter.
+// search: the options predicted so far, or 0 (a search of its own).
+static Choice shelter_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first);
 static Choice choose_by_thresholds(Decision *decision, const HourState *hour_state);
 
 #endif

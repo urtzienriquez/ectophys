@@ -62,8 +62,8 @@ Performance gives the rules that keep the model fast.
   parameters of the energy budget, `deb_` plus their symbol in Add-my-Pet, in its units, so
   that an entry maps one to one.
 - A quantity is named as the columns are, quantity then place then unit (`temperature_air_C`,
-  `humidity_skin_percent`, `vapour_density_air`), and a field with a unit carries it
-  (`total_area_m2`, `initial_step_s`, `start_time_s`).
+  `humidity_skin_percent`, `vapour_density_air_kg_m3`), and a field with a unit carries it
+  (`total_area_m2`, `characteristic_length_m`, `core_to_skin_conductance_W_K`).
 - A unit is the unit above the line, then those below it: `W_m2` is W/m2, `J_kg_K` J/(kg K),
   `g_kg_s` g/(kg s). When there is not exactly one unit above the line, `per` marks the line:
   `hazard_per_d` (1/d), `expansion_per_K`, `soil_conductivity_kg_s_per_m3` (kg s/m3). Names are
@@ -110,19 +110,27 @@ Performance gives the rules that keep the model fast.
   and `src/apps/ectophys.cpp` include `src/model.cpp`, which includes every module (a unity
   build). A build compiles each module once (13 s instead of 19 s when measured) and the
   compiler sees every function at once; the runs take the same time or less.
-- Code goes in the folder of its topic, in the order of `docs/code.md` (Source layout), from the
-  environment to the behaviour. A process's logic stays in its own file: the run modes in
-  `run/` only put the topics together, hour by hour, and `run/output.cpp` writes the columns.
-  A rule used in two places is one function (`within_voluntary_limits` for `is_active` and
-  `forages`).
-- Every function is `static`. The modules hold what the command line and the library both use;
-  what only one of them uses is in its own file (`apps/main.cpp`: the life cycle file, a batch;
-  `apps/ectophys.cpp`), since an unused `static` function draws the compiler's warning. Left
-  `inline` for that reason: `describe_parameters` (the command line's `.info`) and
+- Each file holds one topic, its row in `docs/code.md` (Source layout), in the folder of its
+  topic and in the order of that table, from the environment to the behaviour: everything of the
+  topic is in that file, and nothing of another topic. A process's logic stays in its own file:
+  the run modes in `run/` only put the topics together, hour by hour, and `run/output.cpp` writes
+  the columns (the calculations compute their values, output.cpp names and writes them). A rule
+  used in two places is one function, in the file of its topic (`within_voluntary_limits` for
+  `is_active` and `forages`; `set_drinking_inputs` for every run mode; `read_life_cycle_file` for
+  the command line and the library); where two places only seem to share a rule, the difference
+  is an argument that says why (`water_integrated`: steady state and mode given never refill).
+- Every function is `static`, in the file of its topic, whoever uses it: the front ends
+  (`apps/main.cpp`, `apps/ectophys.cpp`) hold only what is theirs (reading the arguments, the
+  calls of the library). A function of a topic that only one front end uses is `inline`, since
+  an unused `static` function draws the compiler's warning: `write_microclimate_folder` and
+  `exact_value_text` and `copy_numbers` (the library's), `is_microclimate_folder` and
+  `life_cycle_of_file` (the command line's),
   `print_profile` (the profiler's), and the small helpers of `base/types.h` (`minimum`,
   `maximum`, ...), which not every file uses. No namespaces: the shared library is built with
   `-fvisibility=hidden` and shows only the functions of `ectophys.h` (`ECTOPHYS_API`), so no
   name can clash with another library loaded beside it.
+- A header declares what other files use (the module's interface), in the order of its `.cpp`;
+  a function used only in its own file has no declaration, and its comment is at its definition.
 - Includes: only what a file uses and its own header does not include. First its own header (in
   a `.cpp`), then `base/types.h` and `base/errors.h` if it uses them; then the system headers, then
   the project's, each block sorted, the project's by path from `src/` (one of the same folder by
@@ -152,8 +160,14 @@ Performance gives the rules that keep the model fast.
 - Every function returns 0, or 1 on an error; the first error stays in the call
   (`ectophys_error`). Results are read by column (`ectophys_result_numbers` copies a column into
   the caller's array), texts stay until `ectophys_end`.
-- The glue of a language translates and does nothing else: the checks and their messages are in
-  the library, so that every language gets the same.
+- The glue of a language translates and does nothing else: it turns the language's objects into
+  the library's inputs (a NicheMapR micro output, the pond's tables and a data frame into the
+  values and columns of a call; a list of animals into calls) and the results back. What the model
+  decides is the library's, so that every language gets the same: reading files (parameter, life
+  cycle and microclimate files), the defaults, which calculation runs and how (`run_deb` is
+  `ectophys_run_deb`), the checks and their messages. A check stays in the glue only where it is
+  about the language's own objects (the kind of an environment object, an argument converted to
+  a C type).
 
 ## Zero is the default
 
@@ -173,7 +187,7 @@ Performance gives the rules that keep the model fast.
   known only when the program runs (`Numbers` and `TextList` in `base/types.h`: the columns of
   a microclimate, the rows and times of an environment table, a list parameter), or the
   struct that holds it when it has a natural bound: then it is a fixed array and its count
-  (`Parameters stages[Stage_count]`, `BodyState body_states[16]`, the states of the
+  (`Parameters stages[Stage_count]`, `BodyState states[max_body_states]`, the states of the
   integrator, `max_ode_states = 16`). A bound is checked where the array is filled, with an
   error that names it (`body_states: at most 14 states`). No `std::vector`, no `std::array`.
 - An array that grows while it is filled is an `F64List` (values, count, capacity): when full,
@@ -211,10 +225,12 @@ Performance gives the rules that keep the model fast.
   `ModelOptions` (`soil_hydraulics`: `SoilHydraulics`, `soil_hydraulics_names`; a list in the
   singular, `refuges`: `Refuge`). Where that name is taken, a comment says why it differs
   (`IntegrationMethod`, the integrator's word for the setting `solver`).
-- A text is resolved once, before the run, by `choose_option()` in `prepare_parameters()`
+- A text is resolved once, before the run, by `option_of_text()` in `prepare_parameters()`
   (`parameters/prepare.cpp`), which also writes the error that lists the allowed values; the same
-  function checks the values that must go together, so the model reads `ModelOptions` without
-  choosing or checking again. The run switches on enums, not text. A new value is an entry and a
+  function reads the structured texts (the body states, the usual place) and checks the values that
+  must go together, so the model reads `ModelOptions` without choosing, parsing or checking again.
+  Each value alone is checked by `check_parameter_values()`; only what needs the environment (the
+  microclimate's depths, the pond, the hours) is checked where the environment is. The run switches on enums, not text. A new value is an entry and a
   case.
 - A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value
   that has no case. A case that cannot happen (`MicrohabitatKind_count`, a value the callers
@@ -291,14 +307,14 @@ Performance gives the rules that keep the model fast.
   freed piece by piece, and no other code calls `malloc` or `free`.
 - Three lifetimes, each an arena: the call (`main`, or one call of the C library: the parameters' texts and
   lists, the environment, the microclimate, the result, which outlives the run), the run
-  (`run_transient`, `run_steady_state`: its animals, its targets and times; the integrator and
+  (made by `run_in_mode` for `run_transient` and `run_steady_state`: its animals, its targets and times; the integrator and
   behaviour hold a pointer to it), and temporary memory inside the run (a decision of
   behaviour), taken with `begin_temporary_memory()` and given back at its end. What has a
   fixed largest size needs no arena: the integrator's matrix and stages are arrays of
   `max_ode_states`. The texts and lists of the defaults are in a permanent arena, read once
   when the program starts.
 - Whoever makes an arena frees it at its one exit: a function that owns one is a wrapper around
-  an inner function that takes it (`run_transient` and `run_transient_in`, `main` and `run`), so
+  an inner function that takes it (`run_in_mode` and the run of each mode, `main` and `run_call`), so
   that no early return leaks. A call of the C library is in its own arena, freed whole by
   `ectophys_end()`; the R interface holds each call in an external pointer whose finalizer ends
   it, so that an R error while the results are made (out of memory) cannot leak it. The

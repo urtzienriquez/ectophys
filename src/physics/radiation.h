@@ -32,17 +32,23 @@ struct AbsorbedRadiation
     f64 longwave_ground_W; // alpha F A_lower R_g, W
     f64 total_W;           // Q_abs, W
 };
-static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
-                                            const BodyGeometry *geometry, Orientation orientation,
-                                            const Conditions *conditions, const AirState *air);
-
 // The longwave radiation emitted at a temperature, epsilon sigma T^4 (Stefan-Boltzmann), W/m2:
 // a surface of emissivity epsilon, the clear sky with its effective emissivity (Brunt,
 // Brutsaert), a black body with epsilon 1.
 static f64 emitted_longwave_W_m2(f64 emissivity, f64 temperature_C);
-// Brunt (1932), as Tracy used it: R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)), e_a in mb, W/m2.
-static f64 brunt_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa);
-// Brutsaert (1975) clear sky, as printed by Tracy (1982, Eq. D8), W/m2.
-static f64 brutsaert_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa);
+static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
+                                            const BodyGeometry *geometry, Orientation orientation,
+                                            const Conditions *conditions, const AirState *air);
+// Every term times share (the part of the body it reaches).
+static void scale_radiation(AbsorbedRadiation *radiation, f64 share);
+// A body a share `submerged` under water, depth_m deep (water_light = attenuated, Beer-Lambert):
+// the solar terms times (1 - f_sub) + f_sub exp(-K_d z), the long-wave times 1 - f_sub (water is
+// opaque to it); in *submerged_solar_share the share of the solar terms absorbed under water.
+static AbsorbedRadiation radiation_under_water(const AbsorbedRadiation *above, f64 submerged, f64 depth_m,
+                                               f64 attenuation_per_m, f64 *submerged_solar_share);
+// The share of the solar terms moved from radiation into the radiation returned (the skin under
+// water, skin_regions = by_medium), and added back.
+static AbsorbedRadiation split_off_solar(AbsorbedRadiation *radiation, f64 share);
+static void add_solar(AbsorbedRadiation *sum, const AbsorbedRadiation *add);
 
 #endif

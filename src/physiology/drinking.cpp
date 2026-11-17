@@ -4,8 +4,10 @@
 
 #include <assert.h>
 #include <math.h>
+#include <string.h>
 
 #include "../physics/air_properties.h"
+#include "../physics/constants.h"
 
 const f64 full_hydration = 0.999; // a thirsty animal drinks until this hydration
 const f64 taper_hydration = 0.01; // the drinking rate falls to 0 over the last 1%
@@ -15,6 +17,7 @@ static bool has_hourly_values(const Numbers *values, u64 hours)
     return values->count == hours;
 }
 
+// Water available at the surface each hour (0-1), in the arena.
 static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions *opts, const DrinkingWeather *weather,
                                       Arena *arena)
 {
@@ -45,7 +48,7 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                     fail("drinking_water rain needs the rain of every hour (rainfall_mm)");
                     return {};
                 }
-                const f64 window_s = pars->drinking_rain_h * 3600.0;
+                const f64 window_s = pars->drinking_rain_h * seconds_per_hour;
                 f64 sum = 0.0;
                 u64 first = 0;
                 for (u64 i = 0; i < hours; ++i)
@@ -78,14 +81,14 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                 for (u64 i = 0; i < hours; ++i)
                 {
                     const bool dew = data ? weather->dew_mm_h.values[i] > 0.0
-                                          : weather->humidity_air_percent.values[i] / 100.0 *
-                                                    saturation_vapour_pressure(weather->temperature_air_C.values[i]) >=
+                                          : vapour_pressure_Pa(weather->temperature_air_C.values[i],
+                                                               weather->humidity_air_percent.values[i]) >=
                                                 saturation_vapour_pressure(weather->temperature_substrate_C.values[i]);
                     if (dew)
                     {
                         last_dew_s = weather->time_s.values[i];
                     }
-                    if (weather->time_s.values[i] - last_dew_s <= pars->drinking_dew_h * 3600.0)
+                    if (weather->time_s.values[i] - last_dew_s <= pars->drinking_dew_h * seconds_per_hour)
                     {
                         available[i] = 1.0;
                     }
@@ -95,13 +98,13 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
             case DrinkingWater_hours:
             {
                 // the hour of the day (that of the environment, else floor(t / 3600) mod 24) in
-                // drinking_hours, whole hours 0-23 (prepare_parameters)
+                // drinking_hours, whole hours 0-23 (check_parameter_values)
                 const bool hour_given = weather->hour.count == hours;
                 for (u64 i = 0; i < hours; ++i)
                 {
                     const f64 hour = hour_given && !isnan(weather->hour.values[i])
                                          ? weather->hour.values[i]
-                                         : fmod(floor(weather->time_s.values[i] / 3600.0 + 1.0e-9), 24.0);
+                                         : fmod(floor(weather->time_s.values[i] / seconds_per_hour + 1.0e-9), 24.0);
                     for (u64 drinking_hour_index = 0; drinking_hour_index < pars->drinking_hours.count;
                          ++drinking_hour_index)
                     {
@@ -160,12 +163,22 @@ static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f
         return 0.0;
     }
     // m_d = a r W min(1, (1 - theta) / 0.01), r per hour
-    return available * pars->drinking_rate_per_h / 3600.0 * standard_mass_kg *
+    return available * pars->drinking_rate_per_h / seconds_per_hour * standard_mass_kg *
            minimum(1.0, (1.0 - hydration) / taper_hydration);
 }
 
-static Numbers table_drinking_water(const Parameters *pars, const ModelOptions *opts, const EnvironmentTable *table,
-                                    Arena *arena)
+static f64 refill_kg(f64 available, f64 standard_mass_kg, f64 body_mass_kg)
+{
+    return available * maximum(standard_mass_kg - body_mass_kg, 0.0);
+}
+
+static bool needs_surface_water(bool drinks, const ModelOptions *opts)
+{
+    return drinks || opts->wet_ground == WetGround_water_available;
+}
+
+static EnvironmentTable table_with_drinking_water(const Parameters *pars, const ModelOptions *opts,
+                                                  const EnvironmentTable *table, Arena *arena)
 {
     // at the surface: the place of the hour takes its share where a row reaches the animal
     // (drinking_water_in), as in a microclimate
@@ -178,7 +191,19 @@ static Numbers table_drinking_water(const Parameters *pars, const ModelOptions *
     weather.temperature_air_C = table_column(table, &Conditions::temperature_air_C, true, arena);
     weather.humidity_air_percent = table_column(table, &Conditions::humidity_air_percent, true, arena);
     weather.drinking_water_available = table_column(table, &Conditions::drinking_water_available, false, arena);
-    return drinking_water_by_hour(pars, opts, &weather, arena);
+    const Numbers available = drinking_water_by_hour(pars, opts, &weather, arena);
+    if (failed())
+    {
+        return {};
+    }
+    EnvironmentTable with_water = *table;
+    with_water.rows = push_array(arena, Conditions, table->row_count);
+    memcpy(with_water.rows, table->rows, table->row_count * sizeof(Conditions));
+    for (u64 i = 0; i < with_water.row_count; ++i)
+    {
+        with_water.rows[i].drinking_water_available = available.values[i];
+    }
+    return with_water;
 }
 
 static Numbers surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,

@@ -12,27 +12,21 @@ static f64 submerged_share(const Parameters *pars, const Conditions *conditions)
     {
         return 0.0;
     }
-    return conditions->water_depth_fraction > 0.0 ? 1.0 : minimum(maximum(pars->submerged_fraction, 0.0), 1.0);
+    return fully_under_water(conditions) ? 1.0 : pars->submerged_fraction; // a fraction (check_parameter_values)
 }
 
 static void scale_air_side(SkinBalanceInputs *in, f64 share)
 {
-    AbsorbedRadiation *radiation = &in->radiation;
-    radiation->solar_direct_W *= share;
-    radiation->solar_scattered_W *= share;
-    radiation->solar_reflected_W *= share;
-    radiation->longwave_sky_W *= share;
-    radiation->longwave_ground_W *= share;
-    radiation->total_W *= share;
+    scale_radiation(&in->radiation, share);
     in->emission_factor_W_K4 *= share;
     in->exposed_area_m2 *= share;
     in->evaporation.wet_area_m2 *= share;
 }
 
-static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const ModelOptions *opts,
-                                              const BodyGeometry *geometry, const Conditions *conditions,
-                                              const ConditionsTerms *terms, f64 temperature_core_C,
-                                              f64 water_potential_body_J_kg)
+static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const ModelOptions *opts,
+                                            const BodyGeometry *geometry, const Conditions *conditions,
+                                            const ConditionsTerms *terms, f64 temperature_core_C,
+                                            f64 water_potential_body_J_kg)
 {
     SkinBalanceInputs in = {};
     in.radiation = terms->radiation;
@@ -46,7 +40,7 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
         pars->longwave_emissivity * stefan_boltzmann_constant * geometry->exposed_area_m2 * pars->view_factor;
     in.exposed_area_m2 = geometry->exposed_area_m2;
     in.evaporation =
-        prepare_evaporation(pars, opts, geometry, &terms->air, temperature_core_C, water_potential_body_J_kg);
+        evaporation_terms(pars, opts, geometry, &terms->air, temperature_core_C, water_potential_body_J_kg);
     if (!isnan(conditions->temperature_water_C))
     {
         // in water: A_w = f_sub (A_s + A_v); radiation, convection and evaporation act on 1 - f_sub.
@@ -63,22 +57,15 @@ static SkinBalanceInputs prepare_skin_balance(const Parameters *pars, const Mode
         in.evaporation.eyes_area_m2 *= in_air;
         if (opts->water_light == WaterLight_attenuated && submerged > 0.0)
         {
-            // solar terms times (1 - f_sub) + f_sub exp(-K_d z); long-wave times 1 - f_sub (water is opaque)
-            const f64 depth = conditions->water_depth_fraction > 0.0 ? conditions->submersion_depth_m : 0.0;
+            const f64 depth = fully_under_water(conditions) ? conditions->submersion_depth_m : 0.0;
             if (isnan(depth))
             {
                 fail("water_light = attenuated needs the depth of the animal under water: the pond "
                      "depth (water_depth_cm) or the environment column submersion_depth_m");
                 return in; // the same object as the other return: built in place
             }
-            const f64 under_water = submerged * exp(-pars->water_light_attenuation_per_m * maximum(depth, 0.0));
-            const f64 sunlit = in_air + under_water;
-            const f64 solar = above.solar_direct_W + above.solar_scattered_W + above.solar_reflected_W;
-            in.radiation.solar_direct_W = above.solar_direct_W * sunlit;
-            in.radiation.solar_scattered_W = above.solar_scattered_W * sunlit;
-            in.radiation.solar_reflected_W = above.solar_reflected_W * sunlit;
-            in.radiation.total_W = in_air * (above.total_W - solar) + sunlit * solar;
-            in.submerged_solar_share = sunlit > 0.0 ? under_water / sunlit : 0.0;
+            in.radiation = radiation_under_water(&above, submerged, depth, pars->water_light_attenuation_per_m,
+                                                 &in.submerged_solar_share);
         }
     }
     return in;
@@ -92,8 +79,8 @@ static f64 water_conductance_W_K(const SkinBalanceInputs *inputs, f64 temperatur
 }
 
 // Forced inline: the compiler's choice varies with the size of the program.
-__attribute__((always_inline)) inline SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs,
-                                                                        f64 temperature_skin_C)
+__attribute__((always_inline)) static inline SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs,
+                                                                               f64 temperature_skin_C)
 {
     SkinBalance balance; // not = {}: runs at every iteration
     balance.temperature_skin_C = temperature_skin_C;
@@ -107,8 +94,8 @@ __attribute__((always_inline)) inline SkinBalance evaluate_skin_balance(const Sk
     balance.blood_to_skin_W = 0.0;
     if (inputs->blood_heating_W_K > 0.0 || inputs->blood_cooling_W_K > 0.0)
     {
-        const f64 blood =
-            temperature_skin_C > inputs->temperature_core_C ? inputs->blood_heating_W_K : inputs->blood_cooling_W_K;
+        const f64 blood = blood_of_direction(temperature_skin_C, inputs->temperature_core_C, inputs->blood_heating_W_K,
+                                             inputs->blood_cooling_W_K);
         balance.blood_to_skin_W = blood * (inputs->temperature_core_C - temperature_skin_C);
         balance.core_to_skin_W += balance.blood_to_skin_W;
     }

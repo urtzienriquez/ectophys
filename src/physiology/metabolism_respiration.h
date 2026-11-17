@@ -8,11 +8,14 @@
 #include "../base/types.h"
 
 #include "../environment/conditions.h"
+#include "../parameters/options.h"
 #include "../parameters/parameters.h"
 #include "../physics/air_properties.h"
 
-// M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C.
-static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g);
+// The metabolic heat of a body whose energy budget does not give it (W): none 0, else
+// metabolic_heat (no budget, a carried embryo, the core of core_from_skin).
+static f64 metabolism_without_budget(const Parameters *pars, Metabolism metabolism, f64 temperature_core_C,
+                                     f64 body_mass_g);
 
 // Oxygen demand -> air flow; inhaled at ambient humidity, exhaled saturated. Heat: latent heat
 // minus the sensible warming of inhaled air. respiratory_quotient: mol CO2 / mol O2. None

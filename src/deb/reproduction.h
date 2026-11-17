@@ -56,9 +56,6 @@ const CueKind start_cues[] = {
 const CueKind end_cues[] = {
     CueKind_never,          CueKind_day,  CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
     CueKind_spring_equinox, CueKind_cool, CueKind_buffer_empty};
-// the cue of a name among those allowed at the start (or the end) of a season; CueKind_count, and
-// it fails (base/errors.h), for another name
-static CueKind find_cue_kind(const char *parameter, const char *name, bool start);
 
 // day of the year (day) or temperature, C (warm, cool)
 struct Cue
@@ -93,19 +90,19 @@ struct ReproductionRules
     bool continuous;            // deb_reproduction = continuous (males)
     bool south;                 // latitude_deg < 0: the solstices and equinoxes of the south
 };
+// Whether a cue is a day of the calendar, and that day (the opposite season in the south).
+static bool is_calendar(const Cue *cue);
+static s32 calendar_day(const Cue *cue, bool south);
+// A cue of a kind with its value (its day of the year, or its temperature).
+static Cue cue_of(CueKind kind, f64 day, f64 temperature_C);
 static ReproductionRules make_reproduction_rules(const Parameters *pars, const ModelOptions *opts); // opts: prepared
-
-// One case per kind of cue.
-static bool cue_fires(const Cue *cue, const BreedingContext *context);
 // Hourly: the mean body temperature, then the season opens or closes (the first update sets
 // the starting season).
 static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year,
                                    f64 temperature_body_C, f64 hours);
 
-// n E_0, or [E_B] L^3.
-static f64 batch_target_J(const ReproductionRules *rules, const DebState *state, f64 egg_reserve_J);
-
-// p_B of Eqs. B1-B2 (per physiological day), and whether the buffer limits it.
+// p_B of Eqs. B1-B2 (per physiological day), no more than leaves the reproduction buffer empty over
+// the step, and whether the buffer limits it.
 struct BatchDraw
 {
     f64 rate_J_d;
@@ -116,6 +113,7 @@ struct BatchInputs
     f64 kappa, reserve_density_max, energy_conductance, investment_ratio, somatic_maintenance_rate;
     f64 maturity_maintenance_J_d; // k_J E_H^p
     f64 length_cm, buffer_J, allocation_J_d, season_fraction, step_d;
+    f64 buffer_rate_J_d; // dE_R/dt before the draw
 };
 static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *in);
 

@@ -1,5 +1,5 @@
 // Physical constants and conversion factors.
-// SI units (m, kg, s, J, W, Pa, deg C); Tracy's (1976) values are converted in parameters/parameters.h.
+// SI units (m, kg, s, J, W, Pa, deg C); Tracy's (1976) values are converted in parameters/parameter_list.h.
 
 #ifndef ECTOPHYS_PHYSICS_CONSTANTS_H
 #define ECTOPHYS_PHYSICS_CONSTANTS_H
@@ -24,6 +24,7 @@ const f64 water_density_g_cm3 = 1.0;
 const f64 square_metres_per_square_centimetre = 1.0e-4;
 const f64 metres_per_centimetre = 0.01;
 const f64 seconds_per_minute = 60.0;
+const f64 seconds_per_hour = 3600.0;
 const f64 seconds_per_day = 86400.0;
 const f64 kilograms_per_gram = 1.0e-3;
 const f64 kg_m3_per_g_cm3 = 1000.0; // 1 g/cm3 is 1000 kg/m3

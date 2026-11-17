@@ -1,4 +1,5 @@
-// Small dense linear systems A x = b for the Rosenbrock stages (ode_solver.cpp).
+// Small dense linear systems A x = b: the Rosenbrock stages (ode_solver.cpp), the minerals of the
+// energy budget's mass balance (deb/mass_balance.cpp).
 
 #ifndef ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 #define ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
@@ -11,7 +12,7 @@
 #include <string.h>
 
 // LU with partial pivoting, P A = L U (Golub and Van Loan 2013, Alg. 3.4.1; Press et al. 1992
-// ludcmp, lubksb): L (unit diagonal) and U stored in place of A; one factorisation, every stage.
+// ludcmp, lubksb): L (unit diagonal) and U stored in place of A; one factorisation, every solve.
 const u64 max_lu_rows = 16; // states of an integration (ode_solver.h)
 struct LuFactors
 {
@@ -38,7 +39,7 @@ static void lu_factorise(LuFactors *factors, const f64 *a, u64 n)
         }
         if (!(fabs(lu[largest * n + k]) > 0.0)) // zero or NaN
         {
-            fail("singular matrix in the implicit stages");
+            fail("singular matrix");
             return;
         }
         factors->pivot[k] = largest;

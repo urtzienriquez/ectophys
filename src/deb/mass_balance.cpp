@@ -38,68 +38,29 @@ static f64 molar_mass(const Composition *compound)
     return 12.0 * compound->n[0] + 1.0 * compound->n[1] + 16.0 * compound->n[2] + 14.0 * compound->n[3];
 }
 
-// Gauss-Jordan elimination with partial pivoting
-static void invert(const f64 a[4][4], f64 inverse[4][4])
-{
-    f64 m[4][8];
-    for (u64 i = 0; i < 4; ++i)
-    {
-        for (u64 j = 0; j < 4; ++j)
-        {
-            m[i][j] = a[i][j];
-            m[i][j + 4] = i == j ? 1.0 : 0.0;
-        }
-    }
-    for (u64 column = 0; column < 4; ++column)
-    {
-        s32 pivot = column;
-        for (u64 i = column + 1; i < 4; ++i)
-        {
-            if (fabs(m[i][column]) > fabs(m[pivot][column]))
-            {
-                pivot = i;
-            }
-        }
-        if (fabs(m[pivot][column]) < 1.0e-12)
-        {
-            fail("deb_n_N: the mineral composition matrix is singular");
-            return;
-        }
-        for (u64 j = 0; j < 8; ++j)
-        {
-            swap(&m[column][j], &m[pivot][j]);
-        }
-        const f64 scale = m[column][column];
-        for (u64 j = 0; j < 8; ++j)
-        {
-            m[column][j] /= scale;
-        }
-        for (u64 i = 0; i < 4; ++i)
-        {
-            if (i == column)
-            {
-                continue;
-            }
-            const f64 factor = m[i][column];
-            for (u64 j = 0; j < 8; ++j)
-            {
-                m[i][j] -= factor * m[column][j];
-            }
-        }
-    }
-    for (u64 i = 0; i < 4; ++i)
-    {
-        for (u64 j = 0; j < 4; ++j)
-        {
-            inverse[i][j] = m[i][j + 4];
-        }
-    }
-}
-
 static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
 {
     return fabs(waste->n[0] - c) < 1e-9 && fabs(waste->n[1] - h) < 1e-9 && fabs(waste->n[2] - o) < 1e-9 &&
            fabs(waste->n[3] - n) < 1e-9;
+}
+
+// (enthalpies as NicheMapR; another waste needs deb_h_N: prepare_parameters)
+static f64 nitrogen_waste_enthalpy(const Numbers *n_N)
+{
+    const Composition waste = composition(n_N);
+    if (is_waste(&waste, 0.0, 3.0, 0.0, 1.0))
+    {
+        return 382805.0; // ammonia, NH3
+    }
+    if (is_waste(&waste, 1.0, 4.0, 1.0, 2.0))
+    {
+        return 631890.0; // urea, CH4ON2
+    }
+    if (is_waste(&waste, 1.0, 0.8, 0.6, 0.8))
+    {
+        return 384238.0; // uric acid, C5H4O3N4, per C-mol
+    }
+    return 0.0;
 }
 
 static MassBalance make_mass_balance(const Parameters *pars)
@@ -130,60 +91,31 @@ static MassBalance make_mass_balance(const Parameters *pars)
     balance.kappa_food = pars->deb_kap_X;
     balance.faeces_yield = pars->deb_kap_P * pars->deb_mu_X / pars->deb_mu_P; // y_PX
 
-    // n_O: columns X, V, E, P; n_M: columns CO2, H2O, O2, N-waste (rows C, H, O, N)
-    f64 organic[4][4] = {}, mineral_inverse[4][4] = {}; // zero after a singular matrix
+    // Eq. 4.35: -n_M^-1 n_O, solved column by column: n_O columns X, V, E, P; n_M columns CO2, H2O,
+    // O2, N-waste (rows C, H, O, N), not singular (prepare_parameters: its determinant is 4 n_N)
     const Composition *organics[4] = {&food, &structure, &reserve, &faeces};
-    for (u64 i = 0; i < 4; ++i)
+    const f64 minerals[4 * 4] = {1.0, 0.0, 0.0, waste.n[0], //
+                                 0.0, 2.0, 0.0, waste.n[1], //
+                                 2.0, 1.0, 2.0, waste.n[2], //
+                                 0.0, 0.0, 0.0, waste.n[3]};
+    LuFactors mineral_factors = {};
+    lu_factorise(&mineral_factors, minerals, 4);
+    for (u64 j = 0; j < 4; ++j)
     {
-        for (u64 j = 0; j < 4; ++j)
+        f64 column[4];
+        memcpy(column, organics[j]->n, sizeof(column));
+        lu_solve(&mineral_factors, column);
+        for (u64 i = 0; i < 4; ++i)
         {
-            organic[i][j] = organics[j]->n[i];
-        }
-    }
-    const f64 minerals[4][4] = {{1.0, 0.0, 0.0, waste.n[0]},
-                                {0.0, 2.0, 0.0, waste.n[1]},
-                                {2.0, 1.0, 2.0, waste.n[2]},
-                                {0.0, 0.0, 0.0, waste.n[3]}};
-    invert(minerals, mineral_inverse);
-    for (u64 i = 0; i < 4; ++i)
-    {
-        for (u64 j = 0; j < 4; ++j)
-        {
-            f64 sum = 0.0;
-            for (u64 k = 0; k < 4; ++k)
-            {
-                sum += mineral_inverse[i][k] * organic[k][j];
-            }
-            balance.mineral_from_organic[i][j] = -sum;
+            balance.mineral_from_organic[i][j] = -column[i];
         }
     }
     for (u64 j = 0; j < 4; ++j)
     {
         balance.enthalpy_organic[j] = enthalpy(organics[j]);
     }
-    // h_N: given, or of the waste of DEBtool get_N_waste (enthalpies as NicheMapR)
-    balance.enthalpy_nitrogen_waste = pars->deb_h_N;
-    if (balance.enthalpy_nitrogen_waste <= 0.0)
-    {
-        if (is_waste(&waste, 0.0, 3.0, 0.0, 1.0))
-        {
-            balance.enthalpy_nitrogen_waste = 382805.0; // ammonia, NH3
-        }
-        else if (is_waste(&waste, 1.0, 4.0, 1.0, 2.0))
-        {
-            balance.enthalpy_nitrogen_waste = 631890.0; // urea, CH4ON2
-        }
-        else if (is_waste(&waste, 1.0, 0.8, 0.6, 0.8))
-        {
-            balance.enthalpy_nitrogen_waste = 384238.0; // uric acid, C5H4O3N4, per C-mol
-        }
-        else
-        {
-            fail("deb_h_N must be given for a nitrogenous waste other than ammonia (0, 3, 0, 1), "
-                 "urea (1, 4, 1, 2) or uric acid (1, 0.8, 0.6, 0.8)");
-            return {};
-        }
-    }
+    // h_N: given, or that of the waste
+    balance.enthalpy_nitrogen_waste = pars->deb_h_N > 0.0 ? pars->deb_h_N : nitrogen_waste_enthalpy(&pars->deb_n_N);
     return balance;
 }
 
@@ -218,4 +150,16 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
     }
     result.heat_J = heat;
     return result;
+}
+
+static MassAmounts mass_amounts(const MassBalance *balance, const MassFluxes *fluxes)
+{
+    MassAmounts amounts = {};
+    amounts.oxygen_ml = -fluxes->oxygen_mol * millilitres_per_mol_gas;
+    amounts.carbon_dioxide_ml = fluxes->carbon_dioxide_mol * millilitres_per_mol_gas;
+    amounts.food_dry_g = -fluxes->food_mol * balance->molar_mass_food;
+    amounts.faeces_dry_g = fluxes->faeces_mol * balance->molar_mass_faeces;
+    amounts.nitrogen_waste_dry_g = fluxes->nitrogen_waste_mol * balance->molar_mass_nitrogen_waste;
+    amounts.water_metabolic_g = fluxes->water_mol * molar_mass_water / kilograms_per_gram;
+    return amounts;
 }

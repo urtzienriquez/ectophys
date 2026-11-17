@@ -36,6 +36,11 @@ struct BodyGeometry
     f64 substrate_to_core_hemisphere_conductance_W_K;
 };
 
+// The allometric shape as a sphere (shape = allometric, shape_solid = sphere).
+static bool allometric_sphere(const ModelOptions *opts)
+{
+    return opts->shape == Shape_allometric && opts->shape_solid == ShapeSolid_sphere;
+}
 // Fails when a body state does not fit the body: exposed area > 0, exposed + contact <= total,
 // silhouette <= half the visible area (a line of sight crosses the surface at least twice).
 static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,

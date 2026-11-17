@@ -9,6 +9,7 @@
 
 #include <math.h>
 
+#include "../animal/body_states.h"
 #include "parameters.h"
 
 // Each option family is a list X(type, name) that makes both its enum (type_name, ...,
@@ -16,8 +17,8 @@
 #define OPTION_VALUE(type, name) type##_##name,
 #define OPTION_NAME(type, name) #name,
 // the index of `text` in names, or fails listing them (`also`: names the caller accepts first, as "auto, ")
-static u32 choose_option(const char *parameter, const char *text, const char *const *names, u64 count,
-                         const char *also);
+static u32 option_of_text(const char *parameter, const char *text, const char *const *names, u64 count,
+                          const char *also);
 
 #define SHAPE_VALUES(X) X(Shape, allometric) X(Shape, cylinder) X(Shape, ellipsoid)
 enum Shape : u32
@@ -233,6 +234,8 @@ struct OptionList
     u32 values[max_option_values];
     u64 count;
 };
+// the indices of the given texts in names, each once; fails on an unknown name or one given twice
+static OptionList options_of_texts(const char *parameter, const TextList *given, const char *const *names, u64 count);
 
 // the energy budget's options (deb/energy_budget.h, deb/reproduction.h)
 #define DEB_MODEL_VALUES(X) X(DebModel, none) X(DebModel, std) X(DebModel, romoli) // the setting deb
@@ -308,6 +311,15 @@ enum DebReproduction : u32
 };
 const char *const deb_reproduction_names[] = {DEB_REPRODUCTION_VALUES(OPTION_NAME)};
 
+// The usual place as microhabitat names it: its kind, and a retreat's ground and depth (cm); the
+// microclimate's soil node of that depth is found with the habitat (place_microhabitat).
+struct NamedPlace
+{
+    MicrohabitatKind kind;
+    bool shaded_ground;
+    f64 depth_cm;
+};
+
 struct ModelOptions
 {
     Shape shape;
@@ -344,6 +356,8 @@ struct ModelOptions
     OptionList drinking_water; // DrinkingWater; water is available when any holds
     RunMode mode;
     OnLethalDehydration on_lethal_dehydration;
+    NamedPlace microhabitat;
+    BodyStates body_states;
     // the energy budget's
     DebModel deb; // DebModel_none: no energy budget
     Feeding feeding;

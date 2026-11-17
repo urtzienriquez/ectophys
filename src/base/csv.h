@@ -1,4 +1,5 @@
-// Reading a CSV file: a header of names, then rows of numbers, into columns by name.
+// CSV files: reading one (a header of names, then rows of numbers) into columns by name, and
+// writing its numbers.
 
 #ifndef ECTOPHYS_BASE_CSV_H
 #define ECTOPHYS_BASE_CSV_H
@@ -81,13 +82,12 @@ static void clean_csv_field(char *text)
     }
     text[kept] = 0;
     u64 first = 0;
-    while (text[first] == ' ' || text[first] == '\t' || text[first] == '\r' || text[first] == '\n')
+    while (is_space(text[first]))
     {
         ++first;
     }
     u64 end = kept;
-    while (end > first &&
-           (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r' || text[end - 1] == '\n'))
+    while (end > first && is_space(text[end - 1]))
     {
         --end;
     }
@@ -115,33 +115,9 @@ static TextList split_csv_line(const char *line, Arena *arena)
     return items;
 }
 
-// the number of a cleaned field; false for text that is not a number
-static bool csv_value(const char *text, f64 *number)
-{
-    *number = NAN;
-    if (is_missing_text(text))
-    {
-        return true;
-    }
-    // a logical, as R writes it (write.csv): 1 or 0
-    if (same_text(text, "TRUE") || same_text(text, "FALSE"))
-    {
-        *number = same_text(text, "TRUE") ? 1.0 : 0.0;
-        return true;
-    }
-    u64 used = 0;
-    f64 value = 0.0;
-    if (!read_number(text, &value, &used) || used != strlen(text))
-    {
-        return false;
-    }
-    *number = value;
-    return true;
-}
-
 // the value of the field [begin, end) of a column: a plain number read directly; anything else
-// (NA, Inf, quotes, spaces) cleaned in a copy and read by csv_value. A field that is not a number
-// is NaN and makes the column text (NamedColumn::text): only a reader that uses it fails.
+// (NA, Inf, TRUE and FALSE as R writes them, quotes, spaces) cleaned in a copy. A field that is not
+// a number is NaN and makes the column text (NamedColumn::text): only a reader that uses it fails.
 static f64 read_csv_field(const char *begin, const char *end, const char *what, NamedColumn *column, Arena *arena)
 {
     f64 value;
@@ -170,12 +146,21 @@ static f64 read_csv_field(const char *begin, const char *end, const char *what, 
         return {};
     }
     clean_csv_field(text);
-    f64 number = NAN;
-    if (!csv_value(text, &number) && !column->text)
+    if (is_missing_text(text))
     {
-        column->text = copy_text(arena, text);
+        return NAN;
     }
-    return number;
+    if (same_text(text, "TRUE") || same_text(text, "FALSE"))
+    {
+        return same_text(text, "TRUE") ? 1.0 : 0.0;
+    }
+    u64 used = 0;
+    if (parse_number(text, &value, &used) && used == strlen(text))
+    {
+        return value;
+    }
+    column->text = column->text ? column->text : copy_text(arena, text);
+    return NAN;
 }
 
 // read_csv_columns(), with the file's text in text_arena
@@ -284,6 +269,37 @@ static NamedColumns read_csv_columns(const char *csv_path, const char *what, Are
     const NamedColumns data = read_csv_columns_in(csv_path, what, arena, &text_arena);
     free_arena(&text_arena);
     return data;
+}
+
+// read_csv_columns(), every column of numbers (each a value the model reads)
+static NamedColumns read_csv_numbers(const char *csv_path, const char *what, Arena *arena)
+{
+    const NamedColumns columns = read_csv_columns(csv_path, what, arena);
+    for (u64 j = 0; j < columns.count && !failed(); ++j)
+    {
+        const NamedColumn *column = &columns.columns[j];
+        if (column->text)
+        {
+            fail("bad number in %s: %s (column %s of %s)", what, column->text, column->name, csv_path);
+        }
+    }
+    return failed() ? NamedColumns{} : columns;
+}
+
+// ---- writing ----
+
+// a number with its significant digits (as %.*g), NA for a missing value
+static void write_csv_number(FileWriter *out, f64 value, s32 significant_digits)
+{
+    if (isnan(value))
+    {
+        write_part(out, "NA", 2);
+        return;
+    }
+    char number[32];
+    char *const end =
+        std::to_chars(number, number + sizeof number, value, std::chars_format::general, significant_digits).ptr;
+    write_part(out, number, (u64)(end - number));
 }
 
 #endif

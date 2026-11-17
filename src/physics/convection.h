@@ -35,6 +35,7 @@ struct ConvectionInputs
     f64 reynolds;                      // Re
     f64 prandtl;                       // Pr
     f64 cube_root_prandtl;             // Pr^(1/3)
+    f64 churchill_chu_prandtl;         // of a cylinder's free convection (NaN for a sphere)
     f64 colburn;                       // (Sc / Pr)^(1/3)
     f64 grashof_per_K;                 // Gr / |T_s - T_a|
     f64 thermal_conductivity_W_m_K;    // of air, k_a, W / (m K)
@@ -45,14 +46,11 @@ struct ConvectionInputs
     bool convection_floor;       // Tracy's correlations floored by free convection
     bool free_convection_sphere; // sphere (else horizontal cylinder) free convection
 };
-static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOptions *opts,
-                                           const BodyGeometry *geometry, const Conditions *conditions,
-                                           const AirState *air);
+static ConvectionInputs convection_terms(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
+                                         const Conditions *conditions, const AirState *air);
 // A limb: a cylinder of diameter_m in cross flow.
-static ConvectionInputs prepare_limb_convection(const Parameters *pars, const ModelOptions *opts, f64 diameter_m,
-                                                const Conditions *conditions, const AirState *air);
-// Natural turbulence factor on forced convection (1 for none).
-static f64 turbulence_factor(const Parameters *pars, const ModelOptions *opts, f64 length_m);
+static ConvectionInputs limb_convection_terms(const Parameters *pars, const ModelOptions *opts, f64 diameter_m,
+                                              const Conditions *conditions, const AirState *air);
 static ConvectionCoefficients convection_coefficients(const ConvectionInputs *inputs, f64 temperature_skin_C);
 
 // h_w (W / (m2 K)) between a body of convection length L and water: free (Churchill 1983) and

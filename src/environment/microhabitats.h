@@ -150,7 +150,14 @@ struct Place
     f64 shade_percent;        // at the surface
     f64 water_depth_fraction; // in water: 0 at the surface, 1 at the bottom
 };
-// the same place: the same microhabitat and, at the surface, the same shade, in water the same depth
+// the place as the hour allows it: at the surface, its shade within the hour's limits
+static void place_at_hour(Place *place, const Microclimate *climate, u64 hour)
+{
+    if (place->microhabitat.kind == MicrohabitatKind_surface)
+    {
+        place->shade_percent = shade_of_hour(climate, hour, place->shade_percent);
+    }
+}
 // the same soil under it: kind, depth and the shade of the ground (a new contact elsewhere)
 static bool same_soil(const Place *a, const Place *b)
 {
@@ -159,6 +166,7 @@ static bool same_soil(const Place *a, const Place *b)
            a->microhabitat.shaded_ground == b->microhabitat.shaded_ground;
 }
 
+// the same place: the same microhabitat and, at the surface, the same shade, in water the same depth
 static bool same_place(const Place *a, const Place *b)
 {
     if (!same_soil(a, b))
@@ -220,31 +228,41 @@ static f64 drinking_water_in(MicrohabitatKind kind, f64 at_surface)
     }
     return 0.0;
 }
+// A table's row as the animal sees it, whose usual place is of `usual`: its kind of place
+// (table_place_kind), and in the row that place's share of the water (drinking_water_in).
+static MicrohabitatKind table_place(MicrohabitatKind usual, Conditions *row)
+{
+    const MicrohabitatKind kind = table_place_kind(usual, row);
+    row->drinking_water_available = drinking_water_in(kind, row->drinking_water_available);
+    return kind;
+}
+// The soil temperature of a retreat in an hour (C).
+static f64 retreat_temperature_C(const Microclimate *climate, const Microhabitat *retreat, u64 hour);
+// Fails, naming what needs it, when the microclimate has no water temperature (no pond).
+static bool require_water(const Microclimate *climate, const char *what);
 // Fails when the microclimate has no shaded soil (a run with shade).
-static bool shaded_ground_available(const Microclimate *climate);
+static bool require_shaded_ground(const Microclimate *climate);
+// A place named "surface", "water", or "retreat_open_<d>cm" / "retreat_shade_<d>cm" (read once,
+// by prepare_parameters; the moment of explain); fails on an unknown name.
+static NamedPlace parse_place_name(const char *name);
 // The index of the soil depth depth_cm in depths_cm; fails, naming `what` and the depths, when there is none.
 static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, const char *what);
 // At most `most` depths into depths; returns how many.
 static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u64 most);
-
-// "surface" (its ground at soil depth substrate_depth_index, 0: the surface), "water", or
-// "retreat_open_<d>cm" / "retreat_shade_<d>cm".
-static Microhabitat parse_microhabitat(const char *name, const Microclimate *climate, u64 substrate_depth_index);
-// The ground of the surface, substrate_soil_node (1 = the soil surface), as an index into
-// depths_cm; fails unless it is a whole number from 1.
+// The place in the microclimate: the surface with its ground at soil depth substrate_depth_index
+// (0: the surface), a retreat at the soil depth of its name, or the water; fails where the
+// microclimate has no such depth, no shaded ground or no water.
+static Microhabitat place_microhabitat(const NamedPlace *place, const Microclimate *climate, u64 substrate_depth_index);
+// The ground of the surface, substrate_soil_node (1 = the soil surface), as an index into depths_cm.
 static u64 substrate_depth_index(const Parameters *pars);
-// ... and back: its name, as parse_microhabitat reads it
+// The animal's usual place in the microclimate: microhabitat (place_microhabitat), at shade_percent
+// at the surface and water_depth_fraction in water.
+static Place usual_place(const Parameters *pars, const ModelOptions *opts, const Microclimate *climate);
+// ... and back: its name, as parse_place_name reads it
 static ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
-
-// Without a microclimate; fails on an unknown name.
-static MicrohabitatKind microhabitat_kind(const char *name);
-// The food density where the animal is: that of its kind of place (deb_X_<kind>, of the hour,
-// else the parameter), else that of everywhere (deb_X, of the hour, else the parameter).
-static f64 food_density(const Parameters *pars, const Conditions *conditions, MicrohabitatKind kind);
 
 // Fails if the shade is outside the range of every hour (each hour clamps to its own limits).
 static void check_shade(const Microclimate *climate, f64 shade_percent);
-static f64 water_temperature_C(const Microclimate *climate, u64 hour, f64 depth_fraction);
 
 // The environment of a place, every hour of the microclimate, as columns: those the microclimate
 // gives that kind of place (for R). Where the place is a pond that is dry, as a run without
@@ -278,9 +296,17 @@ struct ConditionsCache
     u64 time_hint; // where the last time fell (find_time_interval)
 };
 
-// The conditions of a place at an hour of the habitat.
-static Conditions conditions_of_place(const Habitat *habitat, const Place *place, u64 hour);
 // ... at any time: interpolated between the hours, as in an environment table.
 static Conditions conditions_at(const Habitat *habitat, ConditionsCache *cache, const Place *place, f64 time_s);
+// The food density where the animal is: that of its kind of place (deb_X_<kind>, of the hour,
+// else the parameter), else that of everywhere (deb_X, of the hour, else the parameter).
+static f64 food_density(const Parameters *pars, const Conditions *conditions, MicrohabitatKind kind);
+
+// The hour of the microclimate at a day of the year and an hour of the day; fails when there is
+// none, or more than one (several years).
+static u64 hour_at(const Microclimate *climate, f64 day_of_year, f64 hour);
+// The light of an hour of the microclimate: night (no global radiation), twilight (light with
+// the sun below the horizon) or day.
+static ActivePeriod period_of_hour(const Microclimate *climate, u64 hour);
 
 #endif

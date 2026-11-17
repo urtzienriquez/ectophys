@@ -8,30 +8,12 @@
 #include "../base/text.h"
 #include "energy_budget.h"
 
-static CueKind find_cue_kind(const char *parameter, const char *name, bool start)
-{
-    const CueKind *allowed = start ? start_cues : end_cues;
-    const u64 count = start ? array_count(start_cues) : array_count(end_cues);
-    const char *names[CueKind_count];
-    for (u64 i = 0; i < count; ++i)
-    {
-        if (same_text(name, cue_kind_names[allowed[i]]))
-        {
-            return allowed[i];
-        }
-        names[i] = cue_kind_names[allowed[i]];
-    }
-    fail("%s must be %s", parameter, names_text(names, count, "or").chars);
-    return CueKind_count;
-}
-
 static bool is_calendar(const Cue *cue)
 {
     return cue->kind == CueKind_day || cue->kind == CueKind_summer_solstice || cue->kind == CueKind_autumn_equinox ||
            cue->kind == CueKind_winter_solstice || cue->kind == CueKind_spring_equinox;
 }
 
-// day of the year of a calendar cue; the opposite season in the south
 static s32 calendar_day(const Cue *cue, bool south)
 {
     switch (cue->kind)
@@ -93,7 +75,6 @@ static f64 *clutch_source(const ReproductionRules *rules, DebState *state)
     return &(rules->batch == BatchRule_pecquerie ? state->batch_J : state->reproduction_J);
 }
 
-// a cue of a kind with its value: its day of the year, or its temperature (else 0)
 static Cue cue_of(CueKind kind, f64 day, f64 temperature_C)
 {
     return {kind, kind == CueKind_day                            ? round(day)
@@ -138,6 +119,7 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars, const M
     return rules;
 }
 
+// One case per kind of cue.
 static bool cue_fires(const Cue *cue, const BreedingContext *context)
 {
     switch (cue->kind)
@@ -243,6 +225,7 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
     }
 }
 
+// n E_0, or [E_B] L^3, at least one egg.
 static f64 batch_target_J(const ReproductionRules *rules, const DebState *state, f64 egg_reserve_J)
 {
     // E_B* = min(E_R, [E_B] L^3) of Pecquerie et al. 2009: spawn() applies the minimum; a clutch holds
@@ -263,11 +246,13 @@ static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *i
         rules->kappa_R / in->season_fraction * ((1.0 - in->kappa) * ad_libitum - in->maturity_maintenance_J_d), 0.0);
     const f64 gain = rules->kappa_R * maximum(in->allocation_J_d, 0.0);
     const f64 fastest = maximum(preparation, gain);
-    if (in->buffer_J >= (fastest - gain) * in->step_d)
-    {
-        return {fastest, false};
-    }
-    return {gain, true};
+    const BatchDraw chosen =
+        in->buffer_J >= (fastest - gain) * in->step_d ? BatchDraw{fastest, false} : BatchDraw{gain, true};
+    // the draw leaves the reproduction buffer at least empty over the step
+    const f64 left_J = in->buffer_J + in->step_d * (in->buffer_rate_J_d - chosen.rate_J_d);
+    const f64 draw_J_d =
+        in->step_d > 0.0 && left_J < 0.0 ? maximum(chosen.rate_J_d + left_J / in->step_d, 0.0) : chosen.rate_J_d;
+    return {draw_J_d, chosen.buffer_exhausted || draw_J_d < chosen.rate_J_d};
 }
 
 static void start_pregnancy_if_ready(const ReproductionRules *rules, DebState *state, f64 egg_reserve_J, bool adult)

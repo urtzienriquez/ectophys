@@ -7,13 +7,20 @@
 #include "../physics/constants.h"
 #include "../physics/powers.h"
 
+// M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C.
 static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g)
 {
     const f64 temperature = minimum(maximum(temperature_core_C, 1.0), 50.0);
     // Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W)
-    return (joules_per_millilitre_oxygen / 3600.0) *
+    return (joules_per_millilitre_oxygen / seconds_per_hour) *
            power_of_ten(pars->metabolic_temperature_coefficient_per_C * temperature) *
            pars->metabolic_coefficient_ml_h * pow(body_mass_g, pars->metabolic_mass_exponent);
+}
+
+static f64 metabolism_without_budget(const Parameters *pars, Metabolism metabolism, f64 temperature_core_C,
+                                     f64 body_mass_g)
+{
+    return metabolism == Metabolism_none ? 0.0 : metabolic_heat(pars, temperature_core_C, body_mass_g);
 }
 
 // vapour pressure at or above the air pressure: the air would be all vapour (cold)
@@ -31,7 +38,7 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
         return result;
     }
     // under water: no air, no respiratory exchange
-    if (!isnan(conditions->temperature_water_C) && conditions->water_depth_fraction > 0.0)
+    if (fully_under_water(conditions))
     {
         return result;
     }

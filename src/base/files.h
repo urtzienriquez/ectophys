@@ -1,4 +1,5 @@
-// Reading a whole file into memory, in large blocks, and its lines.
+// Files: reading one whole into memory, in large blocks, and its lines; paths; writing one
+// through a buffer.
 
 #ifndef ECTOPHYS_BASE_FILES_H
 #define ECTOPHYS_BASE_FILES_H
@@ -113,6 +114,113 @@ static bool read_content_lines(const char *path, Arena *arena, ContentLines *lin
         }
     }
     return true;
+}
+
+// ---- paths ----
+
+// file in folder ("folder/file"), in the arena
+static const char *path_in_folder(const char *folder, const char *file, Arena *arena)
+{
+    TextBuilder path = make_text_builder(arena);
+    append_format(&path, "%s/%s", folder, file);
+    return path.chars;
+}
+
+// a path given in a file: relative to that file's folder (an absolute path as it is), in the arena
+static const char *path_beside(const char *file_path, const char *path, Arena *arena)
+{
+    const char *slash = strrchr(file_path, '/');
+    if (path[0] == '/' || !slash)
+    {
+        return path;
+    }
+    TextBuilder beside = make_text_builder(arena);
+    append_format(&beside, "%.*s/%s", (s32)(slash - file_path), file_path, path);
+    return beside.chars;
+}
+
+static bool can_open_file(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+    {
+        return false;
+    }
+    fclose(file);
+    return true;
+}
+
+// ---- writing ----
+
+// A file written through one buffer used again, written out when full (as a file is read
+// through one).
+struct FileWriter
+{
+    FILE *file;
+    char *chars;
+    u64 length, capacity;
+};
+
+// a file opened for writing through a buffer of 256 KiB (it stays in the cache); false if it
+// cannot be opened
+static bool begin_file_writer(FileWriter *out, const char *path, Arena *arena)
+{
+    const u64 capacity = (u64)256 << 10;
+    *out = {fopen(path, "wb"), 0, 0, capacity};
+    if (!out->file)
+    {
+        return false;
+    }
+    out->chars = push_array(arena, char, capacity);
+    return true;
+}
+
+static void write_buffer_out(FileWriter *out)
+{
+    fwrite(out->chars, 1, out->length, out->file);
+    out->length = 0;
+}
+
+static void write_part(FileWriter *out, const char *part, u64 length)
+{
+    if (out->length + length > out->capacity)
+    {
+        write_buffer_out(out);
+    }
+    if (length > out->capacity) // longer than the buffer: as it is
+    {
+        fwrite(part, 1, length, out->file);
+        return;
+    }
+    memcpy(out->chars + out->length, part, length);
+    out->length += length;
+}
+
+static void write_text(FileWriter *out, const char *text)
+{
+    write_part(out, text, strlen(text));
+}
+
+// the rest written and the file closed; false if any of it could not be written (a full disk or
+// a quota: not a file cut short)
+static bool end_file_writer(FileWriter *out)
+{
+    write_buffer_out(out);
+    const bool written = !ferror(out->file);
+    return fclose(out->file) == 0 && written;
+}
+
+// text written as a whole file; false if it cannot be (as end_file_writer)
+static bool write_entire_file(const char *path, const char *text)
+{
+    FILE *file = fopen(path, "wb");
+    if (!file)
+    {
+        return false;
+    }
+    fwrite(text, 1, strlen(text), file);
+    const bool written = !ferror(file);
+    return fclose(file) == 0 && written;
 }
 
 #endif

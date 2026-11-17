@@ -1,6 +1,7 @@
 // A parameter set made ready for the model, once, before it runs: every value in its range
-// (check_parameter_values), every text option chosen (choose_option, the energy budget's and the
-// run's too) and the values that must go together checked. What needs the environment (the
+// (check_parameter_values), every text read (the options by option_of_text, the energy budget's and
+// the run's too; the body states; the usual place) and the values that must go together checked:
+// those of the shape, the energy budget and the behaviour. What needs the environment (the
 // microclimate's depths, the pond, the hours of the periods) is checked where every route has it.
 // A new option: its list in options.h, its field in ModelOptions, its choice here.
 

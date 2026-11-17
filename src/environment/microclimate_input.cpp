@@ -66,18 +66,6 @@ static bool is_climate_table(const char *name)
     return false;
 }
 
-static bool name_in_list(const char *name, const char *const *names, u64 count)
-{
-    for (u64 i = 0; i < count; ++i)
-    {
-        if (same_text(names[i], name))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 static bool is_climate_value(const char *name)
 {
     if (name_in_list(name, deb_X_names, array_count(deb_X_names)) ||
@@ -103,6 +91,18 @@ static bool is_climate_value(const char *name)
     return false;
 }
 
+static const ClimateValue *climate_value(const ClimateValues *given, const char *name)
+{
+    for (u64 i = 0; i < given->count; ++i)
+    {
+        if (same_text(given->values[i].name, name))
+        {
+            return &given->values[i];
+        }
+    }
+    return 0;
+}
+
 static void add_climate_value(ClimateValues *given, const char *name, const f64 *numbers, u64 rows, u64 columns,
                               Arena *arena)
 {
@@ -121,7 +121,7 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
     }
     // every value is a finite number, but the food and the water to drink may be missing in an
     // hour (NaN: as when not given), and the food unlimited (Inf)
-    const bool is_food = strncmp(name, "deb_X", 5) == 0;
+    const bool is_food = is_food_density(name);
     const bool may_be_missing = is_hourly_condition(name);
     for (u64 i = 0; i < rows * columns; ++i)
     {
@@ -132,13 +132,10 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
             return;
         }
     }
-    for (u64 i = 0; i < given->count; ++i)
+    if (climate_value(given, name))
     {
-        if (same_text(given->values[i].name, name))
-        {
-            fail("microclimate: %s given twice", name);
-            return;
-        }
+        fail("microclimate: %s given twice", name);
+        return;
     }
     if (given->count == array_count(given->values))
     {
@@ -153,18 +150,6 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
 }
 
 // ---- the microclimate, from its values ----
-
-static const ClimateValue *climate_value(const ClimateValues *given, const char *name)
-{
-    for (u64 i = 0; i < given->count; ++i)
-    {
-        if (same_text(given->values[i].name, name))
-        {
-            return &given->values[i];
-        }
-    }
-    return 0;
-}
 
 // the values of a name, every one (none when it was not given)
 static Numbers climate_numbers(const ClimateValues *given, const char *name)
@@ -372,67 +357,6 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
 
 // ---- a microclimate folder (the command line) ----
 
-static const char *folder_file(const char *folder, const char *file, Arena *arena)
-{
-    const u64 size = strlen(folder) + 1 + strlen(file) + 1;
-    char *path = push_array(arena, char, size);
-    snprintf(path, size, "%s/%s", folder, file);
-    return path;
-}
-
-static bool can_open_file(const char *path)
-{
-    FILE *file = fopen(path, "rb");
-    if (!file)
-    {
-        return false;
-    }
-    fclose(file);
-    return true;
-}
-
-// a CSV file of the folder, every column of numbers (each is a value the model reads)
-static NamedColumns read_folder_file(const char *path, Arena *arena)
-{
-    const NamedColumns columns = read_csv_columns(path, "microclimate", arena);
-    for (u64 j = 0; j < columns.count && !failed(); ++j)
-    {
-        const NamedColumn *column = &columns.columns[j];
-        if (column->text)
-        {
-            fail("bad number in microclimate: %s (column %s of %s)", column->text, column->name, path);
-        }
-    }
-    return failed() ? NamedColumns{} : columns;
-}
-
-// every column of a CSV file of the folder as a value of its own (rows values, one column)
-static void add_csv_columns(ClimateValues *given, const char *path, Arena *arena)
-{
-    const NamedColumns columns = read_folder_file(path, arena);
-    for (u64 j = 0; j < columns.count && !failed(); ++j)
-    {
-        const NamedColumn *column = &columns.columns[j];
-        add_climate_value(given, column->name, column->list.values, column->list.count, 1, arena);
-    }
-}
-
-// a CSV file of the folder as one table named after it: a row per hour, a column per node,
-// stored column after column
-static void add_csv_table(ClimateValues *given, const char *name, const char *path, Arena *arena)
-{
-    const NamedColumns columns = read_folder_file(path, arena);
-    if (columns.count == 0)
-    {
-        return;
-    }
-    const u64 rows = columns.columns[0].list.count, nodes = columns.count;
-    // the columns lie column after column in one block (read_csv_columns): already the table
-    const f64 *values = columns.columns[0].list.values;
-    assert(columns.columns[nodes - 1].list.values == values + (nodes - 1) * rows);
-    add_climate_value(given, name, values, rows, nodes, arena);
-}
-
 // the file of a table: its name.csv
 static const char *table_file(const char *name, Arena *arena)
 {
@@ -441,23 +365,40 @@ static const char *table_file(const char *name, Arena *arena)
     return file.chars;
 }
 
+inline bool is_microclimate_folder(const char *path, Arena *arena)
+{
+    return can_open_file(path_in_folder(path, "climate.csv", arena));
+}
+
 static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
 {
     ClimateValues given = {};
-    // the hourly values, the numbers of the site and the soil depths: a column each
+    // the hourly values, the numbers of the site and the soil depths: each column a value of its own
     const char *const column_files[] = {"climate.csv", "site.csv", "depths_cm.csv"};
     for (u64 f = 0; f < array_count(column_files) && !failed(); ++f)
     {
-        add_csv_columns(&given, folder_file(folder, column_files[f], arena), arena);
+        const NamedColumns columns =
+            read_csv_numbers(path_in_folder(folder, column_files[f], arena), "microclimate", arena);
+        for (u64 j = 0; j < columns.count && !failed(); ++j)
+        {
+            const NamedColumn *column = &columns.columns[j];
+            add_climate_value(&given, column->name, column->list.values, column->list.count, 1, arena);
+        }
     }
-    // the tables, each in its file when given
+    // the tables, each in its file when given: a row per hour, a column per node; the columns lie
+    // column after column in one block (read_csv_columns), already the table
     const ClimateTableNames tables = climate_table_names();
     for (u64 i = 0; i < tables.count && !failed(); ++i)
     {
-        const char *path = folder_file(folder, table_file(tables.names[i], arena), arena);
-        if (can_open_file(path))
+        const char *path = path_in_folder(folder, table_file(tables.names[i], arena), arena);
+        const NamedColumns columns =
+            can_open_file(path) ? read_csv_numbers(path, "microclimate", arena) : NamedColumns{};
+        if (columns.count > 0)
         {
-            add_csv_table(&given, tables.names[i], path, arena);
+            const NamedColumn *first = &columns.columns[0];
+            assert(columns.columns[columns.count - 1].list.values ==
+                   first->list.values + (columns.count - 1) * first->list.count);
+            add_climate_value(&given, tables.names[i], first->list.values, first->list.count, columns.count, arena);
         }
     }
     if (failed())
@@ -465,4 +406,120 @@ static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
         return {};
     }
     return given;
+}
+
+// ---- writing a folder (the library: write_model_input in R and Julia) ----
+
+// A CSV file of columns (header: names): value j's column column_of[j] (0 for a value of one column), its
+// numbers as read back exactly (17 significant digits)
+static void write_columns(const char *path, const char *const *names, const ClimateValue *const *values,
+                          const u64 *column_of, u64 count, u64 rows, Arena *arena)
+{
+    FileWriter out = {};
+    if (!begin_file_writer(&out, path, arena))
+    {
+        fail("cannot write %s", path);
+        return;
+    }
+    for (u64 j = 0; j < count; ++j)
+    {
+        write_text(&out, j ? "," : "");
+        write_text(&out, names[j]);
+    }
+    write_text(&out, "\n");
+    for (u64 i = 0; i < rows; ++i)
+    {
+        for (u64 j = 0; j < count; ++j)
+        {
+            write_text(&out, j ? "," : "");
+            // a table is stored column after column
+            write_csv_number(&out, values[j]->values[column_of[j] * values[j]->rows + i], 17);
+        }
+        write_text(&out, "\n");
+    }
+    if (!end_file_writer(&out))
+    {
+        fail("cannot write %s", path);
+    }
+}
+
+inline void write_microclimate_folder(const ClimateValues *given, const Parameters *conditions, const char *folder,
+                                      Arena *arena)
+{
+    microclimate_from_values(given); // checked as a run reads them: nothing written that it refuses
+    check_parameter_values(conditions);
+    if (failed())
+    {
+        return;
+    }
+    // as read_microclimate_folder reads it: the numbers of the site, the depths (and the soil's
+    // hydraulics at each), a file for each table, and the hourly values in climate.csv
+    const char *const site_names[] = {"elevation_m", "ground_reflectivity", "diffuse_fraction"};
+    const char *names[3][64];
+    const ClimateValue *columns[3][64];
+    u64 counts[3] = {}, rows[3] = {1, 0, 0};
+    const u64 column_of[64] = {};
+    const char *const files[] = {"site.csv", "depths_cm.csv", "climate.csv"};
+    const ClimateValue *depths = climate_value(given, "depths_cm");
+    for (u64 v = 0; v < given->count && !failed(); ++v)
+    {
+        const ClimateValue *value = &given->values[v];
+        if (value->rows * value->columns == 0) // given empty: not given
+        {
+            continue;
+        }
+        if (is_climate_table(value->name)) // a column per node: its depth (cm), or in the pond its depth fraction
+        {
+            const char **node_names = push_array(arena, const char *, value->columns);
+            const ClimateValue **node_values = push_array(arena, const ClimateValue *, value->columns);
+            u64 *nodes = push_array(arena, u64, value->columns);
+            for (u64 j = 0; j < value->columns; ++j)
+            {
+                TextBuilder text = make_text_builder(arena);
+                if (same_text(value->name, "temperature_water_profile_C"))
+                {
+                    append_format(&text, "fraction_%s",
+                                  exact_number_text(value->columns > 1 ? j / (f64)(value->columns - 1) : 0.0).chars);
+                }
+                else
+                {
+                    append_format(&text, "%scm",
+                                  exact_number_text(depths && j < depths->rows ? depths->values[j] : (f64)j).chars);
+                }
+                node_names[j] = text.chars;
+                node_values[j] = value;
+                nodes[j] = j;
+            }
+            write_columns(path_in_folder(folder, table_file(value->name, arena), arena), node_names, node_values, nodes,
+                          value->columns, value->rows, arena);
+            continue;
+        }
+        const u64 f = name_in_list(value->name, site_names, array_count(site_names)) ? 0
+                      : same_text(value->name, "depths_cm") ||
+                              name_in_list(value->name, campbell_soil_names, array_count(campbell_soil_names))
+                          ? 1
+                          : 2;
+        names[f][counts[f]] = value->name;
+        columns[f][counts[f]++] = value;
+        rows[f] = value->rows;
+    }
+    for (u64 f = 0; f < array_count(files) && !failed(); ++f)
+    {
+        write_columns(path_in_folder(folder, files[f], arena), names[f], columns[f], column_of, counts[f], rows[f],
+                      arena);
+    }
+    const ClimateTableNames tables = climate_table_names();
+    for (u64 i = 0; i < tables.count && !failed(); ++i)
+    {
+        const ClimateValue *table = climate_value(given, tables.names[i]);
+        if (!table || table->rows * table->columns == 0)
+        {
+            remove(path_in_folder(folder, table_file(tables.names[i], arena), arena)); // none there: nothing to do
+        }
+    } // the conditions that differ from their defaults (the latitude, ...)
+    const char *path = path_in_folder(folder, folder_conditions_file, arena);
+    if (!failed() && !write_entire_file(path, describe_parameters(conditions, "environment", true, arena)))
+    {
+        fail("cannot write %s", path);
+    }
 }

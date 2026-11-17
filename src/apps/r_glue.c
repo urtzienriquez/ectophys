@@ -322,6 +322,19 @@ SEXP r_ectophys_model_run(SEXP run)
     return result;
 }
 
+/* the energy budget alone (run_deb): a run as give_run() takes it, its table the temperatures */
+SEXP r_ectophys_model_run_deb(SEXP run)
+{
+    SEXP holder;
+    EctophysCall *call = begin_call(&holder);
+    give_run(holder, call, run);
+    check(holder, ectophys_run_deb(call));
+    SEXP result = PROTECT(result_list(call));
+    end_call(holder);
+    UNPROTECT(2);
+    return result;
+}
+
 /* Many runs at once, on `threads` threads: runs is a list of runs as give_run() takes them; the
  * result is a list of the results, or of the error of each run that failed (a string). */
 SEXP r_ectophys_model_runs(SEXP runs, SEXP threads)
@@ -469,12 +482,24 @@ SEXP r_ectophys_check_values(SEXP kind, SEXP names, SEXP caller)
     return R_NilValue;
 }
 
-/* a file of "key = value" lines and [section] headers: list(section, key, value, selection), texts */
+/* a file of "key = value" lines: list(key, value), texts */
 SEXP r_ectophys_value_file(SEXP path)
 {
     SEXP holder;
     EctophysCall *call = begin_call(&holder);
     check(holder, ectophys_value_file(call, text_argument(holder, path)));
+    SEXP columns = PROTECT(result_columns(call));
+    end_call(holder);
+    UNPROTECT(2);
+    return columns;
+}
+
+/* a life cycle file: list(section, key, value, selection), texts */
+SEXP r_ectophys_life_cycle_rows(SEXP path)
+{
+    SEXP holder;
+    EctophysCall *call = begin_call(&holder);
+    check(holder, ectophys_life_cycle_rows(call, text_argument(holder, path)));
     SEXP columns = PROTECT(result_columns(call));
     end_call(holder);
     UNPROTECT(2);
