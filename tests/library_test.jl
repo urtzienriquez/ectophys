@@ -1,10 +1,12 @@
 # The C library (src/apps/ectophys.h) from Julia, with ccall and no package: a run of the default
 # frog from an environment CSV, compared with the command line's output of the same run; and an
-# error. Needs bin/libectophys.so and bin/ectophys (./build.sh library; ./build.sh):
+# error. Needs bin/libectophys.so (.dylib, .dll) and bin/ectophys (./build.sh library; ./build.sh):
 #   julia tests/library_test.jl
 
+using Libdl
+
 const root = normpath(joinpath(@__DIR__, ".."))
-const lib = joinpath(root, "bin", "libectophys.so")
+const lib = joinpath(root, "bin", "libectophys." * Libdl.dlext)
 
 # a CSV file of numbers as (names, columns); names in quotes or not, NA = NaN
 function read_csv(path)

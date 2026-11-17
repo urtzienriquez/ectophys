@@ -1,6 +1,6 @@
 # Regression tests: reruns every case of cases.R and compares with reference/.
 #   Rscript tests/run_tests.R
-# Outputs must agree to a relative tolerance of 1e-12 (a change of the code must not change
+# Outputs must agree to a relative tolerance of 1e-12 on Linux (a change of the code must not change
 # any result unless intended); the parameter table must be identical; behaviour that never
 # moves must give exactly the run without behaviour; food given hourly must follow its rule; a
 # missing value in a microclimate must be refused; the times of year-long runs are reported
@@ -11,7 +11,10 @@ source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
 source(file.path(test_dir, "cases.R"))
 reference <- readRDS(file.path(test_dir, "reference", "outputs.rds"))
 cases <- test_cases()
-tolerance <- 1e-12
+# the references are made on Linux (x86-64); another system's mathematical library rounds exp, pow
+# and log differently in their last digit, which the integrator's step control can carry further
+# (ECTOPHYS_TOLERANCE sets it)
+tolerance <- as.numeric(Sys.getenv("ECTOPHYS_TOLERANCE", if (Sys.info()[["sysname"]] == "Linux") "1e-12" else "1e-6"))
 failures <- character()
 compare <- function(name, new, old) {
   if (!identical(names(new), names(old))) return("different columns")

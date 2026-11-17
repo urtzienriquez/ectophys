@@ -87,7 +87,7 @@ Every file compiles on its own: it includes everything it uses. The command-line
 the C library are each built as one translation unit: `main.cpp` and `apps/ectophys.cpp` include
 `src/model.cpp`, which includes every module. A new module's `.cpp` is added there. R
 compiles `apps/ectophys.cpp` with `r_glue.c` (plain C, which sees only `ectophys.h`) into one shared
-object; Julia and the other languages call `bin/libectophys.so` through `ectophys.h`.
+object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll`) through `ectophys.h`.
 
 ### Adding a formulation
 

@@ -126,11 +126,14 @@ static const char *path_in_folder(const char *folder, const char *file, Arena *a
     return path.chars;
 }
 
-// a path given in a file: relative to that file's folder (an absolute path as it is), in the arena
+// a path given in a file: relative to that file's folder (an absolute path, also a Windows one such
+// as C:/..., as it is), in the arena; either slash separates the folders
 static const char *path_beside(const char *file_path, const char *path, Arena *arena)
 {
-    const char *slash = strrchr(file_path, '/');
-    if (path[0] == '/' || !slash)
+    const char *slash = strrchr(file_path, '/'), *backslash = strrchr(file_path, '\\');
+    slash = backslash && (!slash || backslash > slash) ? backslash : slash;
+    const bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
+    if (absolute || !slash)
     {
         return path;
     }

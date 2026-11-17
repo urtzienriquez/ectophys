@@ -74,7 +74,7 @@ The model is plain C++17 with no dependencies.
   (`?run_model`), with DataFrames; it compiles the model the first time, into `.julia_cache/`,
   and again only when a file in `src/` changes. Runs from a table; a microclimate is given as
   its values by name (no NicheMapR conversion in Julia).
-- Other languages: `./build.sh library` makes `bin/libectophys.so`, the model as a C library
+- Other languages: `./build.sh library` makes `bin/libectophys.so` (`.dylib` on macOS, `.dll` on Windows), the model as a C library
   (`src/apps/ectophys.h`), which Julia calls with `ccall` (`tests/library_test.jl` uses it
   directly), Python with `ctypes`, and C or C++ directly.
 

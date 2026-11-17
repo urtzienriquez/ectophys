@@ -4,7 +4,7 @@
 # each build is one call of the compiler. The C library (src/apps/ectophys.cpp, for R, Julia,
 # Python, ...) is one too; R compiles its own, with its interface src/apps/r_glue.c.
 #   ./build.sh              bin/ectophys
-#   ./build.sh library      bin/libectophys.so, the model as a C library (src/apps/ectophys.h)
+#   ./build.sh library      bin/libectophys.so (.dylib, .dll), the model as a C library (src/apps/ectophys.h)
 #   ./build.sh profiler     bin/ectophys_profile, which reports where the time goes (src/base/profiler.h)
 #   ./build.sh debug        bin/ectophys_debug: unoptimised, with the asserts and the address and
 #                           undefined-behaviour sanitizers, which also see inside the arenas
@@ -30,6 +30,15 @@ cd "$(dirname "$0")"
 CXX=${CXX:-g++}
 CC=${CC:-gcc}
 FLAGS="-std=c++17 -Wall -Wextra -pthread" # -pthread: the threads of many runs at once
+# the system's names (a library is .so, .dylib or .dll; a program .exe on Windows) and its sanitizers
+# (MinGW has none; there the runtime is linked in, so R and Julia load the library without it)
+SANITIZE="-fsanitize=address,undefined"
+EXE=
+case "$(uname -s)" in
+Darwin) LIBRARY=bin/libectophys.dylib ;;
+MINGW* | MSYS* | CYGWIN*) LIBRARY=bin/libectophys.dll EXE=.exe SANITIZE= FLAGS="$FLAGS -static" ;;
+*) LIBRARY=bin/libectophys.so ;;
+esac
 
 build() # target, then the flags of its build
 {
@@ -44,22 +53,22 @@ build() # target, then the flags of its build
 }
 
 case "${1:-release}" in
-release) build bin/ectophys -O3 -DNDEBUG src/apps/main.cpp ;;
-library) build bin/libectophys.so -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden src/apps/ectophys.cpp ;;
-profiler) build bin/ectophys_profile -O3 -DNDEBUG -DECTOPHYS_PROFILER=1 src/apps/main.cpp ;;
-debug) build bin/ectophys_debug -O0 -g -fsanitize=address,undefined src/apps/main.cpp ;;
+release) build bin/ectophys$EXE -O3 -DNDEBUG src/apps/main.cpp ;;
+library) build $LIBRARY -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden src/apps/ectophys.cpp ;;
+profiler) build bin/ectophys_profile$EXE -O3 -DNDEBUG -DECTOPHYS_PROFILER=1 src/apps/main.cpp ;;
+debug) build bin/ectophys_debug$EXE -O0 -g $SANITIZE src/apps/main.cpp ;;
 library_test)
-    build bin/ectophys -O3 -DNDEBUG src/apps/main.cpp
+    build bin/ectophys$EXE -O3 -DNDEBUG src/apps/main.cpp
     mkdir -p bin
-    sanitize="-O0 -g -fsanitize=address,undefined"
-    echo "$CXX $FLAGS $sanitize src/apps/ectophys.cpp + $CC tests/library_test.c -o bin/library_test"
+    sanitize="-O0 -g $SANITIZE"
+    echo "$CXX $FLAGS $sanitize src/apps/ectophys.cpp + $CC tests/library_test.c -o bin/library_test$EXE"
     $CXX $FLAGS $sanitize -c src/apps/ectophys.cpp -o bin/library_test_ectophys.o
     $CC -std=c11 -Wall -Wextra $sanitize -c tests/library_test.c -o bin/library_test.o
-    $CXX -pthread $sanitize bin/library_test.o bin/library_test_ectophys.o -o bin/library_test
+    $CXX $FLAGS $sanitize bin/library_test.o bin/library_test_ectophys.o -o bin/library_test$EXE
     rm -f bin/library_test.o bin/library_test_ectophys.o
     output=$(mktemp -d)
-    bin/library_test tests/data/madison_year_open.csv "$output/library.csv"
-    bin/ectophys - tests/data/madison_year_open.csv "$output/program.csv" 2>/dev/null
+    bin/library_test$EXE tests/data/madison_year_open.csv "$output/library.csv"
+    bin/ectophys$EXE - tests/data/madison_year_open.csv "$output/program.csv" 2>/dev/null
     if cmp -s "$output/library.csv" "$output/program.csv"; then
         echo "library: its run is the command line's, byte for byte"
         rm -rf "$output"
@@ -96,7 +105,7 @@ fit) build bin/vapour_pressure_fit -O3 -DNDEBUG -Wno-unused-function tools/vapou
 repetition) build bin/repetition_test -O3 -DNDEBUG -Wno-unused-function tools/repetition_test.cpp ;; # some functions of base/
 stress) build bin/stress_test -O3 -DNDEBUG -Wno-unused-function tools/stress_test.cpp ;;
 clean)
-    rm -f bin/ectophys bin/libectophys.so bin/library_test bin/ectophys_profile bin/ectophys_debug \
+    rm -f bin/ectophys$EXE $LIBRARY bin/library_test$EXE bin/ectophys_profile$EXE bin/ectophys_debug$EXE \
         bin/vapour_pressure_fit bin/repetition_test bin/stress_test bin/ectophys_*.tar.gz
     rm -rf .r_cache .julia_cache
     ;;

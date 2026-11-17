@@ -160,10 +160,10 @@ load_ectophys <- function(force = FALSE) {
 
 #' The command-line program
 #'
-#' The path of the command-line program (bin/ectophys), for use outside R.
+#' The path of the command-line program (bin/ectophys, ectophys.exe on Windows), for use outside R.
 #' @return the path.
 #' @export
-ectophys_executable <- function() file.path(ectophys_dir(), "bin", "ectophys")
+ectophys_executable <- function() file.path(ectophys_dir(), "bin", paste0("ectophys", if (.Platform$OS.type == "windows") ".exe"))
 #' Build the command-line program
 #'
 #' Builds bin/ectophys with build.sh (when a source is newer than the program).

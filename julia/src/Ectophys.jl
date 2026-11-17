@@ -59,7 +59,8 @@ function library()
         foreach(f -> rm(joinpath(cache, f)), readdir(cache))
         building = path * ".part"  # renamed when complete: another process never loads half a build
         compiler = get(ENV, "CXX", "g++")
-        run(`$compiler -std=c++17 -Wall -Wextra -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden
+        static = Sys.iswindows() ? `-static` : `` # MinGW's runtime linked in: the DLL loads alone
+        run(`$compiler -std=c++17 -Wall -Wextra -O3 -DNDEBUG -fPIC -shared -fvisibility=hidden $static
              $(joinpath(root, "src", "apps", "ectophys.cpp")) -o $building`)
         mv(building, path)
     end

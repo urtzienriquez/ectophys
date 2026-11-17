@@ -28,11 +28,16 @@
 #include <stdint.h>
 
 /* every function of the interface: with C's names (no C++ name mangling), and shown by the
- * shared library (built with -fvisibility=hidden) */
-#ifdef __cplusplus
-#define ECTOPHYS_API extern "C" __attribute__((visibility("default")))
+ * shared library (built with -fvisibility=hidden; a Windows DLL shows every function) */
+#if defined(_WIN32)
+#define ECTOPHYS_VISIBLE
 #else
-#define ECTOPHYS_API __attribute__((visibility("default")))
+#define ECTOPHYS_VISIBLE __attribute__((visibility("default")))
+#endif
+#ifdef __cplusplus
+#define ECTOPHYS_API extern "C" ECTOPHYS_VISIBLE
+#else
+#define ECTOPHYS_API ECTOPHYS_VISIBLE
 #endif
 
 typedef struct EctophysCall EctophysCall;
