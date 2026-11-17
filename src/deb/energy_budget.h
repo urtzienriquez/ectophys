@@ -13,20 +13,38 @@
 //     times L^3 (finite at L = 0):
 //     p_C = E [E_m] v L^2 (g + (L + L_T) / L_m) / (E + g [E_m] L^3)
 //   Eq. 2.17:  p_S = [p_M] L^3 + {p_T} L^2
-//   Eq. 2.19:  p_J = k_J min(E_H, E_H^p)  (printed k_J E_H)
+//   Eq. 2.19:  p_J = k_J E_H, and k_J E_H^p after puberty (evaluated with E_H at least 0)
 //   Eq. 2.6:   dE/dt = p_A - p_C
 //   Eq. 2.21:  dV/dt = (kappa p_C - p_S) / [E_G]  (the kappa rule behind the printed r)
 //   Eq. 2.18:  dE_H/dt = (1 - kappa) p_C - p_J  while E_H < E_H^p
 //   after puberty (Eq. 2.56): dE_R/dt = kappa_R p_R, emptied in clutches of E_0 per egg
-// Starvation (kappa p_C < p_S): the deficit is paid from E_R, then by burning structure
-// (dV/dt = -deficit / (mu_V M_V)); death when e < 0.1.
-// Ageing, Eq. 6.2 (r = dV/dt / V), dS/dt = -h S (section 6.1):
+// Starvation (kappa p_C < p_S, or (1 - kappa) p_C < p_J): an adult pays the deficits from E_R, then from
+// the batch buffer E_B, somatic maintenance first; somatic maintenance the buffers cannot pay is paid by
+// burning structure (dV/dt = -deficit / (mu_V M_V)), maturity maintenance is not paid (Kooijman 2010,
+// sections 2.5.3, 4.1.4); a juvenile burns structure, and its maturity falls; death when e < 0.1.
+// Ageing, Eq. 6.2 (r = dV/dt / V), dS/dt = -h S (section 6.1), from fertilisation (q = h = 0, S = 1 at
+// age 0, as the book after Eq. 6.2; from L = 1e-4 L_m, as DEBtool's get_tm, whose S_b is below 1):
 //   dq/dt = (q L^3 / L_m^3 s_G + h_a) e (v / L - r) - r q;  dh/dt = q - r h
 // with h_a c_T^2 and other rates times c_T (as DEBtool); in physiological time, c the mean c_T:
 //   dq/d tau = (q (L / L_m)^3 s_G + h_a c^2) e (v / L - r) - r q,
 //   dh/d tau = q / c - r h,  dS/d tau = -h S / c   (q in 1/d2, h in 1/d of real time)
-// Stomach (after NicheMapR's gut model): eats {p_Xm} f L^2 into capacity [E_sm] L^3, emptied at
-// {p_Am} L^2 / kappa_X; p_A = {p_Am} L^2 while it holds food. Exact over a step.
+// Stomach (feeding = stomach; Kooijman 2010, section 7.3.1, Eq. 7.66), in energy (E_s = mu_X M_s,
+// [E_sm] = mu_X [M_sm], mu_X {J_XAm} = {p_Am} / kappa_X), as printed:
+//   dM_s/dt = {J_XAm} V^(2/3) (f - M_s / ([M_sm] V))
+// evaluated: it empties in proportion to its content, the food that leaves it is assimilated, and
+// it is fed while foraging at the meal rate {p_Xm} f L^2:
+//   dE_s/dt = {p_Xm} f L^2 - E_s / t_s,  t_s = [E_sm] L kappa_X / {p_Am},  p_A = kappa_X E_s / t_s
+// at most up to its capacity [E_sm] L^3, where it takes in only what it empties (p_A = {p_Am} L^2).
+// Animals that feed in meals eat faster than the mean maximum {p_Am} / kappa_X, which the mean
+// ingestion keeps (section 7.3.1, "not the one during feeding"); the book gives no meal rate:
+// {p_Xm} defaults to NicheMapR's 10 {p_Am} / kappa_X. With {p_Xm} = {p_Am} / kappa_X and constant
+// food E_s tends to f [E_sm] L^3, where p_A = {p_Am} f L^2, as without a stomach. Exact over a step.
+// Feeding in meals: it stops foraging when the stomach holds del_s1 of its capacity and starts again
+// below del_s0 (the book's fractions of M_s* = f [M_sm] V, taken at f = 1: the f of the hour depends
+// on the place, and in a place without food it is 0).
+// NicheMapR's stomach (feeding = stomach_nichemapr), for comparisons with it: the same meal rate,
+// capacity and satiation, but it empties at the full rate {p_Am} L^2 / kappa_X while it holds food,
+// p_A = {p_Am} L^2 (and, empty, kappa_X times what is eaten). Exact over a step.
 //
 // romoli (Romoli et al. 2025, Ecol. Model. 501: 110936): {p_T} kept. Climax (deb_E_Hc <= E_H <
 // E_Hj): p_A = 0, structure recycled so E / V is constant, p_G = kappa p_C - p_S (Eqs. 1-4):
@@ -37,7 +55,9 @@
 //   kappa(T) = 1 / (1 + (1 - kappa) / kappa exp(-b_N (T_ref - T) / T_ref))
 // used in g and L_m; c_T is their Eq. 5 (T_AL = T_AH = 0).
 //
-// Zoom (deb_zoom): {p_Am}, {p_Xm} times z, maturity levels times z^3, a given E_0 times z^4.
+// Zoom (deb_zoom; Kooijman 2010, section 8.2): {p_Am}, {p_Xm} and K times z (K in
+// functional_response), maturity levels times z^3, a given E_0 times z^4; [E_sm] is intensive (the
+// stomach's capacity is proportional to the body volume, section 7.3.1).
 //
 // c_T, T in K (Kooijman 2010, Eqs. 1.2-1.3; Sharpe and DeMichele 1977), s' = 1 / s:
 //   tempcorr_old: c_T = exp(T_A / T_ref - T_A / T) s'(T_ref) / s'(T),
@@ -73,6 +93,7 @@ struct DebState
     f64 clutches_at_season_open; // clutches_laid when the season last opened
     f64 reproduction_released_J; // released since the start (deb_reproduction continuous)
     bool starved;                // e fell below 0.1
+    bool satiated;               // the stomach: not foraging until it holds less than del_s0 of its capacity
     // reproduction.h: season (season_opened_day: the day a calendar start opened it, else 0),
     // mean body temperature of the cues, batch buffer E_B, pregnancy (litter energy, number of
     // young, and one young's E, L, E_H)
@@ -90,11 +111,8 @@ struct DebState
 
 static DebState default_deb_state()
 {
-    DebState state = {};
+    DebState state = {}; // the season is set at its first update, its fraction by initial_deb_state
     state.survival = 1.0;
-    state.in_season = true;
-    state.temperature_mean_C = NAN;
-    state.season_fraction = 1.0;
     return state;
 }
 
@@ -109,6 +127,7 @@ struct DebFlows
     f64 maturity_maintenance_J; // p_J
     f64 growth_J;               // [E_G] dV (when growing)
     f64 allocation_J;           // (1 - kappa) p_C - p_J, to maturation or the buffer
+    f64 recycling_J;            // romoli climax: kappa_V [E_G] p_L, structure recycled into the reserve
     f64 reserve_change_J;       // d(E + E_R)
     f64 structure_change_cm3;   // dV
     MassFluxes mass;            // food, faeces, minerals, heat
@@ -120,48 +139,25 @@ struct DebMasses
     f64 structure_g, reserve_g, reproduction_g, stomach_g, total_g;
 };
 
-// f = deb_f X / (X + deb_K) (Holling type II)
+// f = deb_f X / (X + z K) (Holling type II); K of the parameters (each stage and period its own) times
+// the zoom factor z, as {p_Am} (Kooijman 2010, section 8.2: K = {J_XAm} / {F_m})
 static f64 functional_response(const Parameters *pars, f64 food_density)
 {
-    return isinf(food_density) ? pars->deb_f : pars->deb_f * food_density / (food_density + pars->deb_K);
+    return isinf(food_density) ? pars->deb_f
+                               : pars->deb_f * food_density / (food_density + pars->deb_zoom * pars->deb_K);
 }
 
-#define DEB_MODEL_VALUES(X) X(DebModel, std) X(DebModel, romoli) // deb_model (the setting deb)
-enum DebModel : u32
-{
-    DEB_MODEL_VALUES(OPTION_VALUE) DebModel_count
-};
-const char *const deb_model_names[] = {DEB_MODEL_VALUES(OPTION_NAME)};
-#define AGEING_DEATH_VALUES(X) X(AgeingDeath, none) X(AgeingDeath, median) // deb_ageing_death
-enum AgeingDeath : u32
-{
-    AGEING_DEATH_VALUES(OPTION_VALUE) AgeingDeath_count
-};
-const char *const ageing_death_names[] = {AGEING_DEATH_VALUES(OPTION_NAME)};
-#define TEMPERATURE_CORRECTION_VALUES(X) X(TemperatureCorrection, tempcorr) X(TemperatureCorrection, tempcorr_old)
-enum TemperatureCorrection : u32 // deb_c_T
-{
-    TEMPERATURE_CORRECTION_VALUES(OPTION_VALUE) TemperatureCorrection_count
-};
-const char *const temperature_correction_names[] = {TEMPERATURE_CORRECTION_VALUES(OPTION_NAME)};
-#define DEB_START_VALUES(X) X(DebStart, egg) X(DebStart, birth) X(DebStart, puberty) X(DebStart, given) // deb_start
-enum DebStart : u32
-{
-    DEB_START_VALUES(OPTION_VALUE) DebStart_count
-};
-const char *const deb_start_names[] = {DEB_START_VALUES(OPTION_NAME)};
-
-// The batch filling over a step (reproduction.h); step_d in physiological days.
+// The batch filling over a step (reproduction.h).
 struct BatchFilling
 {
     bool on;
-    f64 season_fraction, step_d;
+    f64 season_fraction; // read only when on
 };
 
-const BatchFilling no_batch_filling = {}; // off (its other fields are read only when on)
+const BatchFilling no_batch_filling = {}; // off
 
 // kappa, g and L_m over a step (romoli: kappa(T) from birth to the end of the climax)
-struct Allocation
+struct AllocationRule
 {
     f64 kappa, investment_ratio, length_max_cm;
     bool climax;
@@ -179,12 +175,16 @@ struct EnergyBudget
     f64 egg_reserve_J;        // E_0
     bool tempcorr_old;        // deb_c_T = tempcorr_old
     AgeingDeath ageing_death; // deb_ageing_death
-    DebModel model;           // the setting deb
-    Allocation standard;      // kappa, g and L_m of the parameters
+    DebStart start;           // deb_start
+    DebModel model;           // the setting deb (not none: with a budget)
+    Feeding feeding;          // the setting feeding
+    AllocationRule standard;  // kappa, g and L_m of the parameters
     ReproductionRules reproduction;
 };
+// kappa, g and L_m at a maturity and a temperature (romoli: kappa(T), and the climax, which does not feed)
+static AllocationRule make_allocation_rule(const EnergyBudget *budget, f64 maturity_J, f64 temperature_C);
 
-static EnergyBudget make_energy_budget(const Parameters *unzoomed);
+static EnergyBudget make_energy_budget(const Parameters *unzoomed, const ModelOptions *opts); // opts: prepared
 
 static f64 temperature_correction(const EnergyBudget *budget, f64 temperature_C); // c_T
 // the initial state of deb_start
@@ -230,7 +230,7 @@ static bool is_viviparous(const EnergyBudget *budget)
 {
     return budget->reproduction.mode == ReproductionMode_viviparous;
 }
-static bool continuous_reproduction(const EnergyBudget *budget)
+static bool reproduces_continuously(const EnergyBudget *budget)
 {
     return budget->reproduction.continuous;
 }
@@ -240,16 +240,19 @@ static bool died_of_ageing(const EnergyBudget *budget, const DebState *state)
 {
     return budget->ageing_death == AgeingDeath_median && state->survival < 0.5;
 }
-// With the stomach (deb_gut): filled to deb_stomach_satiation of its room, E_sm L^3 (pars: the
-// shared parameters); a satiated animal does not forage.
-static bool is_satiated(const Parameters *pars, const EnergyBudget *budget, const DebState *state)
+// Why the budget stops a run now: "starvation", "ageing", or 0 (it goes on, or there is no budget).
+static const char *budget_stop_reason(const EnergyBudget *budget, const DebState *state)
 {
-    if (!budget || !pars->deb_gut)
+    if (!budget)
     {
-        return false;
+        return 0;
     }
-    const f64 volume = state->length_cm * state->length_cm * state->length_cm;
-    return state->stomach_J >= pars->deb_stomach_satiation * pars->deb_E_sm * volume;
+    return state->starved ? "starvation" : died_of_ageing(budget, state) ? "ageing" : 0;
+}
+// With a stomach, between meals (DebState satiated): a satiated animal does not forage.
+static bool is_satiated(const EnergyBudget *budget, const DebState *state)
+{
+    return budget && budget->feeding != Feeding_direct && state->satiated;
 }
 // A viviparous embryo develops in its mother, at her body temperature.
 static bool carried_by_mother(const EnergyBudget *budget, const DebState *state)

@@ -56,12 +56,12 @@ if (!all(vapply(common, function(k) identical(plain[[k]], still[[k]]), TRUE))) {
   failures["never_moves"] <- "behaviour that never moves differs from the run without behaviour"
 }
 # a male from an Add-my-Pet entry with z_m (amp_parameters): {p_Am} = z_m [p_M] / kappa,
-# {p_Xm} times z_m / z, the puberty threshold E_Hpm and the buffer released continuously
+# the puberty threshold E_Hpm and the buffer released continuously
 entry <- list(z = 2, z.m = 1.5, p.M = 20, kap = 0.8, E.Hp = 1000, E.Hpm = 600)
 female <- amp_parameters(entry, base = "newt")
 male <- amp_parameters(entry, base = "newt", sex = "male")
-male_ok <- isTRUE(all.equal(c(female$deb_p_Am, male$deb_p_Am, male$deb_p_Xm / female$deb_p_Xm, male$deb_E_Hp),
-                            c(50, 37.5, 0.75, 600))) && male$deb_reproduction == "continuous"
+male_ok <- isTRUE(all.equal(c(female$deb_p_Am, male$deb_p_Am, male$deb_E_Hp), c(50, 37.5, 600))) &&
+  male$deb_reproduction == "continuous"
 if (!male_ok) failures["male"] <- "amp_parameters(sex = \"male\") does not give the male"
 # food given hourly goes, under its name, to the model, which takes that of the kind of place
 # before deb_X (food_density): an hourly deb_X_surface equal to the constant deb_X gives the
@@ -81,13 +81,51 @@ holed_case$microclimate$open_temperature_air_C[10] <- NA
 holed_ok <- grepl("must be a finite number", tryCatch({run_case(holed_case); ""}, error = conditionMessage))
 if (!holed_ok) failures["missing_value"] <- "a missing value in a microclimate is not refused"
 # values the model refuses rather than run with: a fraction above 1, a key repeated in a file, a
-# value of a microclimate given with a table, an impossible food density of a place
+# value of a microclimate given with a table, an impossible food density of a place, a shade
+# limit out of order in an hour, a Campbell soil without pores or with b = 0, days without end,
+# a period given twice in a life cycle file, a period's hours other than 0 or 1, a continuous
+# release with a batch buffer, a negative skin resistance, oxygen extraction above 100%, a
+# table's cover transmissivity below 0, a table's soil without pores, a day of the year or an
+# hour out of range, a negative dew drinking time, text in a column of numbers, a missing body
+# mass, a decision to explain with an impossible hydration, an unknown value of the moment or an
+# energy budget, and the core from the skin of an animal with limbs
 refused <- function(expr) inherits(tryCatch({ force(expr); NULL }, error = function(e) e), "error")
 week <- read_environment("madison_year_open.csv")[1:48, ]
 checks_ok <- refused(run_model(model_environment(week), model_parameters(skin_wet_fraction = 3), model_settings())) &&
   refused(model_parameters({ file <- tempfile(); writeLines(c("standard_mass_g = 5", "standard_mass_g = 6"), file); file })) &&
   refused(run_model(model_environment(week, solar_diffuse_fraction = 0.3), model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(week, deb_X_surface = -5), model_parameters(), model_settings()))
+  refused(run_model(model_environment(week, deb_X_surface = -5), model_parameters(), model_settings())) &&
+  refused({ bad <- still_case; bad$microclimate$shade_max_percent[5] <- -5; run_case(bad) }) &&
+  refused(run_model(model_environment(week), model_parameters(soil_campbell_b = 0), model_settings())) &&
+  refused(run_model(model_environment(week), model_parameters(soil_bulk_density_Mg_m3 = 3), model_settings())) &&
+  refused(run_model(model_environment(week), model_life_cycle(model_parameters(),
+                                                periods = list(a = model_period(list(shade_percent = 10), days = "1-inf"))),
+                    model_settings())) &&
+  refused(model_life_cycle({ file <- tempfile(); writeLines(c("[period a]", "days = 1-10", "[period a]", "days = 20"), file); file })) &&
+  refused(run_model(model_environment(week), model_life_cycle(model_parameters(),
+                                                periods = list(a = model_period(list(shade_percent = 10), hours = c(TRUE, NA, rep(FALSE, 46))))),
+                    model_settings())) &&
+  refused(run_model(model_environment(week), model_parameters("newt"),
+                    model_settings(deb = "std", deb_batch = "pecquerie", deb_lambda = 0.5, deb_reproduction = "continuous"))) &&
+  refused(run_model(model_environment(week), model_parameters(skin_resistance_s_m = -40), model_settings())) &&
+  refused(run_model(model_environment(week), model_parameters(oxygen_extraction_percent = 400), model_settings())) &&
+  refused(run_model(model_environment(transform(week, cover_fraction = 1, cover_transmissivity = -0.5)),
+                    model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(transform(week, soil_bulk_density_Mg_m3 = 3)), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(transform(week, day_of_year = 400)), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(transform(week, hour = 24)), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(week, drinking_dew_h = -5), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(transform(week, wind_speed_m_s = "calm")), model_parameters(), model_settings())) &&
+  refused(body_geometry(model_parameters(), c(5, NA))) &&
+  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters("lizard"), model_settings(regulation = "temperature"), list())),
+                                         still_case$microclimate, c(day_of_year = "180", hour = "12", temperature_core_C = "30", hydration = "-1"))) &&
+  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters("lizard"), model_settings(regulation = "temperature"), list())),
+                                         still_case$microclimate, c(day_of_year = "180", hour = "12", temperature_core_C = "30", hydratoin = "0.7"))) &&
+  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters("lizard"), model_settings(regulation = "temperature", deb = "std"), list())),
+                                         still_case$microclimate, c(day_of_year = "180", hour = "12", temperature_core_C = "30"))) &&
+  refused(core_from_skin(model_environment(transform(week, temperature_skin_C = temperature_air_C + 2)),
+                         model_parameters(appendages = "limbs", appendage_area_fraction = 0.3, appendage_mass_fraction = 0.2,
+                                          appendage_diameter_m = 0.01), model_settings()))
 if (!checks_ok) failures["checks"] <- "an impossible value was not refused"
 table_ok <- identical(model_values(), readRDS(file.path(test_dir, "reference", "parameter_table.rds")))
 if (!table_ok) failures["parameter_table"] <- "parameter table differs"

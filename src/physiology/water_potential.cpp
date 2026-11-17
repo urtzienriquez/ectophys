@@ -21,9 +21,9 @@ static f64 water_potential(const Parameters *pars, const ModelOptions *opts, f64
     const f64 percent = minimum(hydration * 100.0, 100.0);
     f64 suction_bars = 0.0;
     f64 power = 1.0;
-    for (u64 coefficient_index = 0; coefficient_index < pars->water_potential_polynomial.count; ++coefficient_index)
+    for (u64 coefficient_index = 0; coefficient_index < pars->water_potential_polynomial_bar.count; ++coefficient_index)
     {
-        f64 coefficient = pars->water_potential_polynomial.values[coefficient_index];
+        f64 coefficient = pars->water_potential_polynomial_bar.values[coefficient_index];
         suction_bars += coefficient * power;
         power *= percent;
     }

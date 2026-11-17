@@ -9,14 +9,11 @@
 
 static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g)
 {
-    if (temperature_core_C < 0.0)
-    {
-        return 0.0001; // too cold: minimal metabolism
-    }
     const f64 temperature = minimum(maximum(temperature_core_C, 1.0), 50.0);
     // Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W)
-    return (20.1 / 3600.0) * power_of_ten(pars->metabolic_temperature_coefficient * temperature) *
-           pars->metabolic_coefficient * pow(body_mass_g, pars->metabolic_mass_exponent);
+    return (joules_per_millilitre_oxygen / 3600.0) *
+           power_of_ten(pars->metabolic_temperature_coefficient_per_C * temperature) *
+           pars->metabolic_coefficient_ml_h * pow(body_mass_g, pars->metabolic_mass_exponent);
 }
 
 // vapour pressure at or above the air pressure: the air would be all vapour (cold)
@@ -45,9 +42,9 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     f64 lung_temperature = minimum(maximum(temperature_core_C, 0.01), 50.0);
     const f64 lung_kelvin = celsius_to_kelvin(lung_temperature);
 
-    // V_O2 = M / 20.1 J/ml at STP (L/s)
-    const f64 oxygen_stp = metabolism_W / 20.1 / 1000.0;
-    // V = V_O2 (P_std / P) (T_lung / 273.15)
+    // V_O2 = M / (20.1 J/ml) at STP (L/s)
+    const f64 oxygen_stp = metabolism_W / joules_per_millilitre_oxygen / 1000.0;
+    // V = V_O2 (P_std f_O2 / 273.15) (T_lung / (P f_O2)), with the partial pressures of oxygen (NicheMapR)
     const f64 oxygen_volume = (oxygen_stp * standard_pressure * oxygen_fraction / kelvin_offset) *
                               (lung_kelvin / (pressure * oxygen_fraction));
     // n_O2 = P V / (R T_lung)  (mol/s)

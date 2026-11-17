@@ -2,6 +2,7 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -62,9 +63,17 @@ static BodyState parse_body_state(const char *text)
         fail("body_states: the name of %s is longer than %d characters", text, (s32)max_name_size - 1);
         return {};
     }
-    if (strchr(state.name, '='))
+    // a name is a word: a letter, then letters, digits and _
+    bool is_word = isalpha((u8)state.name[0]) != 0;
+    for (const char *c = state.name; is_word && *c; ++c)
     {
-        fail("body_states: %s must start with the name of the state", text);
+        is_word = isalnum((u8)*c) || *c == '_';
+    }
+    if (!is_word)
+    {
+        fail("body_states: %s must start with the name of the state, a word of letters, digits and _ "
+             "(the first a letter)",
+             text);
         return {};
     }
     for (u64 word_index = 1; word_index < word_count; ++word_index)
@@ -173,7 +182,7 @@ static BodyState parse_body_state(const char *text)
     return state;
 }
 
-static u64 read_body_states(const Parameters *pars, BodyState *states, u64 *usual_index, u64 *pressed_index)
+static u64 read_body_states(const Parameters *pars, BodyState *states, u64 *default_index, u64 *pressed_index)
 {
     u64 count = 0;
     // usual, those of body_states, and pressed (contact x 1.2, NicheMapR) unless defined
@@ -221,14 +230,14 @@ static u64 read_body_states(const Parameters *pars, BodyState *states, u64 *usua
         pressed.contact = 1.2;
         states[count++] = pressed;
     }
-    *usual_index = count;
+    *default_index = count;
     LongText names = {};
     u64 used = 0;
     for (u64 i = 0; i < count; ++i)
     {
         if (same_text(states[i].name, pars->body_state))
         {
-            *usual_index = i;
+            *default_index = i;
         }
         if (used < sizeof(names.chars))
         {
@@ -236,7 +245,7 @@ static u64 read_body_states(const Parameters *pars, BodyState *states, u64 *usua
                 snprintf(names.chars + used, sizeof(names.chars) - used, "%s%s", i ? ", " : "", states[i].name), 0);
         }
     }
-    if (*usual_index == count)
+    if (*default_index == count)
     {
         fail("body_state: %s is not one of the body states (%s)", pars->body_state, names.chars);
         return 0;

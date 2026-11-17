@@ -32,11 +32,26 @@ struct ShortText
     char chars[32];
 };
 
-// 10 significant digits (%.10g)
+// 10 significant digits (%.10g): a result shown
 static ShortText number_text(f64 value)
 {
     ShortText text = {};
     snprintf(text.chars, sizeof(text.chars), "%.10g", value);
+    return text;
+}
+
+// the shortest text that reads back as the same number (%.15g to %.17g): a value given back
+static ShortText exact_number_text(f64 value)
+{
+    ShortText text = {};
+    for (s32 digits = 15; digits <= 17; ++digits)
+    {
+        snprintf(text.chars, sizeof(text.chars), "%.*g", digits, value);
+        if (strtod(text.chars, 0) == value)
+        {
+            break;
+        }
+    }
     return text;
 }
 

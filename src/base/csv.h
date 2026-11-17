@@ -21,7 +21,8 @@
 struct NamedColumn
 {
     const char *name;
-    F64List list; // its values, one per row
+    F64List list;     // its values, one per row
+    const char *text; // of a CSV file: its first field that is not a number (its values NaN), or 0
 };
 struct NamedColumns
 {
@@ -44,12 +45,10 @@ static const NamedColumn *given_column(const NamedColumns *given, const char *na
 // name must outlive the columns)
 static NamedColumn *named_column(NamedColumns *given, const char *name)
 {
-    for (u64 i = 0; i < given->count; ++i)
+    NamedColumn *found = (NamedColumn *)given_column(given, name);
+    if (found)
     {
-        if (same_text(given->columns[i].name, name))
-        {
-            return &given->columns[i];
-        }
+        return found;
     }
     if (given->count == array_count(given->columns))
     {
@@ -62,11 +61,11 @@ static NamedColumn *named_column(NamedColumns *given, const char *name)
     return column;
 }
 
-// The numeric columns of a CSV file (a header of names, then rows of numbers; NA, NaN and Inf
-// allowed, a missing trailing field NA), in the arena: in one block, column after column, each
-// as long as the rows, so that the columns of a file are also its table (a column per node).
-// The file's text is read into memory of its own, given back once its numbers are read. `what`
-// names the file in the errors.
+// The columns of a CSV file (a header of names, then rows of numbers; NA, NaN and Inf allowed, a
+// missing trailing field NA; a column of text is kept as text, NamedColumn::text), in the arena: in one block, column
+// after column, each as long as the rows, so that the columns of a file are also its table (a column per node). The
+// file's text is read into memory of its own, given back once its numbers are read. `what` names the file in the
+// errors.
 static NamedColumns read_csv_columns(const char *csv_path, const char *what, Arena *arena);
 
 // text without its quotes and its leading and trailing spaces, tabs and line ends, in place
@@ -116,33 +115,34 @@ static TextList split_csv_line(const char *line, Arena *arena)
     return items;
 }
 
-static f64 csv_value(const char *text)
+// the number of a cleaned field; false for text that is not a number
+static bool csv_value(const char *text, f64 *number)
 {
-    if (!text[0] || same_text(text, "NA") || same_text(text, "NaN") || same_text(text, "nan"))
+    *number = NAN;
+    if (is_missing_text(text))
     {
-        return NAN;
+        return true;
     }
-    if (same_text(text, "Inf") || same_text(text, "inf"))
+    // a logical, as R writes it (write.csv): 1 or 0
+    if (same_text(text, "TRUE") || same_text(text, "FALSE"))
     {
-        return INFINITY;
-    }
-    if (same_text(text, "-Inf") || same_text(text, "-inf"))
-    {
-        return -INFINITY;
+        *number = same_text(text, "TRUE") ? 1.0 : 0.0;
+        return true;
     }
     u64 used = 0;
     f64 value = 0.0;
     if (!read_number(text, &value, &used) || used != strlen(text))
     {
-        fail("bad number in environment: %s", text);
-        return {};
+        return false;
     }
-    return value;
+    *number = value;
+    return true;
 }
 
-// the value of the field [begin, end): a plain number read directly; anything else (NA, Inf,
-// quotes, spaces) cleaned in a copy and read by csv_value
-static f64 read_csv_field(const char *begin, const char *end)
+// the value of the field [begin, end) of a column: a plain number read directly; anything else
+// (NA, Inf, quotes, spaces) cleaned in a copy and read by csv_value. A field that is not a number
+// is NaN and makes the column text (NamedColumn::text): only a reader that uses it fails.
+static f64 read_csv_field(const char *begin, const char *end, const char *what, NamedColumn *column, Arena *arena)
 {
     f64 value;
     const std::from_chars_result read = std::from_chars(begin, end, value);
@@ -154,7 +154,7 @@ static f64 read_csv_field(const char *begin, const char *end)
     const u64 length = (u64)(end - begin);
     if (length >= sizeof(text))
     {
-        fail("environment: a field of more than %d characters", (s32)sizeof(text) - 1);
+        fail("%s: a field of more than %d characters", what, (s32)sizeof(text) - 1);
         return {};
     }
     memcpy(text, begin, length);
@@ -166,11 +166,16 @@ static f64 read_csv_field(const char *begin, const char *end)
     }
     if (quotes % 2)
     {
-        fail("environment: a field with an unmatched quote (a quoted field may not hold a comma): %s", text);
+        fail("%s: a field with an unmatched quote (a quoted field may not hold a comma): %s", what, text);
         return {};
     }
     clean_csv_field(text);
-    return csv_value(text);
+    f64 number = NAN;
+    if (!csv_value(text, &number) && !column->text)
+    {
+        column->text = copy_text(arena, text);
+    }
+    return number;
 }
 
 // read_csv_columns(), with the file's text in text_arena
@@ -246,12 +251,13 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
                 {
                     ++comma;
                 }
-                value = read_csv_field(field, comma);
+                value = read_csv_field(field, comma, what, &data.columns[j], arena);
                 field = comma + 1;
             }
             append(arena, &data.columns[j].list, value);
         }
-        if (field <= end)
+        // (one empty field after a comma at the end of the line is none: spreadsheets write it)
+        if (field < end)
         {
             fail("%s: a line with more fields than the header: %.*s", what, (s32)(end - visible), visible);
         }

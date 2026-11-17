@@ -39,7 +39,7 @@ struct ClimateValues
 };
 
 // Adds a value whose numbers are in the arena already (not copied; its name is); a name the
-// microclimate does not have is skipped, one given twice fails.
+// microclimate does not have, or one given twice, fails.
 static void add_climate_value(ClimateValues *given, const char *name, const f64 *numbers, u64 rows, u64 columns,
                               Arena *arena);
 // The microclimate of the values, checked: every hourly value and table has the hours of

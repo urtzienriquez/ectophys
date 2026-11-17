@@ -48,7 +48,7 @@ NORET static void raise_error(SEXP holder, const char *message)
 {
     EctophysCall *call = (EctophysCall *)R_ExternalPtrAddr(holder);
     char text[2048];
-    const char *error = call ? ectophys_error(call) : "";
+    const char *error = ectophys_error(call);
     snprintf(text, sizeof(text), "%s", error[0] ? error : message);
     end_call(holder);               /* frees the arena of the call */
     Rf_error("ectophys: %s", text); /* R's long jump: nothing of the call is left behind */
@@ -96,10 +96,6 @@ static SEXP list_element(SEXP list, const char *name)
  * stage of a life cycle */
 static void give_parameters(SEXP holder, EctophysCall *call, SEXP parameters, const char *stage)
 {
-    if (!Rf_isString(parameters))
-    {
-        raise_error(holder, "the parameters must be texts");
-    }
     SEXP names = Rf_getAttrib(parameters, R_NamesSymbol);
     for (R_xlen_t i = 0; i < XLENGTH(parameters); ++i)
     {
@@ -116,8 +112,8 @@ static void give_parameters(SEXP holder, EctophysCall *call, SEXP parameters, co
     }
 }
 
-/* the known numeric (and logical) columns of an R list or data frame; dates, text and other
- * columns are skipped */
+/* the columns of an R list or data frame: numbers (and logical values), and the others as text
+ * (refused by the model where it reads them, skipped elsewhere) */
 static void give_environment(EctophysCall *call, SEXP columns)
 {
     SEXP names = Rf_getAttrib(columns, R_NamesSymbol);
@@ -126,6 +122,7 @@ static void give_environment(EctophysCall *call, SEXP columns)
         SEXP column = VECTOR_ELT(columns, i);
         if (!Rf_isNumeric(column)) /* numbers and logical values (not factors) */
         {
+            ectophys_environment_column(call, names == R_NilValue ? "" : CHAR(STRING_ELT(names, i)), NULL, 0);
             continue;
         }
         SEXP values = PROTECT(Rf_coerceVector(column, REALSXP)); /* (logical values as numbers) */
@@ -169,9 +166,6 @@ static void give_microclimate(SEXP holder, EctophysCall *call, SEXP list)
     }
 }
 
-/* the names of the stages, in the order of a life cycle's list (animal/life_cycle.h) */
-static const char *const stage_names[] = {"embryo", "larva", "juvenile", "adult"};
-
 /* numbers of an R value (NULL: none), for the length given in *count */
 static const double *numbers_of(SEXP value, uint64_t *count)
 {
@@ -185,14 +179,11 @@ static const double *numbers_of(SEXP value, uint64_t *count)
 static void give_life_cycle(SEXP holder, EctophysCall *call, SEXP list)
 {
     ectophys_life_cycle(call);
-    SEXP stages = list_element(list, "stages");
-    if (XLENGTH(stages) != 4)
+    SEXP stages = list_element(list, "stages"); /* named by stage (the model reads the names) */
+    SEXP stage_names = Rf_getAttrib(stages, R_NamesSymbol);
+    for (R_xlen_t i = 0; i < XLENGTH(stages); ++i)
     {
-        raise_error(holder, "a life cycle has the parameters of the four stages");
-    }
-    for (int i = 0; i < 4; ++i)
-    {
-        give_parameters(holder, call, VECTOR_ELT(stages, i), stage_names[i]);
+        give_parameters(holder, call, VECTOR_ELT(stages, i), CHAR(STRING_ELT(stage_names, i)));
     }
     SEXP periods = list_element(list, "periods");
     for (R_xlen_t i = 0; i < XLENGTH(periods); ++i)
@@ -386,6 +377,19 @@ SEXP r_ectophys_core_from_skin(SEXP parameters, SEXP environment)
     return result;
 }
 
+/* the microclimate and its conditions (the parameters, as text) written to a folder that exists */
+SEXP r_ectophys_write_microclimate_folder(SEXP parameters, SEXP microclimate, SEXP folder)
+{
+    SEXP holder;
+    EctophysCall *call = begin_call(&holder);
+    give_parameters(holder, call, parameters, 0);
+    give_microclimate(holder, call, microclimate);
+    check(holder, ectophys_write_microclimate_folder(call, text_argument(holder, folder)));
+    end_call(holder);
+    UNPROTECT(1);
+    return R_NilValue;
+}
+
 /* The environment table of the animal's usual place (its parameters) from a microclimate (a
  * list, or a folder's path): a named list of columns. */
 SEXP r_ectophys_place_environment(SEXP parameters, SEXP microclimate)
@@ -412,19 +416,13 @@ SEXP r_ectophys_explain_behaviour(SEXP parameters, SEXP microclimate, SEXP now)
     EctophysCall *call = begin_call(&holder);
     give_parameters(holder, call, parameters, 0);
     give_microclimate(holder, call, microclimate);
-    const char *const names[] = {"day_of_year",         "hour",          "temperature_core_C",
-                                 "hydration",           "shade_percent", "water_depth_fraction",
-                                 "time_since_contact_s"};
-    double values[sizeof(names) / sizeof(names[0])];
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+    /* the moment: a named character vector, every value by its name (unknown names refused) */
+    SEXP names = Rf_getAttrib(now, R_NamesSymbol);
+    for (R_xlen_t i = 0; i < XLENGTH(now); ++i)
     {
-        SEXP value = list_element(now, names[i]);
-        values[i] = value == R_NilValue ? R_NaN : Rf_asReal(value);
+        check(holder, ectophys_moment(call, CHAR(STRING_ELT(names, i)), CHAR(STRING_ELT(now, i))));
     }
-    SEXP microhabitat = list_element(now, "microhabitat");
-    check(holder, ectophys_explain_behaviour(call, values[0], values[1], values[2], values[3],
-                                             microhabitat == R_NilValue ? NULL : text_argument(holder, microhabitat),
-                                             values[4], values[5], values[6]));
+    check(holder, ectophys_explain_behaviour(call));
     SEXP options = PROTECT(result_columns(call));
     const uint64_t step_count = ectophys_explanation_step_count(call);
     SEXP steps = PROTECT(Rf_allocVector(STRSXP, (R_xlen_t)step_count));
@@ -441,7 +439,37 @@ SEXP r_ectophys_explain_behaviour(SEXP parameters, SEXP microclimate, SEXP now)
     return result;
 }
 
-/* a file of "key = value" lines and [section] headers: list(section, key, value), texts */
+/* a period's hours file: list(hours), numbers */
+SEXP r_ectophys_period_hours_file(SEXP path)
+{
+    SEXP holder;
+    EctophysCall *call = begin_call(&holder);
+    check(holder, ectophys_period_hours_file(call, text_argument(holder, path)));
+    SEXP columns = PROTECT(result_columns(call));
+    end_call(holder);
+    UNPROTECT(2);
+    return columns;
+}
+
+/* names given to a constructor of a kind, checked as every front end checks them */
+SEXP r_ectophys_check_values(SEXP kind, SEXP names, SEXP caller)
+{
+    SEXP holder;
+    EctophysCall *call = begin_call(&holder);
+    const R_xlen_t count = XLENGTH(names);
+    const char **texts = (const char **)R_alloc((size_t)count + 1, sizeof(const char *));
+    for (R_xlen_t i = 0; i < count; ++i)
+    {
+        texts[i] = CHAR(STRING_ELT(names, i));
+    }
+    check(holder, ectophys_check_values(call, text_argument(holder, kind), texts, (uint64_t)count,
+                                        text_argument(holder, caller)));
+    end_call(holder);
+    UNPROTECT(1); /* the holder (begin_call) */
+    return R_NilValue;
+}
+
+/* a file of "key = value" lines and [section] headers: list(section, key, value, selection), texts */
 SEXP r_ectophys_value_file(SEXP path)
 {
     SEXP holder;

@@ -189,8 +189,9 @@ struct ReadTest
     const char *path;
     u64 size;
     const char *contents; // the file, read once before the tests (for the copy)
-    u8 *copy_buffer;      // as large as the file
-    u8 *piece_buffer;     // as large as the largest piece
+    u64 contents_size;
+    u8 *copy_buffer;  // as large as the file
+    u8 *piece_buffer; // as large as the largest piece
     u64 piece_size;
     Arena kept_arena; // its one block holds a file and its columns; rewound after each run
 };
@@ -265,7 +266,7 @@ static void copy_in_memory(RepetitionTester *tester, ReadTest *test)
     while (is_testing(tester))
     {
         begin_time(tester);
-        memcpy(test->copy_buffer, test->contents, test->size);
+        memcpy(test->copy_buffer, test->contents, test->contents_size);
         end_time(tester);
         count_bytes(tester, test->size);
     }
@@ -321,12 +322,10 @@ int main(s32 argc, char **argv)
         fprintf(stderr, "cannot read %s\n", test.path);
         return 1;
     }
+    test.contents_size = test.size; // without a byte order mark, which read_entire_file leaves out
     struct stat status = {};
     stat(test.path, &status);
-    if ((u64)status.st_size != test.size) // a byte order mark left out
-    {
-        test.size = (u64)status.st_size;
-    }
+    test.size = (u64)status.st_size; // what a run goes through: the whole file
     test.copy_buffer = push_array(&setup, u8, test.size);
     const u64 largest_piece = (u64)16 << 20;
     test.piece_buffer = push_array(&setup, u8, largest_piece);

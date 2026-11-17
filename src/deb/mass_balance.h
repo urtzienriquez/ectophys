@@ -33,7 +33,7 @@ struct MassFluxes
 struct MassBalance
 {
     // molar masses (g/C-mol)
-    f64 molar_mass_food, molar_mass_structure, molar_mass_reserve, molar_mass_faeces;
+    f64 molar_mass_food, molar_mass_reserve, molar_mass_faeces;
     f64 molar_mass_nitrogen_waste;
     f64 structure_mol_cm3;      // M_V
     f64 structure_energy_J_cm3; // mu_V M_V, released by burning structure

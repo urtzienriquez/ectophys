@@ -97,8 +97,8 @@ Performance gives the rules that keep the model fast.
   result), `swap`, `first_not_below` (a bisection, as `std::lower_bound`) and `sort_increasing`
   (a heap sort: the times of a run are two sorted lists one after the other, which an insertion
   sort would take in n^2). Copies are `memcpy`, fills are loops.
-- No `std::pair`: two values that go together are a struct with named fields (`NamedValue`,
-  `NamedColumn`, `InfoItem`).
+- No `std::pair`: two values that go together are a struct with named fields (`NamedColumn`,
+  `InfoItem`).
 - Text is written with `snprintf` (`number_text`, `%.10g`, and `integer_text` in
   `base/numbers.h`, returned as a `ShortText`; `append_format` into a `TextBuilder`) and split
   into arena lists by `split_text` (`base/text.h`, with the rules of `std::getline`); no
@@ -144,8 +144,8 @@ Performance gives the rules that keep the model fast.
 - Inputs are given by name (`ectophys_parameter(call, "standard_mass_g", "8")`,
   `ectophys_environment_column`, `ectophys_microclimate`), so that no struct of the model is part
   of the interface and a new parameter, column or value of the microclimate changes no function
-  and no caller. Unknown names of columns and of the microclimate are skipped, as in the CSV
-  files; an unknown parameter is an error.
+  and no caller. Unknown names of columns are skipped, as in the CSV files; an unknown name of
+  the microclimate or an unknown parameter is an error.
 - What is given is copied into the call, and what is checked against something else (the hours
   of a microclimate, the columns a mode needs) is checked when a calculation uses it, with the
   messages the command line gives.
@@ -181,8 +181,7 @@ Performance gives the rules that keep the model fast.
   read from a CSV file, the times of the events). No temporary memory may be taken in that arena
   while it grows.
 - A table of values by depth and hour is one array (`DepthTable`, depth after depth, as R
-  stores a matrix); the geometries of an animal are one array, `[state * Orientation_count +
-  orientation]`.
+  stores a matrix); the geometries of an animal are one array, one per body state.
 - Constant tables are plain `const` arrays at file scope, made before `main` (the environment's
   `column_definitions`, the option names), not `static const` or function-local statics; a table of
   names is searched by its names (`same_text`), not kept in a map. The length of an array is
@@ -193,8 +192,8 @@ Performance gives the rules that keep the model fast.
   which `parameter_kind()` reads) and the defaults are made from it; no other list of names
   keeps a fact about the parameters.
 - Arrays that go together by position (values and their names) are made from one X list, never
-  written side by side by hand (`POSITIVE_PARAMETERS(X)` in `resolve_options()`: the values that
-  must be positive and the names their error gives).
+  written side by side by hand (`parameter_ranges` in `parameters/parameters.cpp`: each member
+  and the name its error gives, from one macro, `POSITIVE(name)`).
 - A struct and a table with a line for each of its members are made from one X list
   (`CONDITIONS_COLUMNS(X)` in `environment/conditions.h`: the members of `Conditions` and
   `column_definitions`, with each column's default and whether it is required), so that a member
@@ -206,15 +205,17 @@ Performance gives the rules that keep the model fast.
 - Every choice of formulation or rule is a text parameter whose values are a list,
   `X(Shape, cylinder)`, from which one macro makes the enum (`Shape_cylinder`, ..., `Shape_count`)
   and another the table of names (`shape_names[]`): a value and its name cannot get out of step.
-  The lists are in `parameters/options.h`, and for the energy budget in `deb/energy_budget.h` and
-  `deb/reproduction.h`;
-  the stages of a life cycle are one too (`animal/life_cycle.h`).
+  The lists are in `parameters/options.h`, the energy budget's too; the stages of a life cycle
+  are one as well (`animal/life_cycle.h`).
 - A family in `parameters/options.h` is named after its parameter, as is its field in
   `ModelOptions` (`soil_hydraulics`: `SoilHydraulics`, `soil_hydraulics_names`; a list in the
   singular, `refuges`: `Refuge`). Where that name is taken, a comment says why it differs
   (`IntegrationMethod`, the integrator's word for the setting `solver`).
-- A text is resolved once, before the run, by `choose_option()`, which also writes the error that
-  lists the allowed values; the run switches on enums, not text. A new value is an entry and a case.
+- A text is resolved once, before the run, by `choose_option()` in `prepare_parameters()`
+  (`parameters/prepare.cpp`), which also writes the error that lists the allowed values; the same
+  function checks the values that must go together, so the model reads `ModelOptions` without
+  choosing or checking again. The run switches on enums, not text. A new value is an entry and a
+  case.
 - A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value
   that has no case. A case that cannot happen (`MicrohabitatKind_count`, a value the callers
   exclude) is listed too, with `assert(false && "...")` and the same result as before, so that
@@ -416,6 +417,6 @@ Performance gives the rules that keep the model fast.
 - The entry points of the R interface have no default arguments either: R passes every
   argument (`NULL` for one not given).
 - Kept: overloaded functions where the arguments say which (two `spawn`, two
-  `compute_body_geometry`, three `run_simulation`), and the profiler's block (`TimeBlock`),
+  `run_simulation`), and the profiler's block (`TimeBlock`),
   timed by a struct's constructor and destructor, so that a block cannot forget its end; it
   compiles to nothing outside the profiler build.

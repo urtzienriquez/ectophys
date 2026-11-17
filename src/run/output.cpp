@@ -5,7 +5,6 @@
 #include <assert.h>
 #include <stdio.h>
 
-#include "../animal/geometry.h"
 #include "../base/arena.h"
 #include "../base/csv.h"
 #include "../base/text.h"
@@ -134,6 +133,38 @@ static void add_column(ColumnSink *out, const char *name, f64 value)
 {
     add_cell(out, name, ColumnKind_number, value);
 }
+static void add_interval_column(ColumnSink *out, const char *name, f64 value, f64 last_value)
+{
+    add_cell(out, name, ColumnKind_number, value);
+    if (out->header_into)
+    {
+        const u64 column = out->header_into->column_count - 1;
+        out->header_into->column_is_interval[column] = true;
+        out->header_into->column_last_value[column] = last_value;
+    }
+}
+static void hour_rows(SimulationResult *result)
+{
+    if (result->cells.count == 0)
+    {
+        return;
+    }
+    const u64 columns = result->column_count;
+    const u64 rows = result->cells.count / columns;
+    for (u64 column = 0; column < columns; ++column)
+    {
+        if (!result->column_is_interval[column])
+        {
+            continue;
+        }
+        f64 *cells = result->cells.values;
+        for (u64 row = 0; row + 1 < rows; ++row)
+        {
+            cells[row * columns + column] = cells[(row + 1) * columns + column];
+        }
+        cells[(rows - 1) * columns + column] = result->column_last_value[column];
+    }
+}
 static void add_text_column(ColumnSink *out, const char *name, const char *text)
 {
     add_cell(out, name, ColumnKind_text, out->row_into ? text_code(out->row_into, text) : 0.0);
@@ -146,7 +177,8 @@ static void calendar_columns(const Conditions *conditions, ColumnSink *out)
     add_column(out, "hour", conditions->hour);
 }
 
-// state, wet masses, and the mean powers and mass fluxes of the interval that ended at the row
+// state, wet masses, and the mean powers and mass fluxes of the interval that ended at the row (moved
+// by hour_rows to the row where it starts)
 static void deb_columns(const DebOutput *deb, ColumnSink *out)
 {
     const EnergyBudget *budget = deb->budget;
@@ -156,7 +188,7 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     const MassBalance *balance = &budget->mass_balance;
     const DebMasses masses = deb_masses(budget, state);
     const f64 volume = state->length_cm * state->length_cm * state->length_cm;
-    const f64 per_s = deb->seconds > 0.0 ? 1.0 / deb->seconds : NAN; // totals -> rates
+    const f64 per_s = deb->interval_s > 0.0 ? 1.0 / deb->interval_s : NAN; // totals -> rates
     const f64 per_min = per_s * seconds_per_minute;
     add_column(out, "stage", (f64)deb_stage(budget, state));
     add_column(out, "structure_cm3", volume);
@@ -168,7 +200,7 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     add_column(out, "stomach_J", state->stomach_J);
     add_column(out, "eggs", state->eggs_laid);
     add_column(out, "clutches", state->clutches_laid);
-    if (continuous_reproduction(budget))
+    if (reproduces_continuously(budget))
     {
         add_column(out, "reproduction_released_J", state->reproduction_released_J);
     }
@@ -188,29 +220,36 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     add_column(out, "mass_stomach_g", masses.stomach_g);
     add_column(out, "hazard_per_d", state->hazard_per_d);
     add_column(out, "survival", state->survival);
-    add_column(out, "foraging", deb->foraging ? 1.0 : 0.0);
-    add_column(out, "assimilation_W", flows->assimilation_J * per_s);
-    add_column(out, "mobilisation_W", flows->mobilisation_J * per_s);
-    add_column(out, "somatic_maintenance_W", flows->somatic_maintenance_J * per_s);
-    add_column(out, "maturity_maintenance_W", flows->maturity_maintenance_J * per_s);
-    add_column(out, "growth_W", flows->growth_J * per_s);
-    add_column(out, "allocation_W", flows->allocation_J * per_s);
-    add_column(out, "oxygen_ml_min", -flows->mass.oxygen_mol * millilitres_per_mol_gas * per_min);
-    add_column(out, "carbon_dioxide_ml_min", flows->mass.carbon_dioxide_mol * millilitres_per_mol_gas * per_min);
-    add_column(out, "water_metabolic_g_min", flows->mass.water_mol * molar_mass_water / kilograms_per_gram * per_min);
-    add_column(out, "food_eaten_g_min",
-               flows->food_eaten_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X * per_min);
-    add_column(out, "food_processed_dry_g_min", -flows->mass.food_mol * balance->molar_mass_food * per_min);
-    add_column(out, "faeces_dry_g_min", flows->mass.faeces_mol * balance->molar_mass_faeces * per_min);
-    add_column(out, "nitrogen_waste_g_min",
-               flows->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste * per_min);
+    add_interval_column(out, "foraging", deb->foraging, 0.0);
+    add_interval_column(out, "assimilation_W", flows->assimilation_J * per_s, NAN);
+    add_interval_column(out, "mobilisation_W", flows->mobilisation_J * per_s, NAN);
+    add_interval_column(out, "somatic_maintenance_W", flows->somatic_maintenance_J * per_s, NAN);
+    add_interval_column(out, "maturity_maintenance_W", flows->maturity_maintenance_J * per_s, NAN);
+    add_interval_column(out, "growth_W", flows->growth_J * per_s, NAN);
+    add_interval_column(out, "allocation_W", flows->allocation_J * per_s, NAN);
+    if (budget->model == DebModel_romoli)
+    {
+        add_interval_column(out, "recycling_W", flows->recycling_J * per_s, NAN); // dE/dt = p_A - p_C + recycling
+    }
+    add_interval_column(out, "oxygen_ml_min", -flows->mass.oxygen_mol * millilitres_per_mol_gas * per_min, NAN);
+    add_interval_column(out, "carbon_dioxide_ml_min",
+                        flows->mass.carbon_dioxide_mol * millilitres_per_mol_gas * per_min, NAN);
+    add_interval_column(out, "water_metabolic_g_min",
+                        flows->mass.water_mol * molar_mass_water / kilograms_per_gram * per_min, NAN);
+    add_interval_column(out, "food_eaten_g_min",
+                        flows->food_eaten_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X * per_min, NAN);
+    add_interval_column(out, "food_processed_dry_g_min", -flows->mass.food_mol * balance->molar_mass_food * per_min,
+                        NAN);
+    add_interval_column(out, "faeces_dry_g_min", flows->mass.faeces_mol * balance->molar_mass_faeces * per_min, NAN);
+    add_interval_column(out, "nitrogen_waste_g_min",
+                        flows->mass.nitrogen_waste_mol * balance->molar_mass_nitrogen_waste * per_min, NAN);
 }
 
-static void add_node_columns(const Parameters *pars, NodeColumns *columns)
+static void add_node_columns(const Parameters *pars, const ModelOptions *opts, NodeColumns *columns)
 {
-    columns->shell = columns->shell || same_text(pars->thermal_layers, thermal_layers_names[ThermalLayers_core_shell]);
+    columns->shell = columns->shell || opts->thermal_layers == ThermalLayers_core_shell;
     columns->blood = columns->blood || pars->blood_flow_heating_g_kg_s > 0.0 || pars->blood_flow_cooling_g_kg_s > 0.0;
-    columns->limbs = columns->limbs || same_text(pars->appendages, appendages_names[Appendages_limbs]);
+    columns->limbs = columns->limbs || opts->appendages == Appendages_limbs;
 }
 
 static NodeColumns node_columns(const LifeCycle *cycle)
@@ -218,7 +257,7 @@ static NodeColumns node_columns(const LifeCycle *cycle)
     NodeColumns columns = {};
     for (u64 i = 0; i < parameter_set_count(cycle); ++i)
     {
-        add_node_columns(parameter_set(cycle, i), &columns);
+        add_node_columns(parameter_set(cycle, i), parameter_set_options(cycle, i), &columns);
     }
     return columns;
 }
@@ -238,7 +277,9 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     const AbsorbedRadiation *radiation = &fluxes->skin.radiation;
     calendar_columns(conditions, out);
     add_column(out, "time_s", time_s);
-    add_column(out, "standard_mass_g", standard_mass_g);
+    // the animal's own: a carried embryo's, not its mother's, whose body the heat budget takes
+    const bool carried = deb && carried_by_mother(deb->budget, deb->state);
+    add_column(out, "standard_mass_g", carried ? deb_masses(deb->budget, deb->state).total_g : standard_mass_g);
     add_column(out, "temperature_core_C", fluxes->temperature_core_C);
     add_column(out, "temperature_skin_C", fluxes->temperature_skin_C);
     add_column(out, "body_mass_g", fluxes->body_mass_g);
@@ -261,16 +302,16 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "substrate_to_core_W", fluxes->substrate_to_core_W);
     add_column(out, "metabolism_W", fluxes->metabolism_W);
     add_column(out, "respiration_W", fluxes->respiration_W);
-    if (nodes && nodes->shell)
+    if (nodes->shell)
     {
         add_column(out, "temperature_shell_C", fluxes->temperature_shell_C);
         add_column(out, "core_to_shell_W", fluxes->core_to_shell_W);
     }
-    if (nodes && (nodes->shell || nodes->blood))
+    if (nodes->shell || nodes->blood)
     {
         add_column(out, nodes->shell ? "blood_to_shell_W" : "blood_to_skin_W", fluxes->blood_to_shell_W);
     }
-    if (nodes && nodes->limbs)
+    if (nodes->limbs)
     {
         add_column(out, "temperature_limbs_C", fluxes->temperature_limbs_C);
         add_column(out, "core_to_limbs_W", fluxes->core_to_limbs_W);
@@ -341,7 +382,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
     add_column(out, "retreat_depth_cm", retreat ? behaviour->retreat_depth_cm : NAN);
     add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
-    add_column(out, "orientation", posture_code(choice->posture.orientation));
+    add_text_column(out, "orientation", orientation_names[choice->posture.orientation]);
     add_text_column(out, "body_state", behaviour->body_state);
     add_column(out, "active", behaviour->active ? 1.0 : 0.0);
     add_column(out, "in_water", in_water ? 1.0 : 0.0);
@@ -398,7 +439,7 @@ static void option_columns(const BehaviourExplanation::Predicted *option, const 
     add_text_column(out, "microhabitat", microhabitat_name(&choice->place.microhabitat, climate).chars);
     add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
     add_column(out, "water_depth_fraction", in_water ? choice->place.water_depth_fraction : NAN);
-    add_column(out, "orientation", posture_code(choice->posture.orientation));
+    add_text_column(out, "orientation", orientation_names[choice->posture.orientation]);
     add_text_column(out, "body_state", animal->body_states[choice->posture.body_state].name);
     add_column(out, "temperature_predicted_C", predicted->temperature_predicted_C);
     add_column(out, "temperature_steady_C", predicted->temperature_steady_C);
@@ -410,7 +451,7 @@ static void option_columns(const BehaviourExplanation::Predicted *option, const 
     add_column(out, "chosen", chosen ? 1.0 : 0.0);
 }
 
-static void budget_columns(const DebOutput *deb, const Conditions *conditions, f64 food_f, ColumnSink *out)
+static void budget_columns(const DebOutput *deb, const Conditions *conditions, const DebFlows *rates, ColumnSink *out)
 {
     const f64 correction = temperature_correction(deb->budget, conditions->temperature_core_C);
     calendar_columns(conditions, out);
@@ -418,10 +459,7 @@ static void budget_columns(const DebOutput *deb, const Conditions *conditions, f
     add_column(out, "temperature_core_C", conditions->temperature_core_C);
     add_column(out, "temperature_correction", correction);
     add_column(out, "standard_mass_g", deb_masses(deb->budget, deb->state).total_g);
-    add_column(
-        out, "metabolism_W",
-        deb_flows_per_day(deb->budget, deb->state, deb->foraging, food_f, conditions->temperature_core_C).mass.heat_J /
-            seconds_per_day * correction);
+    add_column(out, "metabolism_W", rates->mass.heat_J / seconds_per_day * correction);
     deb_columns(deb, out);
 }
 
@@ -445,6 +483,23 @@ static void add_behaviour_info(SimulationResult *result, const BehaviourCounts *
     }
 }
 
+static void add_stop_info(SimulationResult *result)
+{
+    add_info(result, "stopped_early", result->stopped_early ? "true" : "false");
+    add_info(result, "stop_time_s", result->stopped_early ? number_text(result->stop_time_s).chars : "NA");
+    add_info(result, "stop_reason", result->stop_reason);
+    if (result->stopped_early) // the notice every front end shows
+    {
+        char notice[256];
+        snprintf(notice, sizeof(notice), "the run stopped at %s at t = %.1f h%s", result->stop_reason,
+                 result->stop_time_s / 3600.0,
+                 same_text(result->stop_reason, "lethal dehydration")
+                     ? "; use on_lethal_dehydration = \"rehydrate\" in the settings to continue"
+                     : "");
+        add_info(result, "stop_notice", notice);
+    }
+}
+
 static void add_budget_info(SimulationResult *result, const EnergyBudget *budget, const DebState *state)
 {
     if (!budget)
@@ -454,7 +509,7 @@ static void add_budget_info(SimulationResult *result, const EnergyBudget *budget
     add_info(result, "deb_E_0", number_text(budget->egg_reserve_J).chars);
     add_info(result, "deb_eggs", number_text(state->eggs_laid).chars);
     add_info(result, "deb_clutches", number_text(state->clutches_laid).chars);
-    if (continuous_reproduction(budget))
+    if (reproduces_continuously(budget))
     {
         add_info(result, "deb_reproduction_released_J", number_text(state->reproduction_released_J).chars);
     }

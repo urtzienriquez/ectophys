@@ -18,12 +18,8 @@
 #include <stdio.h>
 #include <time.h>
 
-#if defined(__x86_64__) || defined(_M_X64)
-#if defined(_MSC_VER)
-#include <intrin.h>
-#else
+#if defined(__x86_64__)
 #include <x86intrin.h>
-#endif
 #endif
 
 #include "numbers.h"
@@ -40,7 +36,7 @@ static u64 read_clock_ns()
 // the monotonic clock
 static u64 read_profile_timer()
 {
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__)
     return __rdtsc();
 #else
     return read_clock_ns();
@@ -95,7 +91,7 @@ struct ProfileBlock
 // ticks of read_profile_timer() per second, measured against the monotonic clock over 100 ms
 static f64 profile_timer_frequency()
 {
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__)
     const u64 clock_start = read_clock_ns();
     const u64 timer_start = read_profile_timer();
     u64 elapsed_ns = 0;

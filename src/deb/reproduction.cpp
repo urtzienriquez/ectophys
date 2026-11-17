@@ -25,36 +25,6 @@ static CueKind find_cue_kind(const char *parameter, const char *name, bool start
     return CueKind_count;
 }
 
-// a cue by name, among those allowed at the start or end, with its day or temperature
-static Cue parse_cue(const char *name, bool start, f64 day, f64 temperature_C, const char *parameter)
-{
-    Cue cue = {};
-    cue.kind = find_cue_kind(parameter, name, start);
-    if (failed())
-    {
-        return {};
-    }
-    if (cue.kind == CueKind_day)
-    {
-        if (!(day >= 1.0 && day <= 366.0))
-        {
-            fail("%s = day needs its day of the year (1-366)", parameter);
-            return {};
-        }
-        cue.value = round(day);
-    }
-    if (cue.kind == CueKind_warm || cue.kind == CueKind_cool)
-    {
-        if (temperature_C == -999.0 || !isfinite(temperature_C))
-        {
-            fail("%s = %s needs its temperature", parameter, name);
-            return {};
-        }
-        cue.value = temperature_C;
-    }
-    return cue;
-}
-
 static bool is_calendar(const Cue *cue)
 {
     return cue->kind == CueKind_day || cue->kind == CueKind_summer_solstice || cue->kind == CueKind_autumn_equinox ||
@@ -123,116 +93,46 @@ static f64 *clutch_source(const ReproductionRules *rules, DebState *state)
     return &(rules->batch == BatchRule_pecquerie ? state->batch_J : state->reproduction_J);
 }
 
-static ReproductionRules make_reproduction_rules(const Parameters *pars)
+// a cue of a kind with its value: its day of the year, or its temperature (else 0)
+static Cue cue_of(CueKind kind, f64 day, f64 temperature_C)
 {
+    return {kind, kind == CueKind_day                            ? round(day)
+                  : kind == CueKind_warm || kind == CueKind_cool ? temperature_C
+                                                                 : 0.0};
+}
+
+static ReproductionRules make_reproduction_rules(const Parameters *pars, const ModelOptions *opts)
+{
+    // the parameters are prepared (prepare_parameters): the choices made, what goes together checked
     ReproductionRules rules = {};
-    rules.season_fraction = 1.0;
-    rules.season_start = parse_cue(pars->deb_breeding_start, true, pars->deb_breeding_start_day,
-                                   pars->deb_breeding_start_C, "deb_breeding_start");
-    rules.season_end = parse_cue(pars->deb_breeding_end, false, pars->deb_breeding_end_day, pars->deb_breeding_end_C,
-                                 "deb_breeding_end");
-    if (!(pars->deb_breeding_temperature_d > 0.0))
-    {
-        fail("deb_breeding_temperature_d must be positive");
-        return {};
-    }
-    rules.temperature_mean_days = pars->deb_breeding_temperature_d;
-    rules.batch = (BatchRule)choose_option("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
-    if (failed())
-    {
-        return {};
-    }
-    rules.batch_size =
-        (BatchSize)choose_option("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
-    if (failed())
-    {
-        return {};
-    }
+    rules.season_start = cue_of(opts->breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
+    rules.season_end = cue_of(opts->breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
+    rules.temperature_mean_d = pars->deb_breeding_temperature_d;
+    rules.batch = opts->batch;
+    rules.batch_size = opts->batch_size;
     rules.batch_J_cm3 = pars->deb_batch_J_cm3;
-    if (rules.batch_size == BatchSize_structure && !(rules.batch_J_cm3 > 0.0))
-    {
-        fail("deb_batch_size = structure needs deb_batch_J_cm3, the energy of a batch per structural volume");
-        return {};
-    }
     rules.clutch_size = pars->deb_clutch_size;
     rules.kappa_R = pars->deb_kap_R;
-    if (rules.season_end.kind == CueKind_buffer_empty && rules.batch != BatchRule_pecquerie)
-    {
-        fail("deb_breeding_end = buffer_empty needs deb_batch = pecquerie");
-        return {};
-    }
-    // the hemisphere, once: a solstice or an equinox needs the latitude
-    const bool solar_cue = (is_calendar(&rules.season_start) && rules.season_start.kind != CueKind_day) ||
-                           (is_calendar(&rules.season_end) && rules.season_end.kind != CueKind_day);
-    if (solar_cue && pars->latitude_deg == -999.0)
-    {
-        fail("a breeding season on a solstice or an equinox needs latitude_deg");
-        return {};
-    }
-    rules.south = pars->latitude_deg != -999.0 && pars->latitude_deg < 0.0;
-    const bool south = rules.south;
-    // a calendar season that opens and closes on the same day is no season
-    if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
-    {
-        if (calendar_day(&rules.season_start, south) == calendar_day(&rules.season_end, south))
-        {
-            fail("deb_breeding_start and deb_breeding_end fall on the same day of the year");
-            return {};
-        }
-    }
+    rules.south = pars->latitude_deg < 0.0; // the hemisphere of a solstice or an equinox (false when not given)
     // lambda: given, or a calendar season's fraction of the year, or 1 when always breeding
-    if (!(pars->deb_lambda >= 0.0 && pars->deb_lambda <= 1.0))
-    {
-        fail("deb_lambda must be between 0 and 1");
-        return {};
-    }
+    rules.season_fraction = 1.0;
     if (pars->deb_lambda > 0.0)
     {
         rules.season_fraction = pars->deb_lambda;
     }
-    else if (rules.season_start.kind == CueKind_always)
-    {
-        rules.season_fraction = 1.0;
-    }
     else if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
-        const s32 days =
-            (calendar_day(&rules.season_end, south) - calendar_day(&rules.season_start, south) + 365) % 365;
-        rules.season_fraction = days / 365.0;
+        // the days from the start to the end (different days), in a year of 366 days when one of them is
+        // the 366th
+        const s32 start_day = calendar_day(&rules.season_start, rules.south),
+                  end_day = calendar_day(&rules.season_end, rules.south);
+        const s32 year_days = maximum(start_day, end_day) == 366 ? 366 : 365;
+        const s32 days = (end_day - start_day + year_days) % year_days;
+        rules.season_fraction = days / (f64)year_days;
     }
-    else if (rules.batch == BatchRule_pecquerie)
-    {
-        fail("deb_lambda must be given when the breeding season is not set by two days of the year");
-        return {};
-    }
-    rules.lambda_change = (LambdaChange)choose_option("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
-                                                      LambdaChange_count, "");
-    if (failed())
-    {
-        return {};
-    }
-    rules.mode = (ReproductionMode)choose_option("deb_reproduction_mode", pars->deb_reproduction_mode,
-                                                 reproduction_mode_names, ReproductionMode_count, "");
-    if (failed())
-    {
-        return {};
-    }
-    rules.continuous = choose_option("deb_reproduction", pars->deb_reproduction, deb_reproduction_names,
-                                     DebReproduction_count, "") == DebReproduction_continuous;
-    if (failed())
-    {
-        return {};
-    }
-    if (rules.mode == ReproductionMode_viviparous && rules.continuous)
-    {
-        fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
-        return {};
-    }
-    if (!(pars->deb_young_birth_maturity_J >= 0.0))
-    {
-        fail("deb_young_birth_maturity_J must be at least 0 (0 = deb_E_Hb)");
-        return {};
-    }
+    rules.lambda_change = opts->lambda_change;
+    rules.mode = opts->reproduction_mode;
+    rules.continuous = opts->deb_reproduction == DebReproduction_continuous;
     rules.young_birth_maturity_J =
         pars->deb_young_birth_maturity_J > 0.0 ? pars->deb_young_birth_maturity_J : pars->deb_E_Hb;
     return rules;
@@ -283,7 +183,7 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
                                    f64 temperature_body_C, f64 hours)
 {
     // T_mean += (T - T_mean) (1 - exp(-t / t_mean))
-    const bool first = !state->season_initialised || isnan(state->temperature_mean_C);
+    const bool first = !state->season_initialised;
     const f64 before = first ? temperature_body_C : state->temperature_mean_C;
     if (first)
     {
@@ -291,8 +191,8 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
     }
     else
     {
-        state->temperature_mean_C += (temperature_body_C - state->temperature_mean_C) *
-                                     (1.0 - exp(-hours / (24.0 * rules->temperature_mean_days)));
+        state->temperature_mean_C +=
+            (temperature_body_C - state->temperature_mean_C) * (1.0 - exp(-hours / (24.0 * rules->temperature_mean_d)));
     }
     const bool was_in_season = state->in_season;
     const BreedingContext context = {day_of_year,
@@ -345,10 +245,11 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
 
 static f64 batch_target_J(const ReproductionRules *rules, const DebState *state, f64 egg_reserve_J)
 {
-    // E_B* = min(E_R, [E_B] L^3) of Pecquerie et al. 2009: spawn() applies the minimum
+    // E_B* = min(E_R, [E_B] L^3) of Pecquerie et al. 2009: spawn() applies the minimum; a clutch holds
+    // at least one egg (a smaller batch waits until it does)
     return rules->batch_size == BatchSize_clutch
                ? rules->clutch_size * egg_reserve_J
-               : rules->batch_J_cm3 * state->length_cm * state->length_cm * state->length_cm;
+               : maximum(rules->batch_J_cm3 * state->length_cm * state->length_cm * state->length_cm, egg_reserve_J);
 }
 
 static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *in)

@@ -7,7 +7,9 @@
 #include "powers.h"
 #include "water_properties.h"
 
-const f64 dry_air_specific_heat = 1005.7; // J / (kg K)
+// of dry air, for the Prandtl number, as NicheMapR's CONV.f (moist_air_specific_heat takes Tracy et al.
+// 2016's 1004.84)
+const f64 dry_air_specific_heat_J_kg_K = 1005.7;
 
 static f64 free_convection_nusselt(bool sphere, f64 grashof, f64 prandtl, f64 cube_root_prandtl)
 {
@@ -16,53 +18,21 @@ static f64 free_convection_nusselt(bool sphere, f64 grashof, f64 prandtl, f64 cu
         // sphere, Bird, Stewart and Lightfoot (1960) p. 413: Nu_free = 2 + 0.60 Gr^(1/4) Pr^(1/3)
         return 2.0 + 0.60 * sqrt(sqrt(grashof)) * cube_root_prandtl;
     }
-    // horizontal cylinder, McAdams (1954) via Kreith (1965) p. 334, Ra = Gr Pr:
-    //   Nu_free = 0.4 (Ra < 1e-5), 0.976 Ra^0.0784 (< 0.1), 1.1173 Ra^0.1344 (<= 100),
-    //             0.7455 Ra^0.2167 (< 1e4), 0.5168 Ra^0.2501 (above)
+    // horizontal cylinder, Churchill and Chu (1975), Ra = Gr Pr:
+    //   Nu_free = [0.60 + 0.387 Ra^(1/6) / (1 + (0.559 / Pr)^(9/16))^(8/27)]^2
     const f64 rayleigh = grashof * prandtl;
-    if (rayleigh < 1.0e-5)
-    {
-        return 0.4;
-    }
-    if (rayleigh < 0.1)
-    {
-        return 0.976 * pow(rayleigh, 0.0784);
-    }
-    if (rayleigh <= 100.0)
-    {
-        return 1.1173 * pow(rayleigh, 0.1344);
-    }
-    if (rayleigh < 1.0e4)
-    {
-        return 0.7455 * pow(rayleigh, 0.2167);
-    }
-    return 0.5168 * pow(rayleigh, 0.2501);
+    const f64 inner = 0.60 + 0.387 * pow(rayleigh, 1.0 / 6.0) / pow(1.0 + pow(0.559 / prandtl, 9.0 / 16.0), 8.0 / 27.0);
+    return inner * inner;
 }
 
-static f64 forced_convection_nusselt(Shape shape, f64 reynolds)
+static f64 forced_convection_nusselt(Shape shape, f64 reynolds, f64 prandtl)
 {
     if (shape == Shape_cylinder)
     {
-        // cylinder in cross flow, McAdams (1954) p. 260:
-        //   Nu_forced = 0.891 Re^0.33 (Re < 4), 0.821 Re^0.385 (< 40), 0.615 Re^0.466 (< 4000),
-        //               0.174 Re^0.618 (< 40000), 0.0239 Re^0.805 (above)
-        if (reynolds < 4.0)
-        {
-            return 0.891 * pow(reynolds, 0.33);
-        }
-        if (reynolds < 40.0)
-        {
-            return 0.821 * pow(reynolds, 0.385);
-        }
-        if (reynolds < 4000.0)
-        {
-            return 0.615 * pow(reynolds, 0.466);
-        }
-        if (reynolds < 40000.0)
-        {
-            return 0.174 * pow(reynolds, 0.618);
-        }
-        return 0.0239 * pow(reynolds, 0.805);
+        // cylinder in cross flow, Churchill and Bernstein (1977):
+        //   Nu = 0.3 + 0.62 Re^(1/2) Pr^(1/3) / [1 + (0.4 / Pr)^(2/3)]^(1/4) [1 + (Re / 282000)^(5/8)]^(4/5)
+        return 0.3 + 0.62 * sqrt(reynolds) * cbrt(prandtl) / pow(1.0 + pow(0.4 / prandtl, 2.0 / 3.0), 0.25) *
+                         pow(1.0 + pow(reynolds / 282000.0, 5.0 / 8.0), 4.0 / 5.0);
     }
     // other shapes, McAdams (1954) p. 532: Nu_forced = 0.35 Re^0.6
     return 0.35 * pow(reynolds, 0.6);
@@ -89,7 +59,7 @@ static void set_air_flow_groups(ConvectionInputs *in, f64 length, const Conditio
     // Re = v L / nu
     in->reynolds = speed * in->length_m / air->kinematic_viscosity_m2_s;
     // Pr = c_p mu / k_a
-    in->prandtl = dry_air_specific_heat * air->dynamic_viscosity_kg_m_s / air->thermal_conductivity_W_m_K;
+    in->prandtl = dry_air_specific_heat_J_kg_K * air->dynamic_viscosity_kg_m_s / air->thermal_conductivity_W_m_K;
     in->cube_root_prandtl = cbrt(in->prandtl);
     // Sc = nu / D_a; Colburn factor (Sc / Pr)^(1/3)
     const f64 schmidt = air->kinematic_viscosity_m2_s / air->water_vapour_diffusivity_m2_s;
@@ -134,7 +104,8 @@ static ConvectionInputs prepare_convection(const Parameters *pars, const ModelOp
     {
         // Bird, Stewart and Lightfoot (2002) p. 445
         in.mixed = true;
-        in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(opts->shape, in.reynolds) *
+        in.forced_nusselt = pars->convection_enhancement *
+                            forced_convection_nusselt(opts->shape, in.reynolds, in.prandtl) *
                             turbulence_factor(pars, opts, in.length_m);
         // forced_sherwood 0: Sh from the mixed Nusselt number
         in.free_convection_sphere = opts->shape == Shape_ellipsoid ||
@@ -150,7 +121,8 @@ static ConvectionInputs prepare_limb_convection(const Parameters *pars, const Mo
     ConvectionInputs in = {};
     set_air_flow_groups(&in, diameter_m, conditions, air);
     in.mixed = true;
-    in.forced_nusselt = pars->convection_enhancement * forced_convection_nusselt(Shape_cylinder, in.reynolds) *
+    in.forced_nusselt = pars->convection_enhancement *
+                        forced_convection_nusselt(Shape_cylinder, in.reynolds, in.prandtl) *
                         turbulence_factor(pars, opts, in.length_m);
     // forced_sherwood 0: Sh from the mixed Nusselt number; a cylinder's free convection
     return in;
@@ -158,13 +130,8 @@ static ConvectionInputs prepare_limb_convection(const Parameters *pars, const Mo
 
 static ConvectionCoefficients convection_coefficients(const ConvectionInputs *inputs, f64 temperature_skin_C)
 {
-    f64 temperature_difference = temperature_skin_C - inputs->temperature_air_C;
-    if (temperature_difference == 0.0)
-    {
-        temperature_difference = 0.01;
-    }
     // Gr = g beta L^3 |T_s - T_a| / nu^2
-    const f64 grashof = fabs(inputs->grashof_per_K * temperature_difference);
+    const f64 grashof = fabs(inputs->grashof_per_K * (temperature_skin_C - inputs->temperature_air_C));
 
     f64 nusselt = inputs->forced_nusselt, sherwood = inputs->forced_sherwood;
     if (inputs->mixed)
@@ -196,12 +163,16 @@ static ConvectionCoefficients convection_coefficients(const ConvectionInputs *in
 // Nusselt number of a sphere in water:
 //   free, Churchill (1983): Nu_free = 2 + 0.589 Ra^(1/4) / [1 + (0.469 / Pr)^(9/16)]^(4/9)
 //   forced, Whitaker (1972), no viscosity ratio: Nu_forced = 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Pr^0.4
-//   mixed: Nu = (Nu_free^3 + Nu_forced^3)^(1/3)
+//   mixed, as in air (Bird, Stewart and Lightfoot 2002 p. 445; NicheMapR's CONV.f, whose forced
+//   sphere has no conduction term): Nu = (Nu_free^3 + (Nu_forced - 2)^3)^(1/3), the conduction
+//   limit 2 counted once, in the free part (still water at the body's temperature: Nu = 2)
 static f64 water_nusselt(f64 rayleigh, f64 reynolds, f64 prandtl)
 {
-    const f64 free = 2.0 + 0.589 * sqrt(sqrt(rayleigh)) / pow(1.0 + pow(0.469 / prandtl, 9.0 / 16.0), 4.0 / 9.0);
-    const f64 forced = 2.0 + (0.4 * sqrt(reynolds) + 0.06 * cbrt(reynolds * reynolds)) * pow(prandtl, 0.4);
-    return cbrt(free * free * free + forced * forced * forced);
+    const f64 conduction = 2.0;
+    const f64 free = conduction + 0.589 * sqrt(sqrt(rayleigh)) / pow(1.0 + pow(0.469 / prandtl, 9.0 / 16.0), 4.0 / 9.0);
+    const f64 forced = conduction + (0.4 * sqrt(reynolds) + 0.06 * cbrt(reynolds * reynolds)) * pow(prandtl, 0.4);
+    const f64 forced_beyond_conduction = forced - conduction;
+    return cbrt(cube(free) + cube(forced_beyond_conduction));
 }
 
 // clamped to the range of the water properties, 0-96.85 C
@@ -219,12 +190,12 @@ static f64 water_heat_transfer_coefficient(WaterProperties properties, f64 lengt
     const f64 viscosity = water.viscosity_m2_s, diffusivity = water.diffusivity_m2_s;
     // Pr = nu_w / kappa_w;  Re = v_w L / nu_w
     const f64 prandtl = viscosity / diffusivity;
-    const f64 reynolds = maximum(water_speed_m_s, 0.0) * length_m / viscosity;
+    const f64 reynolds = water_speed_m_s * length_m / viscosity;
     f64 rayleigh;
     if (properties == WaterProperties_polynomials)
     {
         // Ra = g beta_w |T_s - T_w| L^3 / (nu_w kappa_w)
-        const f64 difference = maximum(fabs(temperature_skin_C - temperature_water_C), 1.0e-3);
+        const f64 difference = fabs(temperature_skin_C - temperature_water_C);
         rayleigh = gravitational_acceleration * water.expansion_per_K * difference * length_m * length_m * length_m /
                    (viscosity * diffusivity);
     }

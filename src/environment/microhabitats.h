@@ -24,6 +24,7 @@
 #include "../base/types.h"
 
 #include <assert.h>
+#include <math.h>
 
 #include "../base/arena.h"
 #include "../base/csv.h"
@@ -80,8 +81,7 @@ struct Microclimate
     Numbers shade_max_percent; // per hour
     Numbers solar_global_W_m2; // SOLR, unshaded horizontal plane
     Numbers zenith_deg;        // ZEN
-    f64 elevation_m;
-    f64 pressure_Pa; // of the air at the elevation, the same every hour
+    f64 pressure_Pa;           // of the air at the elevation, the same every hour
     f64 ground_reflectivity;
     f64 diffuse_fraction;        // of the global solar radiation
     Numbers depths_cm;           // of the soil (the microclimate model's soil nodes)
@@ -115,6 +115,12 @@ static bool pond_has_water(const Microclimate *climate, u64 hour)
     return climate_has_water(climate) &&
            (climate->water_depth_cm.count == 0 || climate->water_depth_cm.values[hour] > 0.0);
 }
+// a shade at the surface as the hour allows it: within the hour's minimum and maximum shade
+static f64 shade_of_hour(const Microclimate *climate, u64 hour, f64 shade_percent)
+{
+    return minimum(maximum(shade_percent, climate->shade_min_percent.values[hour]),
+                   climate->shade_max_percent.values[hour]);
+}
 static bool pond_is_iced(const Microclimate *climate, u64 hour)
 {
     return climate->water_ice_m.count > 0 && climate->water_ice_m.values[hour] > 0.0;
@@ -145,14 +151,21 @@ struct Place
     f64 water_depth_fraction; // in water: 0 at the surface, 1 at the bottom
 };
 // the same place: the same microhabitat and, at the surface, the same shade, in water the same depth
+// the same soil under it: kind, depth and the shade of the ground (a new contact elsewhere)
+static bool same_soil(const Place *a, const Place *b)
+{
+    return a->microhabitat.kind == b->microhabitat.kind &&
+           a->microhabitat.soil_depth_index == b->microhabitat.soil_depth_index &&
+           a->microhabitat.shaded_ground == b->microhabitat.shaded_ground;
+}
+
 static bool same_place(const Place *a, const Place *b)
 {
-    const MicrohabitatKind kind = a->microhabitat.kind;
-    if (kind != b->microhabitat.kind || a->microhabitat.soil_depth_index != b->microhabitat.soil_depth_index ||
-        a->microhabitat.shaded_ground != b->microhabitat.shaded_ground)
+    if (!same_soil(a, b))
     {
         return false;
     }
+    const MicrohabitatKind kind = a->microhabitat.kind;
     switch (kind)
     {
         case MicrohabitatKind_surface:
@@ -174,6 +187,12 @@ static bool same_place(const Place *a, const Place *b)
         }
     }
     return false;
+}
+// the kind of place of a table's row for an animal whose usual place is of `kind`: in water where the
+// row gives the water's temperature, else, from water (a dry pond's bed), the surface
+static MicrohabitatKind table_place_kind(MicrohabitatKind kind, const Conditions *row)
+{
+    return kind == MicrohabitatKind_water && isnan(row->temperature_water_C) ? MicrohabitatKind_surface : kind;
 }
 // the water to drink in a kind of place (0-1): all of it in water, none in a retreat, at the surface
 // the surface's
@@ -228,9 +247,11 @@ static void check_shade(const Microclimate *climate, f64 shade_percent);
 static f64 water_temperature_C(const Microclimate *climate, u64 hour, f64 depth_fraction);
 
 // The environment of a place, every hour of the microclimate, as columns: those the microclimate
-// gives that kind of place (for R).
-static NamedColumns place_environment(const Microclimate *climate, const Place *place, WaterProperties water_properties,
-                                      Arena *arena);
+// gives that kind of place (for R). Where the place is a pond that is dry, as a run without
+// behaviour settles it (on_dry_pond): the dry bed, the surface at the place's shade (kept while the
+// pond refills under ice, unless enters_water_under_ice); or the table ends at the first dry hour (stop).
+static NamedColumns place_environment(const Microclimate *climate, const Place *place, OnDryPond on_dry_pond,
+                                      bool enters_water_under_ice, WaterProperties water_properties, Arena *arena);
 
 // The habitat of a run with a microclimate: the microclimate, and what turns it into the
 // conditions of any place at any hour. Read-only once made, so that several runs can share it.
@@ -238,9 +259,8 @@ struct Habitat
 {
     const Microclimate *microclimate;
     WaterProperties water_properties; // of the pond (its conductivity)
-    Numbers times;                    // of the hours, s
+    Numbers times_s;                  // of the hours
     Numbers drinking_surface;         // water available at the surface per hour (water 1, retreat 0), or none
-    WetGround wet_ground;             // water_available: surface soil water potential 0 while it is > 0
 };
 static Habitat make_habitat(const Microclimate *microclimate, WaterProperties water_properties, Arena *arena);
 

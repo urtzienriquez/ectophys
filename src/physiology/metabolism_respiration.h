@@ -11,8 +11,7 @@
 #include "../parameters/parameters.h"
 #include "../physics/air_properties.h"
 
-// M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C,
-// 1e-4 W below 0 C.
+// M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C.
 static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g);
 
 // Oxygen demand -> air flow; inhaled at ambient humidity, exhaled saturated. Heat: latent heat

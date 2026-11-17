@@ -33,8 +33,8 @@ struct AbsorbedRadiation
     f64 total_W;           // Q_abs, W
 };
 static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
-                                            const BodyGeometry *geometry, const Conditions *conditions,
-                                            const AirState *air);
+                                            const BodyGeometry *geometry, Orientation orientation,
+                                            const Conditions *conditions, const AirState *air);
 
 // The longwave radiation emitted at a temperature, epsilon sigma T^4 (Stefan-Boltzmann), W/m2:
 // a surface of emissivity epsilon, the clear sky with its effective emissivity (Brunt,

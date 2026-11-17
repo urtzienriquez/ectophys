@@ -4,27 +4,37 @@
 
 #include <math.h>
 
+#include "../base/text.h"
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
 
 // Tracy 1976 Eq. 11 (p. 300), z = angle (deg) between the beam and the frontal-plane normal:
 //   [A_silo / (A_s + A_v)] 100 = 1.38171e-6 z^4 - 1.93335e-4 z^3 + 4.75761e-3 z^2 - 0.167912 z + 45.8228
-// coefficients from silhouette_polynomial in increasing powers, z limited to 0-90.
+// coefficients from silhouette_polynomial_percent in increasing powers, z limited to 0-90.
 static f64 tracy_silhouette_percent(const Parameters *pars, f64 zenith_deg)
 {
     const f64 zenith = minimum(maximum(zenith_deg, 0.0), 90.0);
     f64 percent = 0.0, power = 1.0;
-    for (u64 coefficient_index = 0; coefficient_index < pars->silhouette_polynomial.count; ++coefficient_index)
+    for (u64 coefficient_index = 0; coefficient_index < pars->silhouette_polynomial_percent.count; ++coefficient_index)
     {
-        f64 coefficient = pars->silhouette_polynomial.values[coefficient_index];
+        f64 coefficient = pars->silhouette_polynomial_percent.values[coefficient_index];
         percent += coefficient * power;
         power *= zenith;
     }
     return percent;
 }
 
+// The exposed area (visible less contact) in halves facing the sky and the ground, the contact in
+// the lower one; contact over half the visible area leaves the lower half empty, so that the areas
+// absorbing radiation and the area emitting it (A_s) are the same
+static void split_halves(BodyGeometry *geometry, f64 visible_m2)
+{
+    geometry->lower_half_area_m2 = maximum(0.5 * visible_m2 - geometry->contact_area_m2, 0.0);
+    geometry->upper_half_area_m2 = minimum(0.5 * visible_m2, visible_m2 - geometry->contact_area_m2);
+}
+
 static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,
-                                          Orientation orientation, const BodyState *state)
+                                          const BodyState *state)
 {
     if (!(standard_mass_g > 0.0 && isfinite(standard_mass_g)))
     {
@@ -32,7 +42,6 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
         return {};
     }
     BodyGeometry geometry = {};
-    geometry.orientation = orientation;
     geometry.silhouette_scale = 1.0;
     const f64 w = standard_mass_g;
     const f64 cm2 = square_metres_per_square_centimetre;
@@ -48,12 +57,12 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
             //   Eq. 9:  (A_s + A_v) = 12.39 W^0.559 (Fig. 5 gives 12.79 W^0.606, excised skins)
             //   Eq. 8:  A_v = 0.425 W^0.85
             //   Eq. 10: L_sv = 2.68 W^0.288 (cm)
-            geometry.total_area_m2 = pars->area_total_coefficient * pow(w, pars->area_total_exponent) * cm2;
-            geometry.contact_area_m2 = pars->area_contact_coefficient * pow(w, pars->area_contact_exponent) * cm2;
+            geometry.total_area_m2 = pars->area_total_coefficient_cm2 * pow(w, pars->area_total_exponent) * cm2;
+            geometry.contact_area_m2 = pars->area_contact_coefficient_cm2 * pow(w, pars->area_contact_exponent) * cm2;
             // the length each convection correlation was fitted with
             geometry.characteristic_length_m =
                 opts->convection == Convection_tracy_frog
-                    ? pars->snout_vent_coefficient * pow(w, pars->snout_vent_exponent) * metres_per_centimetre
+                    ? pars->snout_vent_coefficient_cm * pow(w, pars->snout_vent_exponent) * metres_per_centimetre
                     : cube_root_volume;
             switch (opts->silhouette)
             {
@@ -71,16 +80,10 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
                 {
                     // A_normal = a W^b, A_parallel = c W^d (lizard: 3.798 W^0.683, 0.694 W^0.743;
                     // Porter and Tracy 1984, via NicheMapR)
-                    if (!(pars->silhouette_normal_coefficient > 0.0 && pars->silhouette_parallel_coefficient > 0.0))
-                    {
-                        fail("silhouette = allometric needs silhouette_normal_coefficient and "
-                             "silhouette_parallel_coefficient (> 0)");
-                        return {};
-                    }
                     geometry.silhouette_normal_m2 =
-                        pars->silhouette_normal_coefficient * pow(w, pars->silhouette_normal_exponent) * cm2;
+                        pars->silhouette_normal_coefficient_cm2 * pow(w, pars->silhouette_normal_exponent) * cm2;
                     geometry.silhouette_parallel_m2 =
-                        pars->silhouette_parallel_coefficient * pow(w, pars->silhouette_parallel_exponent) * cm2;
+                        pars->silhouette_parallel_coefficient_cm2 * pow(w, pars->silhouette_parallel_exponent) * cm2;
                     break;
                 }
                 case Silhouette_count:
@@ -142,19 +145,19 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
     }
 
     geometry.exposed_area_m2 = geometry.total_area_m2 - geometry.contact_area_m2;
-    if (!(geometry.exposed_area_m2 > 0.0))
+    if (!(geometry.exposed_area_m2 > 0.0 && geometry.contact_area_m2 >= 0.0))
     {
-        fail("contact area must be smaller than total area");
+        fail("contact area must be at least 0 and smaller than total area: %g of %g cm2",
+             geometry.contact_area_m2 * 1.0e4, geometry.total_area_m2 * 1.0e4);
         return {};
     }
     // A_c, Tracy's "imaginary plane in the frog's core": no equation in Tracy; default
     // 3.1 W^(2/3) cm2, fitted to his Table 3
-    geometry.core_area_m2 = pars->area_core_coefficient * pow(w, pars->area_core_exponent) * cm2;
+    geometry.core_area_m2 = pars->area_core_coefficient_cm2 * pow(w, pars->area_core_exponent) * cm2;
     // Tracy p. 300, sky to the upper half, ground to the lower half less contact. As printed:
     //   A_upper = (A_s + A_v)/0.5,  A_lower = [(A_s + A_v)/0.5] - A_v
     // evaluated as the halves the text says: (A_s + A_v) / 2 and (A_s + A_v) / 2 - A_v
-    geometry.upper_half_area_m2 = 0.5 * geometry.total_area_m2;
-    geometry.lower_half_area_m2 = maximum(0.5 * geometry.total_area_m2 - geometry.contact_area_m2, 0.0);
+    split_halves(&geometry, geometry.total_area_m2);
 
     // body state factors: A_v' = f_contact A_v; A_s' = f_exposed A_s, or (A_s + A_v) - A_v' if
     // not given; A_vis = A_s' + A_v'; silhouettes x f_silhouette, or x A_vis / (A_s + A_v)
@@ -172,13 +175,15 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
               visible <= geometry.total_area_m2 * (1.0 + 1e-12)))
         {
             fail("body state %s: the exposed area must stay positive and the exposed plus contact area at most the "
-                 "total area",
-                 state->name);
+                 "total area%s",
+                 state->name,
+                 same_text(state->name, "pressed")
+                     ? " (pressed is built in, contact x 1.2: give it in body_states with a contact that fits)"
+                     : "");
             return {};
         }
         geometry.silhouette_scale = isnan(state->silhouette) ? visible / normal_visible : state->silhouette;
-        geometry.upper_half_area_m2 = 0.5 * visible;
-        geometry.lower_half_area_m2 = maximum(0.5 * visible - geometry.contact_area_m2, 0.0);
+        split_halves(&geometry, visible);
         const f64 largest =
             (orientation_matters(opts) ? geometry.silhouette_normal_m2
                                        : tracy_silhouette_percent(pars, 0.0) / 100.0 * geometry.total_area_m2) *
@@ -199,7 +204,7 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
 }
 
 static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
-                           f64 zenith_deg)
+                           Orientation orientation, f64 zenith_deg)
 {
     f64 area = 0.0;
     if (!orientation_matters(opts))
@@ -208,7 +213,7 @@ static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, con
     }
     else
     {
-        switch (geometry->orientation)
+        switch (orientation)
         {
             case Orientation_average:
             {

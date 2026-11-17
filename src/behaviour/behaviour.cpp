@@ -108,13 +108,6 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
     return text;
 }
 
-static bool same_soil(const Place *a, const Place *b)
-{
-    return a->microhabitat.kind == b->microhabitat.kind &&
-           a->microhabitat.soil_depth_index == b->microhabitat.soil_depth_index &&
-           a->microhabitat.shaded_ground == b->microhabitat.shaded_ground;
-}
-
 static bool same_choice(const Choice *a, const Choice *b)
 {
     return same_place(&a->place, &b->place) && same_posture(&a->posture, &b->posture);
@@ -134,6 +127,13 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
     if ((pars->thermoregulation || pars->hydroregulation) && substrate != 0)
     {
         fail("with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)");
+        return {};
+    }
+    // the threshold rules are thresholds on the temperature (water only through a body state for dry)
+    if (animal->options.behaviour_active == BehaviourActive_thresholds && pars->hydroregulation &&
+        !pars->thermoregulation)
+    {
+        fail("behaviour_active = thresholds regulates the temperature: regulation must include temperature");
         return {};
     }
     rules.default_choice.place.microhabitat = parse_microhabitat(pars->microhabitat, climate, substrate);
@@ -156,9 +156,10 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         fail("water_depth_range must be two depth fractions, 0 <= shallowest <= deepest <= 1");
         return {};
     }
-    rules.water_depth_min = range->values[0];
-    rules.water_depth_max = range->values[1];
-    if (!(pars->water_depth_fraction >= rules.water_depth_min && pars->water_depth_fraction <= rules.water_depth_max))
+    rules.water_depth_fraction_min = range->values[0];
+    rules.water_depth_fraction_max = range->values[1];
+    if (!(pars->water_depth_fraction >= rules.water_depth_fraction_min &&
+          pars->water_depth_fraction <= rules.water_depth_fraction_max))
     {
         fail("water_depth_fraction must be within water_depth_range");
         return {};
@@ -269,11 +270,6 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
     }
 
     const f64 precision = pars->temperature_precision;
-    if (!(precision >= 0.0 && precision <= 1.0))
-    {
-        fail("temperature_precision must be between 0 and 1");
-        return {};
-    }
     const f64 t_pref = pars->temperature_preferred_C;
     if (!(pars->temperature_voluntary_min_C <= t_pref && t_pref <= pars->temperature_voluntary_max_C))
     {
@@ -299,24 +295,11 @@ static Choice surface_choice(f64 shade_percent, const Posture *posture)
     return choice;
 }
 
-static Choice refuge_choice(Decision *decision, const Microhabitat *refuge, bool dry)
+static Choice refuge_choice(Decision *decision, const Microhabitat *refuge)
 {
     Choice choice = {};
     choice.place.microhabitat = *refuge;
     choice.posture = decision->animal->default_posture;
-    // in a retreat, short of water: the first body state with when=dry
-    if (refuge->kind == MicrohabitatKind_retreat && dry)
-    {
-        const Animal *animal = decision->animal;
-        for (u64 i = 0; i < animal->body_state_count; ++i)
-        {
-            if (animal->body_states[i].when_dry)
-            {
-                choice.posture.body_state = i;
-                break;
-            }
-        }
-    }
     if (refuge->kind == MicrohabitatKind_water)
     {
         choice.place.water_depth_fraction = decision->animal->parameters.water_depth_fraction;
@@ -335,13 +318,14 @@ static Choice water_choice(Decision *decision, f64 depth_fraction)
 
 static bool is_available(Decision *decision, const HourState *hour_state, const Choice *choice)
 {
-    if (choice->place.microhabitat.kind != MicrohabitatKind_water)
+    // the ice closes the pond both ways: into it, and out of it
+    if (blocked_by_ice(decision->animal, decision->habitat->microclimate, hour_state->hour, &hour_state->current,
+                       choice))
     {
-        return true;
+        return false;
     }
-    return pond_has_water(decision->habitat->microclimate, hour_state->index) &&
-           !blocked_by_ice(decision->animal, decision->habitat->microclimate, hour_state->index, &hour_state->current,
-                           choice);
+    return choice->place.microhabitat.kind != MicrohabitatKind_water ||
+           pond_has_water(decision->habitat->microclimate, hour_state->hour);
 }
 
 // an option predicted, in the explanation (when explaining), with the step that tried it
@@ -358,23 +342,80 @@ static void record_option(Decision *decision, const PredictedChoice *option)
     }
 }
 
+static InputsByKind inputs_everywhere(const BodyInputs *inputs)
+{
+    InputsByKind by_kind = {};
+    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
+        by_kind.of_kind[kind] = *inputs;
+    }
+    return by_kind;
+}
+
+static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *opts, const Parameters *shared_settings,
+                                   const EnergyBudget *budget, const DebState *state, const Conditions *conditions,
+                                   f64 temperature_core_C, f64 hydration, bool satiated, const BodyInputs *inputs)
+{
+    IntervalPlans plans = {};
+    plans.inputs = inputs_everywhere(inputs);
+    if (!budget)
+    {
+        return plans;
+    }
+    // feeding: born, and not in the climax of a metamorphosis (romoli), which does not feed
+    const bool born = deb_stage(budget, state) >= DebStage_juvenile &&
+                      !make_allocation_rule(budget, state->maturity_J, temperature_core_C).climax;
+    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
+        plans.foraging[kind] =
+            forages(pars, opts, born, (MicrohabitatKind)kind, temperature_core_C, hydration, satiated);
+        // f = deb_f X / (X + K)
+        plans.food_f[kind] = functional_response(pars, food_density(pars, conditions, (MicrohabitatKind)kind));
+        const DebFlows rates =
+            deb_flows_per_day(budget, state, plans.foraging[kind], plans.food_f[kind], temperature_core_C);
+        set_body_inputs_from_budget(shared_settings, budget, &rates, &plans.inputs.of_kind[kind]);
+    }
+    return plans;
+}
+
+// The time on the soil of a place, elapsed_s into the hour: on the soil of the current place, its time
+// there so far; on another, a new contact; infinite (at equilibrium) in a steady-state run
+static f64 soil_contact_of(const HourState *hour_state, const Choice *choice, f64 elapsed_s)
+{
+    if (isinf(hour_state->time_since_contact_s))
+    {
+        return INFINITY;
+    }
+    return same_soil(&choice->place, &hour_state->current.place) ? hour_state->time_since_contact_s + elapsed_s
+                                                                 : elapsed_s;
+}
+
 static PredictedChoice predict_option(Decision *decision, const HourState *hour_state, const Choice *choice)
 {
     TimeBlock("behaviour prediction");
+    const BodyInputs *inputs = &decision->inputs->of_kind[choice->place.microhabitat.kind];
     ++decision->memory->prediction_count;
     const f64 dt = hour_state->duration_s;
     const Conditions conditions =
         conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
-    const f64 elapsed = hour_state->conditions_time_s - hour_state->time_s;
-    const f64 contact =
-        same_soil(&choice->place, &hour_state->current.place) ? hour_state->time_since_contact_s + elapsed : elapsed;
+    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // the hour's middle
     // Eq. 7 linearised at T, dT/dt = (T_ss - T) / tau:
     //   T_ss = T + tau dT/dt,  T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau)
     //   T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau))
+    // a refill after the choice (drinking = refill) of the water there, a (W - m)
+    const f64 standard_mass_kg = decision->animal->standard_mass_kg;
+    const f64 body_mass_kg =
+        inputs->refilling && conditions.drinking_water_available > 0.0
+            ? hour_state->body_mass_kg +
+                  conditions.drinking_water_available * maximum(standard_mass_kg - hour_state->body_mass_kg, 0.0)
+            : hour_state->body_mass_kg;
     const ConditionsTerms terms = conditions_terms(decision->animal, &conditions, &choice->posture);
-    const Fluxes now =
-        fluxes(decision->animal, decision->inputs, &conditions, &terms, contact, hour_state->temperature_core_C,
-               hour_state->body_mass_kg, &choice->posture, true, &no_skin_guess, &hour_state->node_temperatures);
+    // the shell and the limbs at their steady state for the core: tau takes them as conductances in
+    // series without heat capacity, so the rate takes their flows as those of that state (taken at
+    // their temperatures of the moment, the rate and tau would not belong together: limbs far from it
+    // send the target far beyond any temperature of the place)
+    const Fluxes now = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact,
+                                           hour_state->temperature_core_C, body_mass_kg, &choice->posture, true);
     const f64 tau = now.time_constant_s;
     f64 end_temperature = hour_state->temperature_core_C, mean_temperature = hour_state->temperature_core_C;
     f64 steady_temperature = hour_state->temperature_core_C;
@@ -388,16 +429,14 @@ static PredictedChoice predict_option(Decision *decision, const HourState *hour_
         mean_temperature = target + (hour_state->temperature_core_C - target) * (tau / dt) * (1.0 - decay);
     }
     // theta(t + dt) = (m + m_st dt) / W, m_st at T_mean
-    const SkinGuess guess = guess_from(&now.skin);
-    const Fluxes mean =
-        fluxes(decision->animal, decision->inputs, &conditions, &terms, contact, mean_temperature,
-               hour_state->body_mass_kg, &choice->posture, false, &guess, &hour_state->node_temperatures);
+    const Fluxes mean = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact, mean_temperature,
+                                            body_mass_kg, &choice->posture, false);
     PredictedChoice option = {};
     option.choice = *choice;
     option.temperature_predicted_C = end_temperature;
     option.temperature_steady_C = steady_temperature;
-    option.hydration_predicted =
-        (hour_state->body_mass_kg + mean.storage_kg_s * dt) / decision->animal->standard_mass_kg;
+    // at most full: the run holds the body at m = W (urination)
+    option.hydration_predicted = minimum((body_mass_kg + mean.storage_kg_s * dt) / standard_mass_kg, 1.0);
     // zero when the regulation is off
     option.temperature_shortfall_C = decision->animal->parameters.thermoregulation
                                          ? maximum(maximum(decision->rules->target_low_C - end_temperature, 0.0),
@@ -416,9 +455,10 @@ static PredictedChoice predict_steady_state(Decision *decision, const HourState 
     ++decision->memory->prediction_count;
     const Conditions conditions =
         conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
-    const f64 contact = same_soil(&choice->place, &hour_state->current.place) ? hour_state->time_since_contact_s : 0.0;
-    const Fluxes steady = fluxes_at_steady_state(decision->animal, decision->inputs, &conditions, hour_state->hydration,
-                                                 contact, &choice->posture, hour_state->temperature_core_C);
+    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // the hour's middle
+    const Fluxes steady = fluxes_at_steady_state(
+        decision->animal, &decision->inputs->of_kind[choice->place.microhabitat.kind], &conditions,
+        hour_state->hydration, contact, &choice->posture, hour_state->temperature_core_C);
     PredictedChoice option = {};
     option.choice = *choice;
     option.temperature_predicted_C = steady.temperature_core_C;
@@ -510,17 +550,18 @@ static LongText describe_period(Decision *decision, u64 hour)
 static bool is_better(Decision *decision, const PredictedChoice *a, const PredictedChoice *b)
 {
     const bool hydration_first = decision->animal->options.regulation_priority == RegulationPriority_hydration;
-    const f64 tie1 = hydration_first ? hydric_tie : thermal_tie_C;
-    const f64 tie2 = hydration_first ? thermal_tie_C : hydric_tie;
-    const f64 a1 = hydration_first ? a->hydration_shortfall : a->temperature_shortfall_C;
-    const f64 b1 = hydration_first ? b->hydration_shortfall : b->temperature_shortfall_C;
-    if (fabs(a1 - b1) > tie1)
+    // the shortfall of the need with priority, then of the other
+    const f64 first_tie = hydration_first ? hydric_tie : thermal_tie_C;
+    const f64 second_tie = hydration_first ? thermal_tie_C : hydric_tie;
+    const f64 a_first = hydration_first ? a->hydration_shortfall : a->temperature_shortfall_C;
+    const f64 b_first = hydration_first ? b->hydration_shortfall : b->temperature_shortfall_C;
+    if (fabs(a_first - b_first) > first_tie)
     {
-        return a1 < b1;
+        return a_first < b_first;
     }
-    const f64 a2 = hydration_first ? a->temperature_shortfall_C : a->hydration_shortfall;
-    const f64 b2 = hydration_first ? b->temperature_shortfall_C : b->hydration_shortfall;
-    return a2 < b2 - tie2;
+    const f64 a_second = hydration_first ? a->temperature_shortfall_C : a->hydration_shortfall;
+    const f64 b_second = hydration_first ? b->temperature_shortfall_C : b->hydration_shortfall;
+    return a_second < b_second - second_tie;
 }
 
 // the option of a choice predicted before in the search, or 0
@@ -635,7 +676,7 @@ static bool try_refuge(Decision *decision, OptionSearch *search, const HourState
 
 struct RankedRefuge
 {
-    Choice place;
+    Choice choice;
     f64 outside_C, potential_J_kg;
 };
 
@@ -674,8 +715,46 @@ static bool wetter(const RankedRefuge *a, const RankedRefuge *b)
     return a->potential_J_kg > b->potential_J_kg + wettest_tie_J_kg;
 }
 
-static bool choose_shelter(Decision *decision, OptionSearch *search, const HourState *hour_state, bool dry,
-                           bool usual_first, Choice *chosen)
+static Choice conserve_water(Decision *decision, OptionSearch *search, const HourState *hour_state,
+                             const Choice *chosen)
+{
+    const Animal *animal = decision->animal;
+    if (chosen->place.microhabitat.kind != MicrohabitatKind_retreat || !animal->parameters.hydroregulation)
+    {
+        return *chosen;
+    }
+    u64 dry_state = animal->body_state_count;
+    for (u64 i = 0; i < animal->body_state_count && dry_state == animal->body_state_count; ++i)
+    {
+        dry_state = animal->body_states[i].when_dry ? i : dry_state;
+    }
+    if (dry_state == animal->body_state_count || chosen->posture.body_state == dry_state)
+    {
+        return *chosen;
+    }
+    PredictedChoice option = {};
+    consider_choice(decision, search, hour_state, chosen, &option);
+    if (!(option.hydration_shortfall > 0.0))
+    {
+        return *chosen;
+    }
+    Choice conserving = *chosen;
+    conserving.posture.body_state = dry_state;
+    PredictedChoice conserving_option = {};
+    decision->step = "retreat: body state for dry";
+    consider_choice(decision, search, hour_state, &conserving, &conserving_option);
+    const bool better = is_better(decision, &conserving_option, &option);
+    if (is_explaining(decision))
+    {
+        note(decision, "still short of water in the retreat: in its body state %s %s",
+             animal->body_states[dry_state].name,
+             better ? "it does better, and takes it" : "it does no better, and keeps its body state");
+    }
+    return better ? conserving : *chosen;
+}
+
+static bool choose_shelter(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first,
+                           Choice *chosen)
 {
     if (is_explaining(decision) && decision->rules->refuge_count == 0)
     {
@@ -693,9 +772,8 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
             {
                 note(decision,
                      "shelter (behaviour_shelter = first_in_range): the first refuge, in the order of refuges, that "
-                     "meets the targets%s%s",
-                     usual_shelter_first ? ", its usual place first" : "",
-                     dry ? "; in its first body state for dry in the retreats, being short of water" : "");
+                     "meets the targets%s",
+                     usual_shelter_first ? ", its usual place first" : "");
             }
             if (usual_shelter_first && try_refuge(decision, search, hour_state, &decision->rules->default_choice))
             {
@@ -705,7 +783,7 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
             for (u64 refuge_index = 0; refuge_index < decision->rules->refuge_count; ++refuge_index)
             {
                 const Microhabitat *refuge = &decision->rules->refuges[refuge_index];
-                const Choice choice = refuge_choice(decision, refuge, dry);
+                const Choice choice = refuge_choice(decision, refuge);
                 if (try_refuge(decision, search, hour_state, &choice))
                 {
                     *chosen = choice;
@@ -732,7 +810,7 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
             for (u64 refuge_index = 0; refuge_index < decision->rules->refuge_count; ++refuge_index)
             {
                 const Microhabitat *refuge = &decision->rules->refuges[refuge_index];
-                const Choice choice = refuge_choice(decision, refuge, dry);
+                const Choice choice = refuge_choice(decision, refuge);
                 if (is_available(decision, hour_state, &choice))
                 {
                     candidates[place_count++] = choice;
@@ -769,11 +847,11 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
                     have_current = true;
                 }
             }
-            *chosen = have_current && !wetter(&best, &current) ? hour_state->current : best.place;
+            *chosen = have_current && !wetter(&best, &current) ? hour_state->current : best.choice;
             if (is_explaining(decision))
             {
                 note(decision, "%s%s",
-                     same_choice(chosen, &hour_state->current) && !same_choice(&best.place, &hour_state->current)
+                     same_choice(chosen, &hour_state->current) && !same_choice(&best.choice, &hour_state->current)
                          ? "staying where it is is as good as the wettest: it stays, "
                          : "the wettest: ",
                      choice_words(decision, chosen).chars);
@@ -790,7 +868,7 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
                 }
                 return false;
             }
-            *chosen = retreat_by_soil_temperature(decision, hour_state->index);
+            *chosen = retreat_by_soil_temperature(decision, hour_state->hour);
             return true;
         }
         case BehaviourShelter_count:
@@ -802,25 +880,21 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
     return false;
 }
 
-static Choice shelter_choice(Decision *decision, const HourState *hour_state)
+static Choice shelter_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first)
 {
-    OptionSearch search = {};
     Choice chosen = {};
-    if (choose_shelter(decision, &search, hour_state, false, false, &chosen))
+    if (!choose_shelter(decision, search, hour_state, usual_first, &chosen))
     {
-        return chosen;
+        chosen = best_or_current(decision, search, hour_state); // without refuges: stays
     }
-    return best_or_current(decision, &search, hour_state);
+    return conserve_water(decision, search, hour_state, &chosen);
 }
 
 static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_time_s, f64 temperature_core_C,
-                            f64 body_mass_kg, const Choice *current, f64 time_since_contact_s,
-                            const NodeTemperatures *node_temperatures)
+                            f64 body_mass_kg, const Choice *current, f64 time_since_contact_s)
 {
     HourState hour_state = {};
-    hour_state.node_temperatures = *node_temperatures;
-    hour_state.index = hour;
-    hour_state.time_s = time_s;
+    hour_state.hour = hour;
     hour_state.duration_s = next_time_s - time_s;
     hour_state.temperature_core_C = temperature_core_C;
     hour_state.body_mass_kg = body_mass_kg;
@@ -837,6 +911,12 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     hour_state.hydration_target = decision->memory->recovering ? decision->animal->parameters.hydration_resume
                                                                : decision->animal->parameters.hydration_voluntary_min;
     hour_state.current = *current;
+    // a shade kept from the hour before, as this hour allows it
+    if (current->place.microhabitat.kind == MicrohabitatKind_surface)
+    {
+        hour_state.current.place.shade_percent =
+            shade_of_hour(decision->habitat->microclimate, hour, current->place.shade_percent);
+    }
     hour_state.time_since_contact_s = time_since_contact_s;
     hour_state.conditions_time_s = time_s + 0.5 * hour_state.duration_s;
     if (is_explaining(decision))
@@ -919,11 +999,7 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
         {
             note(decision, "the hour is not in an active period: it shelters");
         }
-        if (choose_shelter(decision, &search, &hour_state, false, true, &chosen))
-        {
-            return chosen;
-        }
-        return best_or_current(decision, &search, &hour_state); // without refuges: stays
+        return shelter_choice(decision, &search, &hour_state, true);
     }
     if (is_explaining(decision))
     {
@@ -956,14 +1032,13 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     }
 
     // 2-4. the active places, in order
-    bool dry = false; // short of water at the places tried
     const PredictedChoice *usual = usual_available ? &default_option : 0;
     for (u64 kind_index = 0; kind_index < decision->animal->options.active_places.count; ++kind_index)
     {
         const ActivePlace place_kind = (ActivePlace)decision->animal->options.active_places.values[kind_index];
         const bool found = place_kind == ActivePlace_surface
-                               ? try_surface_places(decision, &search, &hour_state, usual, &chosen, &dry)
-                               : try_water_places(decision, &search, &hour_state, usual, &chosen, &dry);
+                               ? try_surface_places(decision, &search, &hour_state, usual, &chosen)
+                               : try_water_places(decision, &search, &hour_state, usual, &chosen);
         if (found)
         {
             return chosen;
@@ -975,11 +1050,7 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     {
         note(decision, "5. no place where it can be active meets the targets: it shelters");
     }
-    if (choose_shelter(decision, &search, &hour_state, dry, false, &chosen))
-    {
-        return chosen;
-    }
-    return best_or_current(decision, &search, &hour_state);
+    return shelter_choice(decision, &search, &hour_state, false);
 }
 
 static bool take_choice(Choice *chosen, const Choice *choice)
@@ -996,7 +1067,7 @@ struct EdgeSearch
     OptionSearch *search;
     const HourState *hour_state;
     const Posture *posture;
-    f64 edge;
+    f64 edge_C;
     f64 at;               // the last trial shade or depth
     PredictedChoice last; // and its option
 };
@@ -1007,7 +1078,7 @@ static f64 shade_excess(void *data, f64 shade)
     const Choice shaded = surface_choice(shade, edge_search->posture);
     edge_search->at = shade;
     consider_choice(edge_search->decision, edge_search->search, edge_search->hour_state, &shaded, &edge_search->last);
-    return edge_search->last.temperature_predicted_C - edge_search->edge;
+    return edge_search->last.temperature_predicted_C - edge_search->edge_C;
 }
 
 static f64 depth_excess(void *data, f64 depth)
@@ -1016,7 +1087,7 @@ static f64 depth_excess(void *data, f64 depth)
     const Choice at_depth = water_choice(edge_search->decision, depth);
     edge_search->at = depth;
     consider_choice(edge_search->decision, edge_search->search, edge_search->hour_state, &at_depth, &edge_search->last);
-    return edge_search->last.temperature_predicted_C - edge_search->edge;
+    return edge_search->last.temperature_predicted_C - edge_search->edge_C;
 }
 
 // The range of an edge search (the shade, or the depth in water), and how the explanation names
@@ -1042,7 +1113,7 @@ static bool take_edge(EdgeSearch *edge_search, const EdgeRange *range, bool hot,
     if (is_explaining(decision))
     {
         note(decision, "%s, between %s, at which the predicted temperature is at the %s edge, %s: at %s %s, at %s %s",
-             range->step, range->range_text.chars, hot ? "upper" : "lower", degrees_text(edge_search->edge).chars,
+             range->step, range->range_text.chars, hot ? "upper" : "lower", degrees_text(edge_search->edge_C).chars,
              range->lower_end, degrees_text(lower_option.temperature_predicted_C).chars, range->upper_end,
              degrees_text(upper_option.temperature_predicted_C).chars);
     }
@@ -1124,7 +1195,7 @@ static bool too_cold(const Decision *decision, const PredictedChoice *option)
 }
 
 static bool try_surface_places(Decision *decision, OptionSearch *search, const HourState *hour_state,
-                               const PredictedChoice *usual, Choice *chosen, bool *dry)
+                               const PredictedChoice *usual, Choice *chosen)
 {
     const Choice *current = &hour_state->current;
     // 2. staying (from elsewhere: the shade of the parameters)
@@ -1141,7 +1212,6 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
     }
     const bool hot = too_hot(decision, &base_option), cold = too_cold(decision, &base_option);
     const bool short_of_water = decision->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0;
-    *dry = *dry || short_of_water;
 
     // 3. the orientation of the need, with each body state whose `when` answers an unmet need
     // (else the orientation alone); step 4 uses the first of these postures
@@ -1211,8 +1281,8 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
 
     // 4. the shade s with T(t + dt; s) = T_high (hot) or T_low (cold)
     const Microclimate *climate = decision->habitat->microclimate;
-    const f64 shade_min = climate->shade_min_percent.values[hour_state->index],
-              shade_max = climate->shade_max_percent.values[hour_state->index];
+    const f64 shade_min = climate->shade_min_percent.values[hour_state->hour],
+              shade_max = climate->shade_max_percent.values[hour_state->hour];
     decision->step = "4 surface: shade";
     if (shade_max > shade_min && (hot || cold))
     {
@@ -1261,33 +1331,24 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
 }
 
 static bool try_water_places(Decision *decision, OptionSearch *search, const HourState *hour_state,
-                             const PredictedChoice *usual, Choice *chosen, bool *dry)
+                             const PredictedChoice *usual, Choice *chosen)
 {
-    if (!pond_has_water(decision->habitat->microclimate, hour_state->index))
-    {
-        if (is_explaining(decision))
-        {
-            note(decision, "2. in the water: the pond is dry");
-        }
-        return false;
-    }
     const BehaviourRules *rules = decision->rules;
-    const Choice water = water_choice(decision, rules->water_depth_min);
-    if (blocked_by_ice(decision->animal, decision->habitat->microclimate, hour_state->index, &hour_state->current,
-                       &water))
+    const Choice water = water_choice(decision, rules->water_depth_fraction_min);
+    if (!is_available(decision, hour_state, &water))
     {
         if (is_explaining(decision))
         {
-            note(decision, "2. in the water: ice covers the pond");
+            note(decision, "2. in the water: not available (the pond is dry, or under ice)");
         }
         return false;
     }
     // 2. staying, at its depth within the range (from elsewhere: the usual depth)
     const Choice *current = &hour_state->current;
     const bool in_water = current->place.microhabitat.kind == MicrohabitatKind_water;
-    const f64 depth =
-        in_water ? minimum(maximum(current->place.water_depth_fraction, rules->water_depth_min), rules->water_depth_max)
-                 : decision->animal->parameters.water_depth_fraction;
+    const f64 depth = in_water ? minimum(maximum(current->place.water_depth_fraction, rules->water_depth_fraction_min),
+                                         rules->water_depth_fraction_max)
+                               : decision->animal->parameters.water_depth_fraction;
     const Choice base = water_choice(decision, depth);
     PredictedChoice base_option = {};
     decision->step = "2 water: stay";
@@ -1297,17 +1358,16 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
         return take_choice(chosen, &base);
     }
     const bool hot = too_hot(decision, &base_option), cold = too_cold(decision, &base_option);
-    *dry = *dry || (decision->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0);
 
     // 3. the depth d with T(t + dt; d) = T_high (hot) or T_low (cold)
     decision->step = "3 water: depth";
-    if (rules->water_depth_max > rules->water_depth_min && (hot || cold))
+    if (rules->water_depth_fraction_max > rules->water_depth_fraction_min && (hot || cold))
     {
         const f64 edge = hot ? rules->target_high_C : rules->target_low_C;
         EdgeSearch edge_search = {decision, search, hour_state, 0, edge, NAN, {}};
         EdgeRange range = {depth_excess,
-                           rules->water_depth_min,
-                           rules->water_depth_max,
+                           rules->water_depth_fraction_min,
+                           rules->water_depth_fraction_max,
                            depth_tolerance_fraction,
                            "3. the depth",
                            "depth",
@@ -1316,13 +1376,14 @@ static bool try_water_places(Decision *decision, OptionSearch *search, const Hou
                            "",
                            {}};
         snprintf(range.range_text.chars, sizeof(range.range_text.chars), "%s and %s (water_depth_range)",
-                 decimal_text(rules->water_depth_min, 3).chars, decimal_text(rules->water_depth_max, 3).chars);
+                 decimal_text(rules->water_depth_fraction_min, 3).chars,
+                 decimal_text(rules->water_depth_fraction_max, 3).chars);
         return take_edge(&edge_search, &range, hot, chosen);
     }
     if (is_explaining(decision))
     {
         note(decision, "%s",
-             rules->water_depth_max > rules->water_depth_min
+             rules->water_depth_fraction_max > rules->water_depth_fraction_min
                  ? "3. the depth is not tried (neither too hot nor too cold)"
                  : "3. a single depth (water_depth_range): no thermoregulation in water");
     }
@@ -1369,25 +1430,41 @@ static bool forages(const Parameters *pars, const ModelOptions *opts, bool born,
 }
 
 static Choice make_choice(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
-                          const BodyInputs *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
+                          const InputsByKind *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
                           f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Choice *current,
-                          f64 time_since_contact_s, const NodeTemperatures *node_temperatures)
+                          f64 time_since_contact_s)
 {
     TimeBlock("behaviour decision");
     TemporaryMemory temporary = begin_temporary_memory(memory->arena);
     Decision decision = {rules, memory, animal, inputs, habitat, cache, ""};
-    const Choice chosen = decide_choice(&decision, hour, time_s, next_time_s, temperature_core_C, body_mass_kg, current,
-                                        time_since_contact_s, node_temperatures);
+    Choice chosen = decide_choice(&decision, hour, time_s, next_time_s, temperature_core_C, body_mass_kg, current,
+                                  time_since_contact_s);
     end_temporary_memory(temporary);
-    return chosen;
+    return chosen; // as decided, as explain records it (settle_choice takes it to the hour's shade)
 }
 
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
                            const Choice *to)
 {
-    return to->place.microhabitat.kind == MicrohabitatKind_water &&
-           from->place.microhabitat.kind != MicrohabitatKind_water && pond_is_iced(climate, hour) &&
-           !animal->parameters.enters_water_under_ice;
+    // into the water or out of it: the ice closes the pond both ways
+    return (to->place.microhabitat.kind == MicrohabitatKind_water) !=
+               (from->place.microhabitat.kind == MicrohabitatKind_water) &&
+           pond_is_iced(climate, hour) && !animal->parameters.enters_water_under_ice;
+}
+
+static void count_hours_until(BehaviourCounts *counts, const BehaviourCounts *before, f64 fraction)
+{
+    f64 BehaviourCounts::*const hours[] = {&BehaviourCounts::hours_active, &BehaviourCounts::hours_dry_bed,
+                                           &BehaviourCounts::hours_waiting_ice};
+    for (u64 i = 0; i < array_count(hours); ++i)
+    {
+        counts->*hours[i] = before->*hours[i] + fraction * (counts->*hours[i] - before->*hours[i]);
+    }
+    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
+    {
+        counts->hours_by_kind[kind] =
+            before->hours_by_kind[kind] + fraction * (counts->hours_by_kind[kind] - before->hours_by_kind[kind]);
+    }
 }
 
 static Choice choice_on_dry_pond(const Animal *animal)
@@ -1398,8 +1475,14 @@ static Choice choice_on_dry_pond(const Animal *animal)
 static bool settle_choice(const BehaviourRules *rules, const Animal *animal, const Microclimate *climate, u64 hour,
                           f64 hours, const Choice *current, Choice *next, BehaviourCounts *counts)
 {
+    // the shade the conditions of the hour take (the usual shade, or one kept, may be outside it)
+    if (next->place.microhabitat.kind == MicrohabitatKind_surface)
+    {
+        next->place.shade_percent = shade_of_hour(climate, hour, next->place.shade_percent);
+    }
     const bool dry = !pond_has_water(climate, hour);
-    const Choice bed = choice_on_dry_pond(animal);
+    Choice bed = choice_on_dry_pond(animal);
+    bed.place.shade_percent = shade_of_hour(climate, hour, bed.place.shade_percent); // as the hour allows it
     if (next->place.microhabitat.kind == MicrohabitatKind_water && dry)
     {
         if (animal->options.on_dry_pond == OnDryPond_stop)
@@ -1417,14 +1500,20 @@ static bool settle_choice(const BehaviourRules *rules, const Animal *animal, con
     {
         counts->hours_dry_bed += hours;
     }
-    // it does not enter a pond under ice (enters_water_under_ice)
+    // it does not move into or out of water under ice (enters_water_under_ice)
     if (blocked_by_ice(animal, climate, hour, current, next))
     {
         *next = *current;
     }
-    if (blocked_by_ice(animal, climate, hour, next, &rules->default_choice))
+    if (rules->default_choice.place.microhabitat.kind == MicrohabitatKind_water &&
+        blocked_by_ice(animal, climate, hour, next, &rules->default_choice))
     {
-        counts->hours_waiting_ice += hours; // its usual place is the water
+        counts->hours_waiting_ice += hours; // its usual place, the water, is closed by ice
+    }
+    // and that of where it stays at the ice, or an egg's place
+    if (next->place.microhabitat.kind == MicrohabitatKind_surface)
+    {
+        next->place.shade_percent = shade_of_hour(climate, hour, next->place.shade_percent);
     }
     return true;
 }

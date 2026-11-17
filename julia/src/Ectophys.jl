@@ -10,7 +10,7 @@
 #   out = run_model(site, newt, settings)        # a DataFrame, one row per hour
 #   run_info(out)                                # how the run ended
 #
-#   model_values()       # every value: kind, type, group, default, description
+#   model_values()       # every value: kind, type, group, hourly, default, description
 #
 # The model is compiled (src/apps/ectophys.cpp, the C library of src/apps/ectophys.h) the first
 # time it is used, into .julia_cache/, and again only when a file in src/ changes; Julia calls
@@ -85,20 +85,20 @@ function with_call(f)
     end
 end
 
-give_parameter(call, key, value) =
-    check(call, ccall(c(:ectophys_parameter), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, key, value))
+# what a call is given: the library keeps the first error, which the calculation's check reports
+give_parameter(call, key, value) = ccall(c(:ectophys_parameter), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, key, value)
 
 function give_column(call, name, column)
     values = Float64[ismissing(x) ? NaN : Float64(x) for x in column]
-    check(call, ccall(c(:ectophys_environment_column), Cint, (Ptr{Cvoid}, Cstring, Ptr{Float64}, UInt64),
-                      call, name, values, length(values)))
+    ccall(c(:ectophys_environment_column), Cint, (Ptr{Cvoid}, Cstring, Ptr{Float64}, UInt64), call, name, values,
+          length(values))
 end
 
 function give_microclimate(call, name, value)
-    values = value isa Number ? [Float64(value)] : Float64.(vec(value))
+    values = value isa Number ? [Float64(value)] : Float64[ismissing(x) ? NaN : Float64(x) for x in vec(value)]
     rows, columns = value isa AbstractMatrix ? size(value) : (length(values), 1)
-    check(call, ccall(c(:ectophys_microclimate), Cint, (Ptr{Cvoid}, Cstring, Ptr{Float64}, UInt64, UInt64),
-                      call, name, values, rows, columns))
+    ccall(c(:ectophys_microclimate), Cint, (Ptr{Cvoid}, Cstring, Ptr{Float64}, UInt64, UInt64), call, name, values,
+          rows, columns)
 end
 
 # the columns of the result, as a data frame (numbers, NaN where a value does not apply; or texts)
@@ -176,7 +176,8 @@ model_presets() = [splitext(f)[1] for f in readdir(joinpath(root, "presets")) if
 text_of(x::AbstractString) = String(x)
 text_of(x::Symbol) = String(x)
 text_of(x::Bool) = x ? "true" : "false"
-text_of(x::Real) = isnan(x) ? error("a value is not a number (NaN)") : string(Float64(x))
+text_of(x::Real) = string(Float64(x)) # NaN too: the model refuses it, by name
+text_of(::Missing) = "NaN"
 text_of(x::AbstractVector) = join(text_of.(x), ", ")
 
 # the values of one kind, by name, checked against model_values()
@@ -193,14 +194,17 @@ end
 const constructors = Dict("parameters" => "model_parameters", "settings" => "model_settings",
                           "environment" => "model_environment")
 
+# changes as name => value: a NamedTuple by pairs(); pairs (a vector, a tuple), a Dict or keywords as they are
+name_value_pairs(changes) = changes isa NamedTuple ? pairs(changes) : changes
+
 function add_values!(values::Values, changes)
-    table = model_values()
-    for (key, value) in changes
+    names = [String(key) for (key, _) in name_value_pairs(changes)]
+    with_call() do call # known, of the kind, once (the model's check, as every front end's)
+        check(call, ccall(c(:ectophys_check_values), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cstring}, UInt64, Cstring), call,
+                          values.kind, names, length(names), "$(constructors[values.kind])() given"))
+    end
+    for (key, value) in name_value_pairs(changes)
         name = String(key)
-        row = findfirst(==(name), table.name)
-        row === nothing && error("$(constructors[values.kind]): unknown value $name (see model_values())")
-        kind = table.kind[row]
-        kind == values.kind || error("$(constructors[values.kind]): $name is of kind $kind; give it to $(constructors[kind])()")
         filter!(p -> p.first != name, values.values)
         push!(values.values, name => text_of(value))
     end
@@ -248,6 +252,13 @@ function value_lines(path)
         result(call)
     end
 end
+# a period's hours file, read by the library (the command line's reader): its first column
+function period_hours(path)
+    with_call() do call
+        check(call, ccall(c(:ectophys_period_hours_file), Cint, (Ptr{Cvoid}, Cstring), call, path))
+        result(call).hours
+    end
+end
 function read_value_file(path)
     lines = value_lines(path)
     any(!=(""), lines.section) && error("$path: sections ([...]) belong in a life cycle file (model_life_cycle)")
@@ -279,7 +290,7 @@ model_environment(data::Union{DataFrame,AbstractDict}; conditions...) =
 # only conditions (run_deb): a table with no weather, which holds the conditions given hourly
 model_environment(; conditions...) = Environment(with_hourly(DataFrame(), conditions)...)
 # whether an environment holds only conditions (no weather)
-only_conditions(e::Environment) = e.data isa DataFrame && all(name -> is_hourly(name, [0.0]), names(e.data))
+only_conditions(e::Environment) = e.data isa DataFrame && all(in(hourly_names()), names(e.data))
 # a microclimate folder written by write_model_input() (in R or Julia): its path, and the
 # conditions of its environment.txt
 function model_environment(folder::AbstractString; conditions...)
@@ -297,7 +308,15 @@ model_environment(e::Environment; conditions...) =
 # hours of the environment: into the microclimate or the columns of the table; the model chooses
 # the food of each place (food_density) and checks the lengths. A folder has them in its
 # climate.csv. Returns the data and the other conditions, added to `values`.
-is_hourly(name, value) = value isa AbstractVector && (startswith(name, "deb_X") || name == "drinking_water_available")
+is_hourly(name, value) = value isa AbstractVector && length(value) > 1 && name in hourly_names()
+const hourly_names_found = String[]
+function hourly_names() # the model's rule (model_values), read once
+    if isempty(hourly_names_found)
+        table = model_values()
+        append!(hourly_names_found, table.name[table.hourly .== "true"])
+    end
+    hourly_names_found
+end
 function with_hourly(data, conditions, values = Values("environment", Pair{String,String}[]))
     hourly = [String(key) => value for (key, value) in conditions if is_hourly(String(key), value)]
     if !isempty(hourly)
@@ -305,10 +324,10 @@ function with_hourly(data, conditions, values = Values("environment", Pair{Strin
             error("model_environment: hourly conditions ($(join(first.(hourly), ", "))) of a microclimate folder go into its climate.csv")
         data = data isa DataFrame ? copy(data) : Dict{String,Any}(String(name) => value for (name, value) in data)
         for (name, value) in hourly
-            if data isa DataFrame
-                data[!, name] = Float64.(value)
+            if data isa DataFrame # as given (missing: NaN where the model reads it)
+                data[!, name] = collect(value)
             else
-                data[name] = Float64.(value)
+                data[name] = collect(value)
             end
         end
     end
@@ -318,16 +337,15 @@ function with_hourly(data, conditions, values = Values("environment", Pair{Strin
                               "temperature_water_profile_C", "water_depth_cm" => "water_depth_cm",
                               "water_ice_m" => "water_ice_m")
     given = [String(key) => value for (key, value) in conditions if haskey(microclimate_names, String(key))]
-    if !isempty(given)
-        data isa AbstractDict || error("model_environment: $(join(first.(given), ", ")) are values of a microclimate " *
-                                       "(its Dict, or the files of its folder), not of a table or a folder's conditions")
+    if !isempty(given) && data isa AbstractDict
         data = Dict{String,Any}(String(name) => value for (name, value) in data)
         for (name, value) in given
             data[microclimate_names[name]] = value
         end
     end
+    # (with a table or a folder they go to the model, which refuses them)
     others = [key => value for (key, value) in conditions
-              if !is_hourly(String(key), value) && !haskey(microclimate_names, String(key))]
+              if !is_hourly(String(key), value) && !(data isa AbstractDict && haskey(microclimate_names, String(key)))]
     return data, add_values!(values, others)
 end
 
@@ -351,9 +369,12 @@ function give_environment(call, environment::Environment)
             column = environment.data[!, name]
             if name == "date" && nonmissingtype(eltype(column)) <: DateTime
                 # the dates as the model reads them: seconds since 1970-01-01 on their clock (as R)
-                give_column(call, "date_s", datetime2unix.(column))
+                give_column(call, "date_s", [ismissing(d) ? NaN : datetime2unix(d) for d in column])
             elseif nonmissingtype(eltype(column)) <: Real
                 give_column(call, name, column)
+            else # text: refused by the model where it reads it, skipped elsewhere
+                ccall(c(:ectophys_environment_column), Cint, (Ptr{Cvoid}, Cstring, Ptr{Float64}, UInt64), call, name,
+                      C_NULL, 0)
             end
         end
     else
@@ -383,9 +404,7 @@ days of the year and its hours of the day (0-23), numbers or text as in a life c
 (every one given must hold), and the stages it applies to (none: all; needs deb).
 """
 function model_period(changes; stages = String[], days = Float64[], hours_of_day = Float64[], hours = Float64[])
-    isempty(days) && isempty(hours_of_day) && isempty(hours) &&
-        error("model_period: give its days of the year, its hours of the day or its hours")
-    Period([String(k) => text_of(v) for (k, v) in pairs(changes)], String.(stages), text_of(days),
+    Period([String(k) => text_of(v) for (k, v) in name_value_pairs(changes)], String.(vcat(stages)), text_of(days),
            text_of(hours_of_day), Float64.(hours))
 end
 
@@ -417,43 +436,40 @@ function model_life_cycle(file::AbstractString)
     # the changes of a section, or (selection) the keys of a period that say when it holds
     rows(section, selection = "false") = [String(k) => String(v) for (s, k, v, w) in
                                           zip(lines.section, lines.key, lines.value, lines.selection)
-                                          if s == section && w == selection]
+                                          if s == section && w == selection && k != ""] # not a header
     animal = add_values!(Values("parameters", Pair{String,String}[]), rows(""))
     stages = Dict{Symbol,Any}()
     periods = Pair{String,Period}[]
     for section in unique(filter(!=(""), lines.section))
-        words = split(section)
+        kind, name = split(section, ' '; limit = 2) # "stage <stage>" or "period <name>"
         changes = rows(section)
-        if words[1] == "stage"
-            stages[Symbol(words[2])] = changes
+        if kind == "stage"
+            stages[Symbol(name)] = changes
             continue
         end
         selection = Dict(rows(section, "true"))
-        hours = !haskey(selection, "hours") ? Float64[] :
-                [parse(Float64, strip(split(line, ',')[1])) for line in readlines(joinpath(dirname(file), selection["hours"]))[2:end]]
+        hours = !haskey(selection, "hours") ? Float64[] : period_hours(selection["hours"])
         period = Period(changes, haskey(selection, "stages") ? String.(strip.(split(selection["stages"], ','))) : String[],
                         get(selection, "days", ""), get(selection, "hours_of_day", ""), hours)
-        push!(periods, String(words[2]) => period)
+        push!(periods, String(name) => period)
     end
     model_life_cycle(animal; stages..., periods = periods)
 end
 
 # the life cycle given to a call, each stage and period with the settings and conditions
 function give_life_cycle(call, cycle::LifeCycle, shared...)
-    check(call, ccall(c(:ectophys_life_cycle), Cint, (Ptr{Cvoid},), call))
+    ccall(c(:ectophys_life_cycle), Cint, (Ptr{Cvoid},), call)
     for (stage, animal) in zip(stage_names, cycle.stages), object in (animal, shared...), (key, value) in object.values
-        check(call, ccall(c(:ectophys_stage_parameter), Cint, (Ptr{Cvoid}, Cstring, Cstring, Cstring), call, stage, key,
-                          value))
+        ccall(c(:ectophys_stage_parameter), Cint, (Ptr{Cvoid}, Cstring, Cstring, Cstring), call, stage, key, value)
     end
     for (name, animal, period) in cycle.periods
-        check(call, ccall(c(:ectophys_period), Cint,
-                          (Ptr{Cvoid}, Cstring, Cstring, Cstring, Ptr{Float64}, UInt64), call, name, period.days,
-                          period.hours_of_day, period.hours, length(period.hours)))
+        ccall(c(:ectophys_period), Cint, (Ptr{Cvoid}, Cstring, Cstring, Cstring, Ptr{Float64}, UInt64), call, name,
+              period.days, period.hours_of_day, period.hours, length(period.hours))
         for object in (animal, shared...), (key, value) in object.values
-            check(call, ccall(c(:ectophys_period_parameter), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, key, value))
+            ccall(c(:ectophys_period_parameter), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, key, value)
         end
         for stage in period.stages
-            check(call, ccall(c(:ectophys_period_stage), Cint, (Ptr{Cvoid}, Cstring), call, stage))
+            ccall(c(:ectophys_period_stage), Cint, (Ptr{Cvoid}, Cstring), call, stage)
         end
     end
 end
@@ -503,11 +519,7 @@ end
 # a run that stopped early says so (as R)
 function report_stop(output::DataFrame)
     info = run_info(output)
-    get(info, "stopped_early", "false") == "true" || return
-    hint = info["stop_reason"] == "lethal dehydration" ?
-           "; use on_lethal_dehydration = \"rehydrate\" in the settings to continue" : ""
-    hours = round(parse(Float64, info["stop_time_s"]) / 3600; digits = 1)
-    @info "the run stopped at $(info["stop_reason"]) after $hours h$hint"
+    get(info, "stopped_early", "false") == "true" && @info info["stop_notice"] # the model's
 end
 
 """
@@ -520,8 +532,11 @@ named as the longest when that is one. A run that fails gives its error in its p
 warning that names it.
 """
 function run_models(environment, parameters, settings; threads = Sys.CPU_THREADS)
+    threads isa Integer && threads >= 1 ||
+        error("run_models: threads must be a whole number from 1 (the model uses at most as many as it can)")
     as_vector(x) = x isa NamedTuple ? collect(values(x)) : x isa AbstractVector ? x : [x]
     lists = (as_vector(environment), as_vector(parameters), as_vector(settings))
+    any(isempty, lists) && error("run_models: give at least one environment, animal and settings")
     n = maximum(length.(lists))
     all(n % length(list) == 0 for list in lists) || error("run_models: the lengths must divide the longest")
     pick(list, i) = list[(i - 1) % length(list) + 1]
@@ -563,35 +578,12 @@ function write_model_input(environment::Environment, dir::AbstractString)
     environment.data isa AbstractDict ||
         error("write_model_input: the environment must be a microclimate (a table is given to the command line as a CSV file)")
     mkpath(dir)
-    climate = Dict(String(name) => value for (name, value) in environment.data if value !== nothing)
-    # numbers as Julia writes a Float64: the shortest text that is read back exactly
-    function write_csv(file, names, columns)
-        open(joinpath(dir, file), "w") do io
-            println(io, join(names, ","))
-            for i in eachindex(columns[1])
-                println(io, join((string(Float64(column[i])) for column in columns), ","))
-            end
-        end
-    end
-    site = filter(name -> haskey(climate, name), ["elevation_m", "ground_reflectivity", "diffuse_fraction"])
-    write_csv("site.csv", site, [[climate[name]] for name in site])
-    depths = haskey(climate, "depths_cm") ? vec(climate["depths_cm"]) : Float64[]
-    # the depths, and the soil's Campbell hydraulics at each
-    by_depth = filter(name -> haskey(climate, name), ["depths_cm", "soil_air_entry_J_kg", "soil_campbell_b",
-                      "soil_saturated_conductivity_kg_s_per_m3", "soil_bulk_density_Mg_m3", "soil_mineral_density_Mg_m3"])
-    write_csv("depths_cm.csv", by_depth, [vec(climate[name]) for name in by_depth])
-    tables = sort([name for (name, value) in climate if value isa AbstractMatrix])
-    for name in tables
-        table = climate[name]
-        nodes = size(table, 2) == length(depths) ? ["$(depth)cm" for depth in depths] : ["node_$j" for j in 1:size(table, 2)]
-        write_csv(name * ".csv", nodes, [table[:, j] for j in 1:size(table, 2)])
-    end
-    hourly = sort([name for name in keys(climate) if !(name in tables) && !(name in site) && !(name in by_depth)])
-    write_csv("climate.csv", hourly, [vec(climate[name]) for name in hourly])
-    open(joinpath(dir, "environment.txt"), "w") do io
+    with_call() do call # checked as a run reads it, written as the command line reads it (the library's)
+        give_environment(call, environment)
         for (key, value) in environment.conditions.values
-            println(io, key, " = ", value)
+            give_parameter(call, key, value)
         end
+        check(call, ccall(c(:ectophys_write_microclimate_folder), Cint, (Ptr{Cvoid}, Cstring), call, dir))
     end
     return dir
 end
@@ -605,7 +597,6 @@ condition substrate_soil_node), from an environment with a microclimate.
 """
 function environment_at(environment::Environment, parameters::Values = model_parameters(),
                         settings::Values = model_settings())
-    environment.data isa DataFrame && error("environment_at: the environment must have a microclimate")
     with_call() do call
         give_values(call, parameters, settings, environment.conditions)
         give_environment(call, environment)
@@ -616,25 +607,22 @@ end
 
 """
     explain_behaviour(environment, parameters, settings; day_of_year, hour, temperature_core_C,
-                      hydration, microhabitat, shade_percent, water_depth_fraction, time_since_contact_s)
+                      hydration, microhabitat, shade_percent, water_depth_fraction, time_since_contact_s,
+                      orientation, body_state, recovering, thirsty)
 
 One decision of behaviour at the hour of the microclimate of a day of the year and an hour of
 the day, for an animal with a core temperature (and, when given, a hydration and a place; the
 defaults are the model's): (options = every option predicted, a DataFrame with chosen, steps =
 the steps of the rules in words, place = the place chosen, in words).
 """
-function explain_behaviour(environment::Environment, parameters::Values, settings::Values; day_of_year, hour,
-                           temperature_core_C, hydration = NaN, microhabitat = nothing, shade_percent = NaN,
-                           water_depth_fraction = NaN, time_since_contact_s = NaN)
-    environment.data isa DataFrame && error("explain_behaviour: the environment must have a microclimate")
+function explain_behaviour(environment::Environment, parameters::Values, settings::Values; now...)
     with_call() do call
         give_values(call, parameters, settings, environment.conditions)
         give_environment(call, environment)
-        check(call, ccall(c(:ectophys_explain_behaviour), Cint,
-                          (Ptr{Cvoid}, Cdouble, Cdouble, Cdouble, Cdouble, Cstring, Cdouble, Cdouble, Cdouble), call,
-                          day_of_year, hour, temperature_core_C, hydration,
-                          microhabitat === nothing ? C_NULL : microhabitat, shade_percent, water_depth_fraction,
-                          time_since_contact_s))
+        for (name, value) in now # the model reads each by its name (and refuses unknown ones)
+            ccall(c(:ectophys_moment), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, String(name), text_of(value))
+        end
+        check(call, ccall(c(:ectophys_explain_behaviour), Cint, (Ptr{Cvoid},), call))
         steps = [unsafe_string(ccall(c(:ectophys_explanation_step), Cstring, (Ptr{Cvoid}, UInt64), call, i))
                  for i in 0:(Int(ccall(c(:ectophys_explanation_step_count), UInt64, (Ptr{Cvoid},), call)) - 1)]
         place = unsafe_string(ccall(c(:ectophys_explanation_place), Cstring, (Ptr{Cvoid},), call))
@@ -654,7 +642,7 @@ The body geometry (areas, lengths, volume, internal conductances), one row per s
 function body_geometry(parameters::Values = model_parameters(), standard_mass_g = nothing)
     with_call() do call
         give_values(call, parameters)
-        masses = standard_mass_g === nothing ? Float64[] : Float64.(collect(standard_mass_g)) # none: the parameters'
+        masses = standard_mass_g === nothing ? Float64[] : Float64[m for m in standard_mass_g] # none: the parameters'
         check(call, ccall(c(:ectophys_body_geometry), Cint, (Ptr{Cvoid}, Ptr{Float64}, UInt64),
                           call, masses, length(masses)))
         result(call)
@@ -669,7 +657,6 @@ table (Eq. 7 at steady state, as Tracy's Table 3).
 """
 function core_from_skin(environment::Environment, parameters::Values = model_parameters(),
                         settings::Values = model_settings())
-    environment.data isa DataFrame || error("core_from_skin: the environment must be a table")
     with_call() do call
         give_environment(call, environment)
         give_values(call, parameters, settings, environment.conditions)
@@ -697,44 +684,40 @@ skin_wet_fraction replace the parameters; `when` ("hot", "cold", "dry") the need
 function body_state(name::AbstractString; exposed = nothing, contact = nothing, silhouette = nothing,
                     solar_absorptivity = nothing, skin_resistance_s_m = nothing, skin_wet_fraction = nothing,
                     when = nothing)
-    occursin(r"^[A-Za-z][A-Za-z0-9_]*$", name) || error("body_state: the name must be a single word of letters, digits and _")
+    # the text of the parameter body_states, read (and checked) by the model
     fields = filter(p -> p.second !== nothing,
                     ["exposed" => exposed, "contact" => contact, "silhouette" => silhouette,
                      "solar_absorptivity" => solar_absorptivity, "skin_resistance_s_m" => skin_resistance_s_m,
                      "skin_wet_fraction" => skin_wet_fraction])
-    for (field, value) in fields
-        value isa Real && isfinite(value) || error("body_state: $field must be a single number")
-    end
     text = join([name; ["$field=$(text_of(value))" for (field, value) in fields]], " ")
     if when !== nothing
-        needs = when isa AbstractString ? [when] : collect(when)
-        !isempty(needs) && all(in(("hot", "cold", "dry")), needs) ||
-            error("body_state: when must be any of \"hot\", \"cold\" and \"dry\"")
-        text *= " when=" * join(unique(needs), "+")
+        text *= " when=" * join(unique(when isa AbstractString ? [when] : collect(when)), "+")
     end
     return text
 end
 
 """
     run_deb(temperature_C, parameters, settings; environment = model_environment(), foraging = true,
-            step_s = 3600, time_s = nothing)
+            step_s = 3600, time_s = nothing, day_of_year = nothing)
 
 The energy budget alone (the DEB model) from a series of body temperatures (C), in mode "given",
 with the DEB model of the settings (the standard one when they have deb = "none"), as R's
 run_deb: temperature_C[i] and foraging[i] hold from time_s[i] to time_s[i + 1]; the environment
-holds only conditions (model_environment(; deb_f = ...)).
+holds only conditions (model_environment(; deb_f = ...)); day_of_year, one per temperature
+(recycled), for a breeding season on a day, a solstice or an equinox.
 """
 function run_deb(temperature_C, parameters::Values, settings::Values; environment::Environment = model_environment(),
-                 foraging = true, step_s = 3600, time_s = nothing)
+                 foraging = true, step_s = 3600, time_s = nothing, day_of_year = nothing)
     only_conditions(environment) ||
         error("run_deb: the environment holds only conditions: model_environment(; deb_f = ...)")
     n = length(temperature_C)
     times = time_s === nothing ? step_s .* (0:(n - 1)) : time_s
     given = foraging isa AbstractVector ? foraging : [foraging]
-    forages = [Float64(given[(i - 1) % length(given) + 1]) for i in 1:n] # recycled, as in R
-    all(in((0.0, 1.0)), forages) || error("run_deb: foraging must be true or false (1 or 0)")
+    forages = [(f = given[(i - 1) % length(given) + 1]; ismissing(f) ? NaN : Float64(f)) for i in 1:n] # recycled, as in R
     table = hcat(DataFrame(time_s = Float64.(times), temperature_core_C = Float64.(temperature_C), foraging = forages),
                  environment.data)
+    day_of_year === nothing ||
+        (table.day_of_year = [Float64(day_of_year[(i - 1) % length(day_of_year) + 1]) for i in 1:n]) # recycled, as in R
     model = value_text(settings, "deb")
     deb_settings = model_settings(settings; mode = "given", deb = model == "none" ? "std" : model)
     with_call() do call

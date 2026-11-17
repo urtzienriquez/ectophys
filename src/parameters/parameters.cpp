@@ -4,10 +4,12 @@
 
 #include <string.h>
 
+#include "../animal/body_states.h"
 #include "../base/files.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
 #include "../environment/microhabitats.h"
+#include "../physics/constants.h"
 #include "options.h"
 
 // whether text holds nothing but whitespace
@@ -36,9 +38,14 @@ static bool is_food_density(const char *name)
     return strncmp(name, "deb_X", 5) == 0;
 }
 
-// a finite decimal number (also inf for the parameters whose default is infinite, and food)
-static f64 to_number(const char *key, const char *value, bool infinite_allowed)
+// a finite decimal number (also inf for the parameters whose default is infinite, and food; NaN, not
+// given, for those whose default is NaN: is_missing_text)
+static f64 to_number(const char *key, const char *value, bool infinite_allowed, bool missing_allowed)
 {
+    if (missing_allowed && is_missing_text(value))
+    {
+        return NAN;
+    }
     f64 number = 0.0;
     if (read_decimal(value, infinite_allowed, &number))
     {
@@ -69,7 +76,7 @@ static Numbers to_numbers(const char *key, const char *value, Arena *arena)
     f64 *values = push_array(arena, f64, items.count);
     for (u64 item_index = 0; item_index < items.count; ++item_index)
     {
-        values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), false);
+        values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), false, false);
     }
     Numbers numbers = {values, items.count};
     return numbers;
@@ -113,7 +120,7 @@ static void append_numbers(TextBuilder *out, const Numbers *list)
         {
             append_text(out, ", ");
         }
-        append_text(out, number_text(list->values[i]).chars);
+        append_text(out, exact_number_text(list->values[i]).chars);
     }
 }
 
@@ -144,15 +151,16 @@ struct ParameterEntry
 #define NUMBER(name, kind, group, text, ...)                                                                           \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
-        pars->name = to_number(key, value, isinf((f64)(__VA_ARGS__)) || is_food_density(#name));                       \
+        pars->name =                                                                                                   \
+            to_number(key, value, isinf((f64)(__VA_ARGS__)) || is_food_density(#name), isnan((f64)(__VA_ARGS__)));     \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
-        append_text(out, number_text(pars->name).chars);                                                               \
+        append_text(out, exact_number_text(pars->name).chars);                                                         \
     }                                                                                                                  \
     static bool entry_same_##name(const Parameters *a, const Parameters *b)                                            \
     {                                                                                                                  \
-        return a->name == b->name;                                                                                     \
+        return a->name == b->name || (isnan(a->name) && isnan(b->name));                                               \
     }
 #define FLAG(name, kind, group, text, ...)                                                                             \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
@@ -237,36 +245,6 @@ static void get_regulation(const Parameters *pars, TextBuilder *out)
                                                                      : "");
 }
 
-// none, or a DEB model (checked with the energy budget's names, deb_model_names)
-static void set_deb(Parameters *pars, const char *, const char *value, Arena *arena)
-{
-    pars->deb = !same_text(value, "none");
-    if (pars->deb)
-    {
-        pars->deb_model = copy_text(arena, value);
-    }
-}
-
-static void get_deb(const Parameters *pars, TextBuilder *out)
-{
-    append_text(out, pars->deb ? pars->deb_model : "none");
-}
-
-static void set_feeding(Parameters *pars, const char *key, const char *value, Arena *)
-{
-    if (!same_text(value, "direct") && !same_text(value, "stomach"))
-    {
-        fail("%s must be direct or stomach: %s", key, value);
-        return;
-    }
-    pars->deb_gut = same_text(value, "stomach");
-}
-
-static void get_feeding(const Parameters *pars, TextBuilder *out)
-{
-    append_text(out, pars->deb_gut ? "stomach" : "direct");
-}
-
 // every parameter, in the order of parameter_list.h
 const ParameterEntry entry_table[] = {
 #define NUMBER(name, kind, group, text, ...)                                                                           \
@@ -334,13 +312,10 @@ static const ParameterEntry *find_entry(const char *key)
 
 static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena)
 {
-    const ParameterEntry *entry = find_entry(key);
-    if (entry == 0)
+    if (check_value_name(key, 0, ""))
     {
-        fail("unknown parameter: %s", key);
-        return;
+        find_entry(key)->set(pars, key, value, arena);
     }
-    entry->set(pars, key, value, arena);
 }
 
 // what a kind of key (parameter_kind) is, in words
@@ -349,6 +324,77 @@ static const char *kind_text(const char *kind)
     return same_text(kind, "parameters") ? "a parameter of the animal"
            : same_text(kind, "settings") ? "a setting of the run"
                                          : "a condition of the environment";
+}
+
+// what gives a kind of value: in R and Julia (a caller named), or on the command line
+static const char *given_in(const char *kind, bool command_line)
+{
+    if (command_line)
+    {
+        return same_text(kind, "parameters") ? "the parameter file"
+               : same_text(kind, "settings") ? "the settings file"
+                                             : "the environment (a column of its table, or environment.txt)";
+    }
+    return same_text(kind, "parameters") ? "model_parameters()"
+           : same_text(kind, "settings") ? "model_settings()"
+                                         : "model_environment()";
+}
+
+// Levenshtein's edit distance between two names (insertions, deletions and substitutions), at most
+// 64 characters of each
+static u64 edit_distance(const char *a, const char *b)
+{
+    const u64 a_length = minimum((u64)strlen(a), (u64)64), b_length = minimum((u64)strlen(b), (u64)64);
+    u64 row[65];
+    for (u64 j = 0; j <= b_length; ++j)
+    {
+        row[j] = j;
+    }
+    for (u64 i = 1; i <= a_length; ++i)
+    {
+        u64 diagonal = row[0];
+        row[0] = i;
+        for (u64 j = 1; j <= b_length; ++j)
+        {
+            const u64 above = row[j];
+            row[j] = minimum(minimum(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+            diagonal = above;
+        }
+    }
+    return row[b_length];
+}
+
+static bool check_value_name(const char *name, const char *kind, const char *caller)
+{
+    const ParameterEntry *entry = find_entry(name);
+    if (!entry)
+    {
+        // the closest names, up to a quarter of the name's letters away, the closest first
+        LongText close = {};
+        const u64 most = maximum((u64)1, (u64)strlen(name) / 4);
+        u64 used = 0, shown = 0;
+        for (u64 distance = 1; distance <= most && shown < 5; ++distance)
+        {
+            for (u64 i = 0; i < array_count(entry_table) && shown < 5; ++i)
+            {
+                if (edit_distance(name, entry_table[i].name) == distance)
+                {
+                    used += (u64)snprintf(close.chars + used, sizeof(close.chars) - minimum(used, sizeof(close.chars)),
+                                          "%s%s", shown++ ? ", " : " (did you mean ", entry_table[i].name);
+                }
+            }
+        }
+        fail("%s%sunknown name %s%s; see model_values() (or ectophys --defaults)", caller, caller[0] ? ": " : "", name,
+             shown ? strcat(close.chars, "?)") : "");
+        return false;
+    }
+    if (kind && !same_text(entry->kind, kind))
+    {
+        fail("%s%s%s is %s, not %s: give it in %s", caller, caller[0] ? ": " : "", name, kind_text(entry->kind),
+             kind_text(kind), given_in(entry->kind, !caller[0]));
+        return false;
+    }
+    return true;
 }
 
 static ValueLines read_value_lines(const char *path, Arena *arena)
@@ -397,18 +443,12 @@ static ValueLines read_value_lines(const char *path, Arena *arena)
 static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
                                Arena *arena)
 {
-    const ParameterEntry *entry = find_entry(line->key);
-    if (!entry)
+    if (!check_value_name(line->key, kind, ""))
     {
-        fail("%s:%d: unknown parameter: %s", path, line->number, line->key);
+        add_to_error(" (%s:%d)", path, line->number);
         return;
     }
-    if (kind && !same_text(entry->kind, kind))
-    {
-        fail("%s:%d: %s is %s, not %s", path, line->number, line->key, kind_text(entry->kind), kind_text(kind));
-        return;
-    }
-    entry->set(pars, line->key, line->value, arena);
+    find_entry(line->key)->set(pars, line->key, line->value, arena);
 }
 
 inline const char *describe_parameters(const Parameters *pars, Arena *arena)
@@ -462,91 +502,104 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
     return different;
 }
 
+static bool is_hourly_condition(const char *name)
+{
+    return strncmp(name, "deb_X", 5) == 0 || same_text(name, "drinking_water_available");
+}
+
 static const char *parameter_table(const Parameters *pars, Arena *arena)
 {
     TextBuilder out = make_text_builder(arena);
-    append_text(&out, "name\tkind\ttype\tgroup\tdefault\tdescription\n");
+    append_text(&out, "name\tkind\ttype\tgroup\thourly\tdefault\tdescription\n");
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
-        append_format(&out, "%s\t%s\t%s\t%s\t", entry->name, entry->kind, entry->type, entry->group);
+        append_format(&out, "%s\t%s\t%s\t%s\t%s\t", entry->name, entry->kind, entry->type, entry->group,
+                      is_hourly_condition(entry->name) ? "true" : "false");
         entry->get(pars, &out);
         append_format(&out, "\t%s\n", entry->description);
     }
     return out.chars;
 }
 
+// The range of a numeric parameter: from lowest to highest, each end in the range or not.
+struct ParameterRange
+{
+    f64 Parameters::*parameters_member;
+    const char *name;
+    f64 lowest, highest;
+    bool lowest_in, highest_in;
+};
+#define POSITIVE(name) {&Parameters::name, #name, 0.0, INFINITY, false, true},
+#define AT_LEAST_ZERO(name) {&Parameters::name, #name, 0.0, INFINITY, true, true},
+#define FRACTION(name) {&Parameters::name, #name, 0.0, 1.0, true, true},
+const ParameterRange parameter_ranges[] = {
+    // clang-format off
+    POSITIVE(standard_mass_g) POSITIVE(specific_heat_J_kg_K) POSITIVE(substrate_depth_m)
+    POSITIVE(tissue_conductivity_W_m_K) POSITIVE(body_density_kg_m3)
+    FRACTION(solar_absorptivity) FRACTION(longwave_absorptivity) FRACTION(longwave_emissivity)
+    FRACTION(drinking_water_available) FRACTION(ground_emissivity) FRACTION(view_factor) FRACTION(skin_wet_fraction) FRACTION(eyes_area_fraction)
+    FRACTION(submerged_fraction) FRACTION(water_depth_fraction) FRACTION(exhaled_temperature_fraction)
+    AT_LEAST_ZERO(water_speed_m_s) AT_LEAST_ZERO(blood_flow_heating_g_kg_s) AT_LEAST_ZERO(blood_flow_cooling_g_kg_s)
+    AT_LEAST_ZERO(blood_flow_appendage_heating_g_kg_s) AT_LEAST_ZERO(blood_flow_appendage_cooling_g_kg_s)
+    AT_LEAST_ZERO(appendage_tissue_conductance_W_K) AT_LEAST_ZERO(skin_resistance_s_m)
+    AT_LEAST_ZERO(drinking_rate_per_h) AT_LEAST_ZERO(drinking_rain_mm) AT_LEAST_ZERO(drinking_rain_h)
+    AT_LEAST_ZERO(drinking_dew_h)
+    FRACTION(temperature_precision) AT_LEAST_ZERO(output_interval_s)
+    POSITIVE(solver_step_max_s) POSITIVE(solver_tolerance) POSITIVE(solver_tolerance_C) POSITIVE(solver_tolerance_water)
+    POSITIVE(deb_p_Am) POSITIVE(deb_v) POSITIVE(deb_p_M) POSITIVE(deb_E_G) POSITIVE(deb_E_Hb) POSITIVE(deb_del_M)
+    POSITIVE(deb_K) POSITIVE(deb_zoom) AT_LEAST_ZERO(deb_f) AT_LEAST_ZERO(deb_X)
+    AT_LEAST_ZERO(deb_young_birth_maturity_J) POSITIVE(deb_breeding_temperature_d) FRACTION(deb_lambda)
+    POSITIVE(deb_E_sm) AT_LEAST_ZERO(deb_p_Xm) AT_LEAST_ZERO(deb_stomach_initial_J)
+    POSITIVE(deb_structure_initial_cm3) AT_LEAST_ZERO(deb_reserve_scaled_initial) AT_LEAST_ZERO(deb_maturity_initial_J)
+    AT_LEAST_ZERO(deb_reproduction_initial_J) AT_LEAST_ZERO(deb_k_J) AT_LEAST_ZERO(deb_p_T)
+    // clang-format on
+    {&Parameters::deb_kap, "deb_kap", 0.0, 1.0, false, false},
+    {&Parameters::deb_kap_X, "deb_kap_X", 0.0, 1.0, false, false},
+    {&Parameters::deb_kap_R, "deb_kap_R", 0.0, 1.0, false, true},
+    {&Parameters::deb_kap_V, "deb_kap_V", 0.0, 1.0, false, true},
+    // satiation: at 0 a satiated animal would never be hungry again, or be satiated empty
+    {&Parameters::deb_del_s0, "deb_del_s0", 0.0, 1.0, false, true},
+    {&Parameters::deb_del_s1, "deb_del_s1", 0.0, 1.0, false, true},
+    {&Parameters::deb_clutch_size, "deb_clutch_size", 1.0, INFINITY, true, true},
+    {&Parameters::oxygen_extraction_percent, "oxygen_extraction_percent", 0.0, 100.0, false, true},
+    {&Parameters::shade_percent, "shade_percent", 0.0, 100.0, true, true},
+    {&Parameters::hydration_initial, "hydration_initial", 0.0, 1.0, false, true},
+    {&Parameters::hydration_lethal, "hydration_lethal", 0.0, 1.0, true, false},
+    // fractions of water, and the dry mass of a cm3 of food whose rest is water (1 / d_X - 1 its water)
+    {&Parameters::deb_faeces_water, "deb_faeces_water", 0.0, 1.0, true, false},
+    {&Parameters::deb_urine_water, "deb_urine_water", 0.0, 1.0, true, false},
+    {&Parameters::deb_d_X, "deb_d_X", 0.0, 1.0, false, true},
+    // given or not (NaN): a value of an old file's -999 is no longer "not given"
+    {&Parameters::latitude_deg, "latitude_deg", -90.0, 90.0, true, true},
+    {&Parameters::temperature_initial_C, "temperature_initial_C", -kelvin_offset, INFINITY, false, false},
+};
+#undef POSITIVE
+#undef AT_LEAST_ZERO
+#undef FRACTION
+
 static void check_parameter_values(const Parameters *pars)
 {
-    if (pars->blood_flow_heating_g_kg_s < 0.0 || pars->blood_flow_cooling_g_kg_s < 0.0 ||
-        pars->blood_flow_appendage_heating_g_kg_s < 0.0 || pars->blood_flow_appendage_cooling_g_kg_s < 0.0 ||
-        pars->appendage_tissue_conductance_W_K < 0.0)
+    for (u64 i = 0; i < array_count(parameter_ranges); ++i)
     {
-        fail("blood flows and appendage_tissue_conductance_W_K must not be negative");
-        return;
-    }
-    if (!(pars->exhaled_temperature_fraction >= 0.0 && pars->exhaled_temperature_fraction <= 1.0))
-    {
-        fail("exhaled_temperature_fraction must be between 0 and 1");
-        return;
-    }
-    // the parameters that must be positive, each written once: its value and its name come from
-    // the one list, so they cannot get out of step
-#define POSITIVE_PARAMETERS(X)                                                                                         \
-    X(standard_mass_g)                                                                                                 \
-    X(specific_heat_J_kg_K)                                                                                            \
-    X(substrate_depth_m) X(oxygen_extraction_percent) X(tissue_conductivity_W_m_K) X(body_density_kg_m3)
-#define POSITIVE_VALUE(name) pars->name,
-#define POSITIVE_NAME(name) #name,
-    const f64 positive_values[] = {POSITIVE_PARAMETERS(POSITIVE_VALUE)};
-    const char *const positive_names[] = {POSITIVE_PARAMETERS(POSITIVE_NAME)};
-#undef POSITIVE_PARAMETERS
-#undef POSITIVE_VALUE
-#undef POSITIVE_NAME
-    for (u64 i = 0; i < array_count(positive_values); ++i)
-    {
-        if (!(positive_values[i] > 0.0))
+        const ParameterRange *range = &parameter_ranges[i];
+        const f64 value = pars->*(range->parameters_member);
+        if (isnan(value))
         {
-            fail("%s must be positive: %g", positive_names[i], positive_values[i]);
+            continue; // not given (a NaN is read only where the default is NaN)
+        }
+        const bool above = range->lowest_in ? value >= range->lowest : value > range->lowest;
+        const bool below = range->highest_in ? value <= range->highest : value < range->highest;
+        if (!(above && below))
+        {
+            fail("%s must be in %c%g, %g%c, not %g", range->name, range->lowest_in ? '[' : '(', range->lowest,
+                 range->highest, range->highest_in ? ']' : ')', value);
             return;
         }
-    }
-    // and those that are fractions, 0 to 1
-    // clang-format would wrap the list
-    // clang-format off
-#define FRACTION_PARAMETERS(X)                                                                                         \
-    X(solar_absorptivity) X(longwave_absorptivity) X(longwave_emissivity) X(ground_emissivity) X(view_factor)          \
-    X(skin_wet_fraction) X(eyes_area_fraction) X(submerged_fraction) X(water_depth_fraction)
-    // clang-format on
-#define FRACTION_VALUE(name) pars->name,
-#define FRACTION_NAME(name) #name,
-    const f64 fraction_values[] = {FRACTION_PARAMETERS(FRACTION_VALUE)};
-    const char *const fraction_names[] = {FRACTION_PARAMETERS(FRACTION_NAME)};
-#undef FRACTION_PARAMETERS
-#undef FRACTION_VALUE
-#undef FRACTION_NAME
-    for (u64 i = 0; i < array_count(fraction_values); ++i)
-    {
-        if (!(fraction_values[i] >= 0.0 && fraction_values[i] <= 1.0))
-        {
-            fail("%s must be between 0 and 1: %g", fraction_names[i], fraction_values[i]);
-            return;
-        }
-    }
-    if (!(pars->hydration_initial > 0.0 && pars->hydration_initial <= 1.0))
-    {
-        fail("hydration_initial must be above 0 and at most 1: %g", pars->hydration_initial);
-        return;
-    }
-    if (!(pars->shade_percent >= 0.0 && pars->shade_percent <= 100.0))
-    {
-        fail("shade_percent must be between 0 and 100: %g", pars->shade_percent);
-        return;
     }
     // the values of a microclimate (R moves them there from a micro output): given elsewhere,
     // they would be ignored
-    static const Parameters defaults = default_parameters();
-    const char *microclimate_value = pars->solar_diffuse_fraction != defaults.solar_diffuse_fraction
+    const char *microclimate_value = pars->solar_diffuse_fraction != parameter_defaults.solar_diffuse_fraction
                                          ? "solar_diffuse_fraction"
                                      : pars->temperature_water_profile_C.count > 0 ? "temperature_water_profile_C"
                                      : pars->water_depth_cm.count > 0              ? "water_depth_cm"
@@ -559,19 +612,19 @@ static void check_parameter_values(const Parameters *pars)
              microclimate_value);
         return;
     }
-    // the food density of each kind of place: -1 (that of deb_X) or a density
+    // the food density of each kind of place: not given (that of deb_X) or a density
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
         const f64 food = pars->*deb_X_of_kind[kind];
-        if (!(food == -1.0 || food >= 0.0))
+        if (!(isnan(food) || food >= 0.0))
         {
-            fail("%s must be at least 0 (inf = unlimited), or -1 for deb_X: %g", deb_X_names[kind], food);
+            fail("%s must be at least 0 (inf = unlimited), or NA for deb_X: %g", deb_X_names[kind], food);
             return;
         }
     }
-    if (!(pars->hydration_lethal >= 0.0 && pars->hydration_lethal < 1.0))
-    {
-        fail("hydration_lethal must be at least 0 and below 1");
-        return;
-    }
+    // the body states are the animal's (animal/animal.h), read when it is made; read here too, so
+    // that a misspelling is not ignored where no animal is made
+    BodyState body_states[max_body_states] = {};
+    u64 default_index = 0, pressed_index = 0;
+    read_body_states(pars, body_states, &default_index, &pressed_index);
 }

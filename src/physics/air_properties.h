@@ -33,9 +33,6 @@ static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 p
 // Saturation vapour pressure over water (or ice below 0 deg C), Pa.
 static f64 saturation_vapour_pressure(f64 temperature_C);
 
-// Water vapour density (kg / m3) at a given temperature and relative humidity (%).
-static f64 vapour_density(f64 temperature_C, f64 humidity_percent);
-
 // Water vapour density (kg / m3) at a given vapour pressure (Pa) and temperature.
 static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_C);
 

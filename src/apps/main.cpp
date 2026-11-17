@@ -134,7 +134,11 @@ static void write_info(const char *output_path, const Parameters *pars, const Si
         return;
     }
     fwrite(text.chars, 1, text.length, file);
-    fclose(file);
+    const bool written = !ferror(file);
+    if (fclose(file) != 0 || !written) // a full disk or a quota: not a file cut short
+    {
+        fail("cannot write the information file: %s", path.chars);
+    }
 }
 
 static void write_result(const char *path, const Parameters *pars, const SimulationResult *result, Arena *arena)
@@ -147,11 +151,19 @@ static void write_result(const char *path, const Parameters *pars, const Simulat
         return;
     }
     write_csv(file, result, arena);
-    fclose(file);
-    write_info(path, pars, result, arena);
-    if (result->stopped_early)
+    const bool written = !ferror(file);
+    if (fclose(file) != 0 || !written) // a full disk or a quota: not a file cut short
     {
-        fprintf(stderr, "ectophys: %s: stopped at t = %g s: %s\n", path, result->stop_time_s, result->stop_reason);
+        fail("cannot write output file: %s", path);
+        return;
+    }
+    write_info(path, pars, result, arena);
+    for (u64 i = 0; i < result->info_count; ++i) // a run stopped early says so
+    {
+        if (same_text(result->info[i].name, "stop_notice"))
+        {
+            fprintf(stderr, "ectophys: %s: %s\n", path, result->info[i].value);
+        }
     }
 }
 
@@ -166,54 +178,12 @@ static s32 exit_with_error()
 
 // ---- the files of a call ----
 
-// whether the path is a microclimate folder (it holds climate.csv)
-static bool is_microclimate_folder(const char *path, Arena *arena)
-{
-    FILE *file = fopen(folder_file(path, "climate.csv", arena), "rb");
-    if (!file)
-    {
-        return false;
-    }
-    fclose(file);
-    return true;
-}
-
 // a period's days or hours of the day ("80-150, 200"), its file and line named in an error
-static Numbers number_ranges(const char *path, const ValueLine *line, Arena *arena)
+static Numbers number_ranges(const char *path, const ValueLine *line, f64 lowest, f64 highest, Arena *arena)
 {
     char what[256];
     snprintf(what, sizeof(what), "%s:%d: %s", path, line->number, line->key);
-    return read_number_ranges(line->value, what, arena);
-}
-
-// the words of a line (of a batch file, or a section header; a word in double quotes may hold
-// spaces), in the arena
-static TextList line_words(const char *line, Arena *arena)
-{
-    const char **words = push_array(arena, const char *, strlen(line) / 2 + 1);
-    u64 count = 0;
-    const char *at = line;
-    while (*at)
-    {
-        while (*at == ' ' || *at == '\t')
-        {
-            ++at;
-        }
-        if (!*at)
-        {
-            break;
-        }
-        const bool quoted = *at == '"';
-        const char *start = quoted ? at + 1 : at;
-        const char *end = start;
-        while (*end && (quoted ? *end != '"' : (*end != ' ' && *end != '\t')))
-        {
-            ++end;
-        }
-        words[count++] = copy_part(arena, start, (u64)(end - start));
-        at = quoted && *end ? end + 1 : end;
-    }
-    return TextList{words, count};
+    return read_number_ranges(line->value, what, lowest, highest, arena);
 }
 
 // A parameter file, or a life cycle file (animal/life_cycle.h): the animal, then sections that
@@ -235,34 +205,36 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
     LifeCycle cycle = single_set_cycle(&animal);
     Parameters *changed = 0;
     Period *period = 0;
+    bool stage_given[Stage_count] = {};
     for (; line_index < lines.count && !failed(); ++line_index)
     {
         const ValueLine *line = &lines.lines[line_index];
         if (!line->key)
         {
-            const TextList words = line_words(line->value, arena);
+            const LifeCycleSection section = read_section_header(line->value, path, line->number, arena);
             period = 0;
-            if (words.count == 2 && same_text(words.texts[0], "stage"))
+            if (failed())
             {
-                changed = &cycle.stages[parse_stage(words.texts[1])];
+                break;
             }
-            else if (words.count == 2 && same_text(words.texts[0], "period") &&
-                     cycle.period_count < array_count(cycle.periods))
+            if (!section.is_period)
             {
-                period = &cycle.periods[cycle.period_count++];
-                if (!copy_name(period->name, max_name_size, words.texts[1]))
+                if (stage_given[section.stage])
                 {
-                    fail("%s:%d: the name of a period is longer than %d characters", path, line->number,
-                         (s32)max_name_size - 1);
+                    fail("%s:%d: [%s] is given twice", path, line->number, line->value);
+                    break;
                 }
-                period->parameters = animal;
-                changed = &period->parameters;
+                stage_given[section.stage] = true;
+                changed = &cycle.stages[section.stage];
+                continue;
             }
-            else
+            period = add_period(&cycle, section.name, &animal);
+            if (!period)
             {
-                fail("%s:%d: a section is [stage <stage>] or [period <name>] (at most %d periods): [%s]", path,
-                     line->number, (s32)array_count(cycle.periods), line->value);
+                add_to_error(" (%s:%d)", path, line->number);
+                break;
             }
+            changed = &period->parameters;
             continue;
         }
         if (!period || !is_period_selection(line->key))
@@ -275,32 +247,24 @@ static LifeCycle read_life_cycle(const char *path, Arena *arena)
             const TextList stages = split_text(arena, line->value, ',');
             for (u64 stage_index = 0; stage_index < stages.count && !failed(); ++stage_index)
             {
-                if (period->stage_count == Stage_count)
-                {
-                    fail("%s:%d: a period has at most %d stages", path, line->number, (s32)Stage_count);
-                    break;
-                }
-                period->stages[period->stage_count++] = parse_stage(trimmed(arena, stages.texts[stage_index]));
+                add_period_stage(period, trimmed(arena, stages.texts[stage_index]));
+            }
+            if (failed())
+            {
+                add_to_error(" (%s:%d)", path, line->number);
             }
         }
         else if (same_text(line->key, "days"))
         {
-            period->days = number_ranges(path, line, arena);
+            period->days = number_ranges(path, line, 1.0, 366.0, arena);
         }
         else if (same_text(line->key, "hours_of_day"))
         {
-            period->hours_of_day = number_ranges(path, line, arena);
+            period->hours_of_day = number_ranges(path, line, 0.0, 23.0, arena);
         }
-        else // hours: a file beside the life cycle file
+        else // hours: a file
         {
-            const char *slash = strrchr(path, '/');
-            const char *file =
-                slash ? folder_file(copy_part(arena, path, (u64)(slash - path)), line->value, arena) : line->value;
-            const NamedColumns columns = read_csv_columns(file, "period hours", arena);
-            if (!failed() && columns.count > 0)
-            {
-                period->given_hours = Numbers{columns.columns[0].list.values, columns.columns[0].list.count};
-            }
+            period->given_hours = read_period_hours(period_hours_path(path, line->value, arena), arena);
         }
     }
     return cycle;
@@ -332,36 +296,6 @@ static void read_everywhere(LifeCycle *cycle, const char *path, const char *kind
             set_parameter_line((Parameters *)parameter_set(cycle, s), path, line, kind, arena);
         }
     }
-}
-
-// a value of the moment of an explained decision (now.<name>=value), or false
-static bool set_moment(DecisionMoment *now, const char *key, const char *value, Arena *arena)
-{
-    if (strncmp(key, "now.", 4) != 0)
-    {
-        return false;
-    }
-    const char *name = key + 4;
-    if (same_text(name, "microhabitat"))
-    {
-        now->microhabitat = copy_text(arena, value);
-        return true;
-    }
-    for (u64 i = 0; i < array_count(decision_moment_number_names); ++i)
-    {
-        if (same_text(name, decision_moment_number_names[i]))
-        {
-            if (!read_decimal(value, false, &(now->*decision_moment_numbers[i])))
-            {
-                fail("%s must be a number: %s", key, value);
-            }
-            return true;
-        }
-    }
-    fail("unknown value of the moment: %s (now.day_of_year, now.hour, now.temperature_core_C, now.hydration, "
-         "now.microhabitat, now.shade_percent, now.water_depth_fraction, now.time_since_contact_s)",
-         key);
-    return true;
 }
 
 // ---- a call: its files read, its calculation made and its result written ----
@@ -405,8 +339,7 @@ static Numbers standard_masses(const Parameters *pars, const char *environment_p
     f64 *values = push_array(arena, f64, table.row_count);
     for (u64 row_index = 0; row_index < table.row_count; ++row_index)
     {
-        const f64 mass = table.rows[row_index].standard_mass_g;
-        values[row_index] = isnan(mass) ? pars->standard_mass_g : mass;
+        values[row_index] = table.rows[row_index].standard_mass_g; // NA: refused, as in R and Julia
     }
     return Numbers{values, table.row_count};
 }
@@ -424,8 +357,9 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     const char *environment_path = argv[first + 1];
     const char *output_path = argv[first + 2];
     LifeCycle cycle = read_life_cycle(argv[first], arena);
-    // a microclimate folder: its environment conditions (the latitude, ...) for every set
-    const bool from_microclimate = !same_text(environment_path, "-") && is_microclimate_folder(environment_path, arena);
+    // a microclimate folder holds climate.csv
+    const bool from_microclimate =
+        !same_text(environment_path, "-") && can_open_file(folder_file(environment_path, "climate.csv", arena));
     const bool needs_microclimate = calculation == Calculation_place || calculation == Calculation_explain;
     if (calculation != Calculation_run && from_microclimate != needs_microclimate)
     {
@@ -440,7 +374,13 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     }
     if (from_microclimate)
     {
-        read_everywhere(&cycle, folder_file(environment_path, "environment.txt", arena), "environment", arena);
+        // its environment conditions (the latitude, ...) for every set, when the folder has them
+        // (optional, as in R and Julia)
+        const char *conditions_path = folder_file(environment_path, "environment.txt", arena);
+        if (can_open_file(conditions_path))
+        {
+            read_everywhere(&cycle, conditions_path, "environment", arena);
+        }
     }
     DecisionMoment now = default_decision_moment();
     for (s32 i = first + 3; i < argc && !failed(); ++i)
@@ -458,13 +398,25 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
             return false;
         }
         const char *key = copy_part(arena, argument, (u64)(equals - argument));
-        if (!set_moment(&now, key, equals + 1, arena))
+        if (strncmp(key, "now.", 4) == 0) // the moment of an explained decision
         {
-            set_everywhere(&cycle, key, equals + 1, arena);
+            if (calculation != Calculation_explain)
+            {
+                fail("%s: now.<name> gives the moment of a decision to explain, only to explain", key);
+                return false;
+            }
+            set_moment_value(&now, key + 4, equals + 1, arena);
+            continue;
         }
+        set_everywhere(&cycle, key, equals + 1, arena);
     }
     if (failed())
     {
+        return false;
+    }
+    if (calculation != Calculation_run && cycle_changes(&cycle))
+    {
+        fail("a life cycle (stages, periods) runs only in a run, not in %s", calculation_names[calculation]);
         return false;
     }
     const Parameters *pars = &cycle.stages[0]; // the animal of a calculation other than a run
@@ -614,7 +566,8 @@ int main(s32 argc, char **argv)
                      argv[3]);
             }
         }
-        const u64 failed_calls = failed() ? 0 : run_batch(argv[2], (u64)threads, &call);
+        // at most max_worker_count are used: capped before it becomes a count
+        const u64 failed_calls = failed() ? 0 : run_batch(argv[2], (u64)minimum(threads, (f64)max_worker_count), &call);
         if (failed())
         {
             status = exit_with_error();

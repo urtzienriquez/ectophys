@@ -91,12 +91,6 @@ enum SkinHumidity : u32
     SKIN_HUMIDITY_VALUES(OPTION_VALUE) SkinHumidity_count
 };
 const char *const skin_humidity_names[] = {SKIN_HUMIDITY_VALUES(OPTION_NAME)};
-#define SKIN_BELOW_ZERO_VALUES(X) X(SkinBelowZero, skin_temperature) X(SkinBelowZero, at_zero_C)
-enum SkinBelowZero : u32
-{
-    SKIN_BELOW_ZERO_VALUES(OPTION_VALUE) SkinBelowZero_count
-};
-const char *const skin_below_zero_names[] = {SKIN_BELOW_ZERO_VALUES(OPTION_NAME)};
 #define WATER_POTENTIAL_VALUES(X) X(WaterPotential, polynomial) X(WaterPotential, specific_hydration)
 enum WaterPotential : u32
 {
@@ -240,6 +234,80 @@ struct OptionList
     u64 count;
 };
 
+// the energy budget's options (deb/energy_budget.h, deb/reproduction.h)
+#define DEB_MODEL_VALUES(X) X(DebModel, none) X(DebModel, std) X(DebModel, romoli) // the setting deb
+enum DebModel : u32
+{
+    DEB_MODEL_VALUES(OPTION_VALUE) DebModel_count
+};
+const char *const deb_model_names[] = {DEB_MODEL_VALUES(OPTION_NAME)};
+#define FEEDING_VALUES(X) X(Feeding, direct) X(Feeding, stomach) X(Feeding, stomach_nichemapr) // feeding
+enum Feeding : u32
+{
+    FEEDING_VALUES(OPTION_VALUE) Feeding_count
+};
+const char *const feeding_names[] = {FEEDING_VALUES(OPTION_NAME)};
+#define AGEING_DEATH_VALUES(X) X(AgeingDeath, none) X(AgeingDeath, median) // deb_ageing_death
+enum AgeingDeath : u32
+{
+    AGEING_DEATH_VALUES(OPTION_VALUE) AgeingDeath_count
+};
+const char *const ageing_death_names[] = {AGEING_DEATH_VALUES(OPTION_NAME)};
+#define TEMPERATURE_CORRECTION_VALUES(X) X(TemperatureCorrection, tempcorr) X(TemperatureCorrection, tempcorr_old)
+enum TemperatureCorrection : u32 // deb_c_T
+{
+    TEMPERATURE_CORRECTION_VALUES(OPTION_VALUE) TemperatureCorrection_count
+};
+const char *const temperature_correction_names[] = {TEMPERATURE_CORRECTION_VALUES(OPTION_NAME)};
+#define DEB_START_VALUES(X) X(DebStart, egg) X(DebStart, birth) X(DebStart, puberty) X(DebStart, given) // deb_start
+enum DebStart : u32
+{
+    DEB_START_VALUES(OPTION_VALUE) DebStart_count
+};
+const char *const deb_start_names[] = {DEB_START_VALUES(OPTION_NAME)};
+// clang-format would wrap the list
+// clang-format off
+#define CUE_KIND_VALUES(X)                                                                                             \
+    X(CueKind, always) X(CueKind, never) X(CueKind, day)                                                               \
+    X(CueKind, summer_solstice) X(CueKind, autumn_equinox) X(CueKind, winter_solstice) X(CueKind, spring_equinox)      \
+    X(CueKind, warm) X(CueKind, cool) X(CueKind, buffer_empty)
+// clang-format on
+enum CueKind : u32
+{
+    CUE_KIND_VALUES(OPTION_VALUE) CueKind_count
+};
+const char *const cue_kind_names[] = {CUE_KIND_VALUES(OPTION_NAME)};
+#define BATCH_RULE_VALUES(X) X(BatchRule, none) X(BatchRule, pecquerie) // deb_batch
+enum BatchRule : u32
+{
+    BATCH_RULE_VALUES(OPTION_VALUE) BatchRule_count
+};
+const char *const batch_rule_names[] = {BATCH_RULE_VALUES(OPTION_NAME)};
+#define BATCH_SIZE_VALUES(X) X(BatchSize, clutch) X(BatchSize, structure) // deb_batch_size
+enum BatchSize : u32
+{
+    BATCH_SIZE_VALUES(OPTION_VALUE) BatchSize_count
+};
+const char *const batch_size_names[] = {BATCH_SIZE_VALUES(OPTION_NAME)};
+#define REPRODUCTION_MODE_VALUES(X) X(ReproductionMode, oviparous) X(ReproductionMode, viviparous)
+enum ReproductionMode : u32 // deb_reproduction_mode
+{
+    REPRODUCTION_MODE_VALUES(OPTION_VALUE) ReproductionMode_count
+};
+const char *const reproduction_mode_names[] = {REPRODUCTION_MODE_VALUES(OPTION_NAME)};
+#define LAMBDA_CHANGE_VALUES(X) X(LambdaChange, none) X(LambdaChange, pregnancy) // deb_lambda_change
+enum LambdaChange : u32
+{
+    LAMBDA_CHANGE_VALUES(OPTION_VALUE) LambdaChange_count
+};
+const char *const lambda_change_names[] = {LAMBDA_CHANGE_VALUES(OPTION_NAME)};
+#define DEB_REPRODUCTION_VALUES(X) X(DebReproduction, clutches) X(DebReproduction, continuous) // deb_reproduction
+enum DebReproduction : u32
+{
+    DEB_REPRODUCTION_VALUES(OPTION_VALUE) DebReproduction_count
+};
+const char *const deb_reproduction_names[] = {DEB_REPRODUCTION_VALUES(OPTION_NAME)};
+
 struct ModelOptions
 {
     Shape shape;
@@ -254,7 +322,6 @@ struct ModelOptions
     Orientation orientation;
     Silhouette silhouette;
     SkinHumidity skin_humidity;
-    SkinBelowZero skin_below_zero;
     WaterPotential water_potential;
     SoilHydraulics soil_hydraulics;
     UptakeRadius uptake_radius;
@@ -275,6 +342,20 @@ struct ModelOptions
     WetGround wet_ground;
     IntegrationMethod solver;  // the setting solver, of transient runs
     OptionList drinking_water; // DrinkingWater; water is available when any holds
+    RunMode mode;
+    OnLethalDehydration on_lethal_dehydration;
+    // the energy budget's
+    DebModel deb; // DebModel_none: no energy budget
+    Feeding feeding;
+    DebStart deb_start;
+    AgeingDeath ageing_death;
+    TemperatureCorrection temperature_correction;
+    BatchRule batch;
+    BatchSize batch_size;
+    LambdaChange lambda_change;
+    ReproductionMode reproduction_mode;
+    DebReproduction deb_reproduction;
+    CueKind breeding_start, breeding_end;
 };
 
 static bool has_option(const OptionList *list, u32 value)
@@ -288,9 +369,6 @@ static bool has_option(const OptionList *list, u32 value)
     }
     return false;
 }
-
-// Fails on an unknown value or choices that do not go together.
-static ModelOptions resolve_options(const Parameters *pars);
 
 // Whether the orientation to the sun changes the silhouette.
 static bool orientation_matters(const ModelOptions *opts)

@@ -16,14 +16,17 @@ const f64 molar_mass_water = 0.01801528;             // kg / mol (2 x 1.00794 + 
 const f64 molar_mass_dry_air = 0.0289647;            // kg / mol
 const f64 gravitational_acceleration = 9.80665;      // standard, m / s2
 const f64 standard_pressure = 101325.0;              // Pa
-const f64 millilitres_per_mol_gas = 22413.96954;
-const f64 latent_heat_of_fusion_J_kg = 333550.0; // of ice at 0 C     // ideal gas at 0 C and 101.325 kPa
+const f64 millilitres_per_mol_gas = 22413.96954;     // ideal gas at 0 C and 101.325 kPa
+// the heat of oxygen consumed at STP (enthalpy of combustion, NicheMapR's MET.f and RESP.f)
+const f64 joules_per_millilitre_oxygen = 20.1;
+const f64 water_density_g_cm3 = 1.0;
 
 const f64 square_metres_per_square_centimetre = 1.0e-4;
 const f64 metres_per_centimetre = 0.01;
 const f64 seconds_per_minute = 60.0;
 const f64 seconds_per_day = 86400.0;
 const f64 kilograms_per_gram = 1.0e-3;
+const f64 kg_m3_per_g_cm3 = 1000.0; // 1 g/cm3 is 1000 kg/m3
 // water potential: 1 bar = 1e5 Pa; divided by the density of water (1000 kg/m3)
 const f64 joules_per_kilogram_per_bar = 100.0;
 

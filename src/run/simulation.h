@@ -37,11 +37,15 @@ struct RunEnvironment
 // The budget of a run, in *energy_budget, from the shared parameters: its address, or 0 without
 // the DEB model (or when its parameters fail). The state starts as the budget's (or as the
 // default one, without it).
-static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state);
-// the value of the row, or the default when the row does not give it (NaN)
-static f64 row_or_default(f64 row_value, f64 default_value);
-// whether any parameter set drinks (at a rate: the water drunk is then a state)
-static bool drinks(const LifeCycle *cycle, bool at_rate_only);
+static EnergyBudget *set_up_budget(const Parameters *pars, const ModelOptions *opts, EnergyBudget *energy_budget,
+                                   DebState *state);
+// The standard mass of a table's row (default_g where it gives none), set on the animal when it
+// changes (the geometry made again); returns it
+static f64 take_row_mass(Animal *animal, f64 row_mass_g, f64 default_g);
+// whether any parameter set drinks, and whether any drinks at a rate (the water drunk is then a
+// state of the integration)
+static bool drinks_at_all(const LifeCycle *cycle);
+static bool drinks_at_rate(const LifeCycle *cycle);
 
 // A run of a life cycle (animal/life_cycle.h; one animal: single_set_cycle()): in one place,
 // from the named columns of a table (the table route), or among the places of a microclimate,
@@ -61,12 +65,15 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Micro
     X(hydration, 1.0)                                                                                                  \
     X(shade_percent, 0.0)                                                                                              \
     X(water_depth_fraction, 0.0)                                                                                       \
-    X(time_since_contact_s, 3600.0)
+    X(time_since_contact_s, 3600.0)                                                                                    \
+    X(recovering, 0.0) /* 1: drinking back to hydration_resume (the run's memory of the hours before) */               \
+    X(thirsty, 0.0)    /* 1: thirsty in the hour before (thirst holds until the body is full) */
 #define DECISION_MOMENT_MEMBER(member, default_value) f64 member;
 struct DecisionMoment
 {
     DECISION_MOMENT_NUMBERS(DECISION_MOMENT_MEMBER)
     const char *microhabitat;
+    const char *orientation, *body_state; // its posture now; none: those of the parameters
 };
 #undef DECISION_MOMENT_MEMBER
 #define DECISION_MOMENT_NAME(member, default_value) #member,
@@ -76,6 +83,8 @@ const char *const decision_moment_number_names[] = {DECISION_MOMENT_NUMBERS(DECI
 f64 DecisionMoment::*const decision_moment_numbers[] = {DECISION_MOMENT_NUMBERS(DECISION_MOMENT_POINTER)};
 #undef DECISION_MOMENT_POINTER
 static DecisionMoment default_decision_moment();
+// A value of the moment by its name (day_of_year, ..., microhabitat), from its text.
+static void set_moment_value(DecisionMoment *now, const char *name, const char *text, Arena *arena);
 // One decision of behaviour explained: every option predicted, a row each (chosen 1 for the one
 // chosen), the steps of the rules in words (steps) and the place chosen (info "chosen").
 static SimulationResult explain_decision(const Parameters *pars, const Microclimate *climate, const DecisionMoment *now,

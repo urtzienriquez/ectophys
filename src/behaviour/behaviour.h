@@ -17,8 +17,8 @@
 // behaviour_active = "thresholds": NicheMapR's ectotherm (Kearney and Porter 2020), comparing
 // the full steady state T_ss at the start of the hour with thresholds (thresholds.cpp).
 //
-// behaviour_shelter = "first_in_range": the first refuge with no shortfall, the usual place
-// first if a refuge; else as for the active rules.
+// behaviour_shelter = "first_in_range": the first refuge with no shortfall (outside the active
+// periods its usual place first, if a refuge); else as for the active rules.
 // behaviour_shelter = "wettest": the highest soil water potential (water: 0) among refuges
 // predicted within CT_min to CT_max (else the closest to them).
 // behaviour_shelter = "thresholds" (NicheMapR): the shallowest retreat with soil between CT_min
@@ -33,6 +33,8 @@
 #include "../balance/heat_water_balance.h"
 #include "../base/arena.h"
 #include "../base/text.h"
+#include "../deb/energy_budget.h"
+#include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
 #include "../parameters/options.h"
 #include "../parameters/parameters.h"
@@ -45,8 +47,6 @@ struct Choice
 };
 // the same place and posture
 static bool same_choice(const Choice *a, const Choice *b);
-// the same soil: the time since contact goes on
-static bool same_soil(const Place *a, const Place *b);
 // e.g. "the surface at 30% shade, parallel to the sun, water_conserving"
 static LongText describe_choice(const Choice *choice, const Microclimate *climate, const Animal *animal);
 
@@ -59,8 +59,8 @@ struct BehaviourRules
     Microhabitat refuges[64]; // all refuges, in the order of the parameter refuges
     u64 refuge_count;
     f64 target_low_C, target_high_C;
-    f64 water_depth_min, water_depth_max;    // water_depth_range
-    bool active_at_surface, active_in_water; // active_places
+    f64 water_depth_fraction_min, water_depth_fraction_max; // water_depth_range
+    bool active_at_surface, active_in_water;                // active_places
 };
 static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal *animal, const Habitat *habitat);
 
@@ -95,8 +95,8 @@ struct BehaviourMemory
 {
     // below the minimum hydration, until back at hydration_resume
     bool recovering;
-    // deb_stomach_satiation reached: no foraging; with the threshold rules, to the burrow
-    // unless T_b has reached T_pref and T_RB_min
+    // between meals (the stomach, deb_del_s1 and deb_del_s0): no foraging; with the threshold rules,
+    // to the burrow unless T_b has reached T_pref and T_RB_min
     bool satiated;
     s64 prediction_count;
     // 0: no record, no cost
@@ -105,15 +105,37 @@ struct BehaviourMemory
     Arena *arena;
 };
 
+// What the body is given in the coming hour at each kind of place (an energy budget's: foraging
+// there or not, on its food), for the predictions of each option.
+struct InputsByKind
+{
+    BodyInputs of_kind[MicrohabitatKind_count];
+};
+static InputsByKind inputs_everywhere(const BodyInputs *inputs); // the same at every kind of place
+// The coming interval at each kind of place, decided once from the body's state at its start
+// (temperature_core_C, hydration): foraging there, its food (scaled functional response f) and
+// the inputs of the budget's rates. The predictions of the choice, the balance of the place chosen
+// and the budget's step over the interval all take those of the place chosen. Without a budget,
+// `inputs` everywhere.
+struct IntervalPlans
+{
+    InputsByKind inputs;
+    bool foraging[MicrohabitatKind_count];
+    f64 food_f[MicrohabitatKind_count];
+};
+static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *opts, const Parameters *shared_settings,
+                                   const EnergyBudget *budget, const DebState *state, const Conditions *conditions,
+                                   f64 temperature_core_C, f64 hydration, bool satiated, const BodyInputs *inputs);
+
 // The place for the hour from time_s to next_time_s (hour: index of time_s), given the body
-// state at time_s.
+// state at time_s (its shell and limbs predicted at their steady state for the core).
 static Choice make_choice(const BehaviourRules *rules, BehaviourMemory *memory, const Animal *animal,
-                          const BodyInputs *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
+                          const InputsByKind *inputs, const Habitat *habitat, ConditionsCache *cache, u64 hour,
                           f64 time_s, f64 next_time_s, f64 temperature_core_C, f64 body_mass_kg, const Choice *current,
-                          f64 time_since_contact_s, const NodeTemperatures *node_temperatures);
+                          f64 time_since_contact_s);
 // on_dry_pond = surface: the surface at the shade of the parameters.
 static Choice choice_on_dry_pond(const Animal *animal);
-// `to` is water under ice, `from` is not, and enters_water_under_ice is off: it stays put.
+// A move into or out of water under ice, and enters_water_under_ice is off: it stays put.
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
                            const Choice *to);
 // What behaviour did over a run, for its information (run/output.h add_behaviour_info).
@@ -124,8 +146,11 @@ struct BehaviourCounts
     s64 place_changes;
     bool on_dry_bed; // on the bed of a dried pond now
 };
+// The hours of an hour counted (from `before` it) only up to a fraction of it: a run stopped within it.
+static void count_hours_until(BehaviourCounts *counts, const BehaviourCounts *before, f64 fraction);
 // The place chosen for an hour, as it can be taken: on the bed of a dried pond (on_dry_pond =
-// surface) instead of the water, and where it is (`current`) instead of water under ice. The
+// surface) instead of the water, and where it is (`current`) instead of a move into or out of water
+// under ice; a surface place at the shade of the hour. The
 // hours on a dry bed and waiting at the ice are counted. False when a dried pond stops the run
 // (on_dry_pond = stop).
 static bool settle_choice(const BehaviourRules *rules, const Animal *animal, const Microclimate *climate, u64 hour,

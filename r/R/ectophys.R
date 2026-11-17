@@ -22,7 +22,7 @@
 #' run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
 #' out <- run_model(site, newt, run)
 #' plot(out$temperature_core_C, type = "l")
-#' model_values()       # every value: kind, type, group, default, description
+#' model_values()       # every value: kind, type, group, hourly, default, description
 #' }
 #' @keywords internal
 "_PACKAGE"
@@ -96,13 +96,20 @@ load_ectophys <- function(force = FALSE) {
   library_path <- file.path(cache_dir, paste0("ectophys_", key, .Platform$dynlib.ext))
   if (force || !file.exists(library_path)) {
     message("compiling ectophys for R (only after the C++ code changes) ...")
-    unlink(list.files(cache_dir, full.names = TRUE))
-    unlink(.object_files(source_dir))
-    building <- paste0(library_path, ".part")  # renamed when complete: another R never loads half a build
+    # several R sessions may compile at once (jobs started together after a change): each in its own
+    # copy of src/ (R CMD SHLIB writes its object files beside the sources), into its own file, renamed
+    # when complete, so that no session reads or removes another's half-made build
+    old <- list.files(cache_dir, pattern = paste0("^ectophys_.*", .Platform$dynlib.ext, "$"), full.names = TRUE)
+    unlink(setdiff(old, library_path))
+    build_dir <- tempfile("ectophys_build")
+    dir.create(build_dir)
+    file.copy(source_dir, build_dir, recursive = TRUE)
+    copy_dir <- file.path(build_dir, "src")
+    building <- paste0(library_path, ".", Sys.getpid(), ".part")
     log <- system2(file.path(R.home("bin"), "R"),
-                   c("CMD", "SHLIB", "-o", shQuote(building), shQuote(file.path(source_dir, "apps", "r_glue.c")),
-                     shQuote(file.path(source_dir, "apps", "ectophys.cpp"))), stdout = TRUE, stderr = TRUE)
-    unlink(.object_files(source_dir))  # objects left in src/ by the build
+                   c("CMD", "SHLIB", "-o", shQuote(building), shQuote(file.path(copy_dir, "apps", "r_glue.c")),
+                     shQuote(file.path(copy_dir, "apps", "ectophys.cpp"))), stdout = TRUE, stderr = TRUE)
+    unlink(build_dir, recursive = TRUE)
     if (!file.exists(building)) stop("compiling ectophys failed:\n", paste(log, collapse = "\n"), call. = FALSE)
     file.rename(building, library_path)
   }
@@ -118,28 +125,34 @@ load_ectophys <- function(force = FALSE) {
   model_run <- entry("model_run")
   model_runs <- entry("model_runs")
   value_file <- entry("value_file")
+  check_values <- entry("check_values")
+  period_hours_file <- entry("period_hours_file")
   body_geometry <- entry("body_geometry")
   core_from_skin <- entry("core_from_skin")
   place_environment <- entry("place_environment")
+  write_microclimate_folder <- entry("write_microclimate_folder")
   explain_behaviour <- entry("explain_behaviour")
   parameter_table <- entry("parameter_table")
   # the entry points of src/apps/r_glue.c
   .ectophys$model_run_cpp <- function(run) .Call(model_run, run)
   .ectophys$model_runs_cpp <- function(runs, threads) .Call(model_runs, runs, as.integer(threads))
   .ectophys$value_file_cpp <- function(path) .Call(value_file, path)
+  .ectophys$check_values_cpp <- function(kind, names, caller) .Call(check_values, kind, names, caller)
+  .ectophys$period_hours_file_cpp <- function(path) .Call(period_hours_file, path)
   .ectophys$body_geometry_cpp <- function(parameters, standard_masses_g) {
     .Call(body_geometry, parameters, standard_masses_g)
   }
   .ectophys$core_from_skin_cpp <- function(parameters, environment) .Call(core_from_skin, parameters, environment)
   .ectophys$place_environment_cpp <- function(parameters, microclimate) .Call(place_environment, parameters, microclimate)
+  .ectophys$write_microclimate_folder_cpp <- function(conditions, microclimate, dir) {
+    .Call(write_microclimate_folder, conditions, microclimate, dir)
+  }
   .ectophys$explain_behaviour_cpp <- function(parameters, microclimate, now) .Call(explain_behaviour, parameters, microclimate, now)
   .ectophys$model_parameter_table_cpp <- function() .Call(parameter_table)
   .ectophys$table <- NULL
   .ectophys$defaults <- list()
   invisible(TRUE)
 }
-
-.object_files <- function(source_dir) list.files(source_dir, pattern = "\\.o$", full.names = TRUE, recursive = TRUE)
 
 #' The command-line program
 #'
@@ -268,7 +281,8 @@ model_settings <- function(...) {
 #' @return an object of class ectophys_environment: list(data, conditions).
 #' @examples
 #' \dontrun{
-#' site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()),
+#' site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3),
+#'                                           aqua_settings()),
 #'                           deb_X_water = 20)
 #' }
 #' @export
@@ -359,40 +373,7 @@ model_environment <- function(...) {
 .check_values <- function(values, kind, label) {
   if (length(values) == 0) return(values)
   if (is.null(names(values)) || any(names(values) == "")) stop(label, ": values must be named", call. = FALSE)
-  repeated <- unique(names(values)[duplicated(names(values))])
-  if (length(repeated) > 0) stop(label, ": given more than once: ", paste(repeated, collapse = ", "), call. = FALSE)
-  table <- model_values()
-  what <- c(parameters = "a parameter of the animal", settings = "a setting of the run",
-            environment = "a condition of the environment")
-  for (name in names(values)) {
-    other <- table$kind[table$name == name]
-    if (length(other) == 0) {
-      close <- agrep(name, table$name, max.distance = 0.25, value = TRUE)
-      close <- utils::head(close[order(utils::adist(name, close))], 5)
-      stop(label, ": unknown name ", name,
-           if (length(close)) paste0(" (did you mean ", paste(close, collapse = ", "), "?)"),
-           "; see model_values()", call. = FALSE)
-    }
-    if (other != kind) {
-      stop(label, ": ", name, " is ", what[[other]], ", not ", what[[kind]], ": give it in ", .constructor[[other]],
-           call. = FALSE)
-    }
-    value <- values[[name]]
-    type <- table$type[table$name == name]
-    # a list (numbers, texts) may be empty, e.g. no refuges
-    ok <- switch(type,
-                 flag = is.logical(value) && length(value) == 1 && !is.na(value),
-                 number = is.numeric(value) && length(value) >= 1 && !anyNA(value),
-                 numbers = is.numeric(value) && !anyNA(value),
-                 text = is.character(value) && length(value) == 1 && !is.na(value),
-                 texts = is.character(value) && !anyNA(value))
-    if (!ok) {
-      stop(sprintf("%s: %s must be %s", label, name,
-                   switch(type, flag = "TRUE or FALSE", number = "numeric", numbers = "a numeric vector",
-                          text = "a single character string", texts = "a character vector (of names)")),
-           call. = FALSE)
-    }
-  }
+  .ectophys$check_values_cpp(kind, names(values), label) # known, of the kind, once (the model's check)
   values
 }
 
@@ -404,8 +385,8 @@ model_environment <- function(...) {
   class_name <- .classes[[kind]]
   values <- model_defaults(kind)
   source <- stats::setNames(rep("default", length(values)), names(values))
-  apply_values <- function(new, label, new_source = NULL) {
-    new <- .check_values(new, kind, paste0(.constructor[[kind]], " ", label))
+  apply_values <- function(new, label, new_source = NULL, checked = FALSE) {
+    if (!checked) new <- .check_values(new, kind, paste0(.constructor[[kind]], " ", label))
     values[names(new)] <<- new
     source[names(new)] <<- if (is.null(new_source)) label else new_source[names(new)]
   }
@@ -430,10 +411,12 @@ model_environment <- function(...) {
     }
   }
   named <- if (is.null(names(changes))) rep("", length(changes)) else names(changes)
+  # the name = value changes checked together, so that a name given twice is refused
+  if (any(named != "")) .check_values(changes[named != ""], kind, paste0(.constructor[[kind]], " given"))
   for (i in seq_along(changes)) {
     change <- changes[[i]]
     if (named[i] != "") {
-      apply_values(changes[i], "given")
+      apply_values(changes[i], "given", checked = TRUE)
     } else if (is.list(change) && !inherits(change, c(.classes, "ectophys_environment", "ectophys_life_cycle"))) {
       apply_values(change, labels[i])
     } else {
@@ -455,7 +438,7 @@ model_environment <- function(...) {
 # The text of an argument and of the arguments of a call, as labels of where values came from.
 .label <- function(expression) {
   if (is.null(expression)) return("")
-  if (is.character(expression)) return(expression)
+  if (is.character(expression) && length(expression) == 1) return(expression) # a name (a preset); a vector is deparsed
   text <- paste(deparse(expression, width.cutoff = 60), collapse = " ")
   if (nchar(text) > 40) paste0(substr(text, 1, 37), "...") else text
 }
@@ -477,7 +460,7 @@ model_environment <- function(...) {
   if (length(value) == 0) return("(none)")
   if (length(value) > 6 && is.numeric(value)) return(sprintf("%d values, %s to %s", length(value),
                                                              format(min(value)), format(max(value))))
-  paste(format(value), collapse = ", ")
+  paste(if (is.character(value)) value else format(value), collapse = ", ") # format() pads texts to one width
 }
 
 .print_values <- function(x, title) {
@@ -527,6 +510,7 @@ print.ectophys_environment <- function(x, ...) {
 #' @return an object of class ectophys_life_cycle, to give run_model() as its parameters.
 #' @examples
 #' \dontrun{
+#' frog <- model_parameters("frog")
 #' model_life_cycle(frog, larva = list(microhabitat = "water"),
 #'                  periods = list(breeding = model_period(list(microhabitat = "water"),
 #'                                                         stages = "adult", days = 60:120)))
@@ -559,22 +543,26 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
 .life_cycle_from_file <- function(path) {
   lines <- .ectophys$value_file_cpp(path)
   base <- lines$section == ""
-  values <- function(rows) .read_value_file(path, list(section = rep("", sum(rows)), key = lines$key[rows], value = lines$value[rows]))
+  values <- function(rows) {
+    rows <- rows & lines$key != "" # not a section's header
+    .read_value_file(path, list(section = rep("", sum(rows)), key = lines$key[rows], value = lines$value[rows]))
+  }
   animal <- model_parameters(values(base))
   stages <- list()
   periods <- list()
   for (section in unique(lines$section[!base])) {
     rows <- lines$section == section
-    words <- strsplit(section, " +")[[1]]
-    if (words[1] == "stage") {
-      stages[[words[2]]] <- values(rows)
+    kind <- sub(" .*", "", section) # "stage <stage>" or "period <name>"
+    name <- sub("^\\S+ ", "", section)
+    if (kind == "stage") {
+      stages[[name]] <- values(rows)
       next
     }
     # when the period holds (selection): the model reads the days and hours of the day ("80-150, 200")
     own <- rows & lines$selection == "true"
     get <- function(key) if (any(own & lines$key == key)) lines$value[own & lines$key == key]
-    hours <- if (!is.null(get("hours"))) utils::read.csv(file.path(dirname(path), get("hours")))[[1]] != 0
-    periods[[words[2]]] <- model_period(values(rows & !own),
+    hours <- if (!is.null(get("hours"))) .ectophys$period_hours_file_cpp(get("hours"))$hours
+    periods[[name]] <- model_period(values(rows & !own),
                                         stages = if (!is.null(get("stages"))) trimws(strsplit(get("stages"), ",")[[1]]),
                                         days = get("days"), hours_of_day = get("hours_of_day"), hours = hours)
   }
@@ -589,7 +577,8 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
 #' @param days the days of the year of the period: numbers, or text as in a life cycle
 #'   file ("80-150, 200").
 #' @param hours_of_day the hours of the day (0-23) of the period, the same way.
-#' @param hours TRUE or FALSE for every hour of the environment (any schedule).
+#' @param hours TRUE or FALSE (or 1 or 0) for every hour of the environment (any schedule); the
+#'   model checks them.
 #'   Every one given must hold; the days and hours of the day are those of the environment
 #'   (its day_of_year and hour).
 #' @return an object of class ectophys_period.
@@ -598,9 +587,6 @@ model_period <- function(changes, stages = NULL, days = NULL, hours_of_day = NUL
   if (!is.list(changes) || inherits(changes, c(.classes, "ectophys_life_cycle"))) {
     stop("model_period: the first argument is a list of the changes to the animal, e.g. list(microhabitat = \"water\")", call. = FALSE)
   }
-  if (is.null(days) && is.null(hours_of_day) && is.null(hours)) stop("model_period: give its days of the year (days), its hours of the day (hours_of_day) or its hours", call. = FALSE)
-  if (!is.null(stages) && !all(stages %in% .life_stages)) stop("model_period: stages must be among ", paste(.life_stages, collapse = ", "), call. = FALSE)
-  if (!is.null(hours) && (!is.logical(hours) || anyNA(hours))) stop("model_period: hours must be TRUE or FALSE for every hour", call. = FALSE)
   structure(list(changes = changes, stages = stages, days = days, hours_of_day = hours_of_day, hours = hours),
             class = "ectophys_period")
 }
@@ -613,7 +599,9 @@ print.ectophys_life_cycle <- function(x, ...) {
   for (name in names(x$periods)) {
     period <- x$periods[[name]]
     cat(sprintf("  period %s: %s%s\n", name,
-                if (!is.null(period$days)) paste0("days ", .ranges_text(period$days)) else "given hours",
+                paste(c(if (!is.null(period$days)) paste0("days ", .ranges_text(period$days)),
+                        if (!is.null(period$hours_of_day)) paste0("hours of the day ", .ranges_text(period$hours_of_day)),
+                        if (!is.null(period$hours)) "given hours"), collapse = ", "),
                 if (!is.null(period$stages)) paste0(", stages ", paste(period$stages, collapse = ", ")) else ""))
   }
   invisible(x)
@@ -621,7 +609,7 @@ print.ectophys_life_cycle <- function(x, ...) {
 
 # days or hours of the day as the model reads them: text ("80-150, 200", as in a life cycle
 # file), or numbers as a list of them
-.ranges_text <- function(x) if (is.null(x)) NULL else if (is.character(x)) x else paste(format(x, scientific = FALSE, trim = TRUE), collapse = ",")
+.ranges_text <- function(x) if (is.null(x)) NULL else paste(if (is.numeric(x)) format(x, scientific = FALSE, trim = TRUE) else x, collapse = ",")
 
 # The life cycle as the library reads it (src/apps/r_glue.c, give_life_cycle): the values of
 # every stage and period as text, and when each period holds.
@@ -651,7 +639,7 @@ print.ectophys_life_cycle <- function(x, ...) {
 #' @param environment model_environment() of a NicheMapR micro output or an environment table.
 #' @param parameters the animal, model_parameters(), or a life cycle, model_life_cycle().
 #' @param settings the run, model_settings().
-#' @return a data frame with columns day_of_year, hour (and date when micro has calendar dates), the
+#' @return a data frame with columns date (NA without calendar dates), day_of_year, hour, the
 #'   temperatures, every heat flux (W) and water flux (g/min), the water exchanged since the
 #'   start (g), and with the energy budget its state and fluxes; attribute "info": how the run
 #'   ended and the solver's steps.
@@ -661,11 +649,7 @@ run_model <- function(environment, parameters = model_parameters(), settings = m
   if (is.null(environment$data)) stop("run_model: the environment has no weather: model_environment(micro) or model_environment(a table)", call. = FALSE)
   output <- .run_one(.run_spec(.model_input(environment), parameters, settings), parameters, settings)
   info <- attr(output, "info")
-  if (identical(unname(info["stopped_early"]), "true")) {
-    hint <- if (identical(unname(info["stop_reason"]), "lethal dehydration")) "; use on_lethal_dehydration = \"rehydrate\" in the settings to continue" else ""
-    message(sprintf("the run stopped at %s after %.1f h%s", info[["stop_reason"]],
-                    as.numeric(info[["stop_time_s"]]) / 3600, hint))
-  }
+  if (identical(unname(info["stopped_early"]), "true")) message(info[["stop_notice"]]) # the model's
   output
 }
 
@@ -673,8 +657,8 @@ run_model <- function(environment, parameters = model_parameters(), settings = m
 #'
 #' Writes to the folder `dir` the microclimate of a NicheMapR micro output as the model
 #' reads it (with the pond and the hourly food and water to drink of the environment) as CSV
-#' files, and the environment conditions of the site (its soil and latitude from the micro
-#' output, and those given) in `environment.txt`. The command-line program takes the folder
+#' files (its soil by depth in depths_cm.csv), and the environment conditions of the site (its
+#' latitude from the micro output, and those given) in `environment.txt`. The command-line program takes the folder
 #' as its environment, with any parameters and settings:
 #' `bin/ectophys PARAMETER_FILE DIR OUTPUT.csv [SETTINGS_FILE] [key=value ...]` (a run from a
 #' microclimate: the animal has its places, behaviour and pond).
@@ -692,9 +676,7 @@ write_model_input <- function(environment, dir) {
   if (!.is_micro(environment)) stop("write_model_input: the environment must come from a NicheMapR micro output (a table is given to the command line as a CSV file)", call. = FALSE)
   input <- .microclimate_input(environment)
   dir.create(dir, showWarnings = FALSE, recursive = TRUE)
-  .write_microclimate(input$climate, dir)
-  text <- .parameter_text(input$conditions)
-  writeLines(if (length(text)) paste(names(text), "=", text) else character(0), file.path(dir, "environment.txt"))
+  .ectophys$write_microclimate_folder_cpp(.parameter_text(input$conditions), input$climate, dir) # checked, as a run
   invisible(dir)
 }
 
@@ -719,6 +701,8 @@ run_info <- function(output) attr(output, "info")
 #' @return a list of the outputs of run_model(), named as the longest list (or numbered).
 #' @export
 run_models <- function(environment, parameters, settings, threads = parallel::detectCores()) {
+  if (!(is.numeric(threads) && length(threads) == 1 && !is.na(threads) && threads >= 1 && threads == floor(threads)))
+    stop("run_models: threads must be a whole number from 1 (the model uses at most as many as it can)", call. = FALSE)
   as_list <- function(x, class_names) if (inherits(x, class_names)) list(x) else x
   environments <- as_list(environment, "ectophys_environment")
   animals <- as_list(parameters, c("ectophys_parameters", "ectophys_life_cycle"))
@@ -730,11 +714,14 @@ run_models <- function(environment, parameters, settings, threads = parallel::de
   pick <- function(x, i) x[[(i - 1) %% length(x) + 1]]
   # each run's inputs (a mistake in one is its error), then all of them at once, on threads
   specs <- lapply(seq_len(n), function(i) {
-    tryCatch(.run_spec(.model_input(pick(environments, i)), pick(animals, i), pick(runs, i)), error = function(e) e)
+    tryCatch({
+      .check_run(pick(environments, i), pick(animals, i), pick(runs, i), "run_models")
+      .run_spec(.model_input(pick(environments, i)), pick(animals, i), pick(runs, i))
+    }, error = function(e) e)
   })
   prepared <- !vapply(specs, inherits, logical(1), what = "condition")
   outputs <- specs
-  results <- .ectophys$model_runs_cpp(specs[prepared], max(1L, as.integer(threads)))
+  results <- .ectophys$model_runs_cpp(specs[prepared], min(threads, .Machine$integer.max))
   outputs[prepared] <- Map(function(result, i) {
     if (is.character(result)) return(simpleError(paste0("ectophys: ", result)))
     .result_frame(result, pick(animals, i), pick(runs, i))
@@ -761,18 +748,20 @@ run_models <- function(environment, parameters, settings, threads = parallel::de
 #' @param foraging TRUE or FALSE for each temperature: whether the animal forages.
 #' @param step_s the time between temperatures (s), when time_s is not given.
 #' @param time_s the times of the temperatures (s).
-#' @return a data frame: row i is the state at time_s[i] and what happened over the interval
-#'   that ended there.
+#' @param day_of_year the day of the year of each temperature (1-366), for a breeding season on
+#'   a day, a solstice or an equinox; NULL: not given.
+#' @return a data frame: row i is the state at time_s[i] and what happens from it to
+#'   time_s[i + 1] (the last row: foraging 0, flows NA).
 #' @export
 run_deb <- function(temperature_C, parameters, settings, environment = model_environment(), foraging = TRUE,
-                    step_s = 3600, time_s = NULL) {
+                    step_s = 3600, time_s = NULL, day_of_year = NULL) {
   .check_run(environment, parameters, settings, "run_deb")
   if (!is.null(environment$data)) stop("run_deb: the environment holds only conditions: model_environment(deb_f = ...)", call. = FALSE)
   n <- length(temperature_C)
   if (is.null(time_s)) time_s <- (seq_len(n) - 1) * step_s
   foraging <- rep_len(foraging, n)
-  if (!all(foraging %in% c(0, 1))) stop("run_deb: foraging must be TRUE or FALSE (1 or 0)", call. = FALSE)
   table <- data.frame(time_s = time_s, temperature_core_C = temperature_C, foraging = as.numeric(foraging))
+  if (!is.null(day_of_year)) table$day_of_year <- rep_len(day_of_year, n)
   model <- if (identical(settings$deb, "none")) "std" else settings$deb
   .run_ectophys(table, parameters, model_settings(settings, mode = "given", deb = model), environment$conditions)
 }
@@ -790,8 +779,7 @@ run_deb <- function(temperature_C, parameters, settings, environment = model_env
 #' @export
 body_geometry <- function(parameters = model_parameters(), standard_mass_g = NULL) {
   if (!inherits(parameters, "ectophys_parameters")) stop("body_geometry: parameters must come from model_parameters()", call. = FALSE)
-  if (is.null(standard_mass_g)) standard_mass_g <- parameters$standard_mass_g
-  values <- .given_values(parameters, model_settings())
+  values <- .given_values(parameters, model_settings()) # no masses: that of the parameters
   .result_frame(.ectophys$body_geometry_cpp(.parameter_text(values), as.numeric(standard_mass_g)), parameters,
                 model_settings())
 }
@@ -807,10 +795,8 @@ body_geometry <- function(parameters = model_parameters(), standard_mass_g = NUL
 #' @export
 core_from_skin <- function(environment, parameters = model_parameters(), settings = model_settings()) {
   .check_run(environment, parameters, settings, "core_from_skin")
-  if (!is.data.frame(environment$data)) stop("core_from_skin: the environment must be a data frame with temperature_skin_C", call. = FALSE)
-  values <- .given_values(parameters, settings, .run_conditions(environment))
-  .result_frame(.ectophys$core_from_skin_cpp(.parameter_text(values), as.list(as.data.frame(.table_columns(environment$data)))),
-                parameters, settings)
+  spec <- .run_spec(.model_input(environment), parameters, settings) # as a run: hourly conditions in the table
+  .result_frame(.ectophys$core_from_skin_cpp(spec$parameters, as.list(spec$environment)), parameters, settings)
 }
 
 #' One body state
@@ -827,30 +813,20 @@ core_from_skin <- function(environment, parameters = model_parameters(), setting
 #'   while the state is taken.
 #' @param when any of "hot", "cold" and "dry": the unmet needs for which behaviour tries it
 #'   (none: only as the usual state, body_state).
-#' @return the text of the state, e.g. "water_conserving exposed=0.764 when=dry".
+#' @return the text of the state, its numbers with every digit, e.g.
+#'   "water_conserving exposed=0.76400000000000001 when=dry".
 #' @examples
 #' body_state("water_conserving", exposed = 0.764, when = "dry")
 #' @export
 body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, solar_absorptivity = NULL,
                        skin_resistance_s_m = NULL, skin_wet_fraction = NULL, when = NULL) {
-  if (!is.character(name) || length(name) != 1 || !grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
-    stop("body_state: the name must be a single word of letters, digits and _", call. = FALSE)
-  }
+  # the text of the parameter body_states, read (and checked) by the model
   fields <- list(exposed = exposed, contact = contact, silhouette = silhouette, solar_absorptivity = solar_absorptivity,
                  skin_resistance_s_m = skin_resistance_s_m, skin_wet_fraction = skin_wet_fraction)
   fields <- fields[!vapply(fields, is.null, logical(1))]
-  for (field in names(fields)) {
-    value <- fields[[field]]
-    if (!is.numeric(value) || length(value) != 1 || !is.finite(value)) stop("body_state: ", field, " must be a single number", call. = FALSE)
-  }
-  text <- paste(c(name, paste0(names(fields), "=", vapply(fields, sprintf, character(1), fmt = "%.17g"))), collapse = " ")
-  if (!is.null(when)) {
-    if (!is.character(when) || !length(when) || !all(when %in% c("hot", "cold", "dry"))) {
-      stop("body_state: when must be any of \"hot\", \"cold\" and \"dry\"", call. = FALSE)
-    }
-    text <- paste0(text, " when=", paste(unique(when), collapse = "+"))
-  }
-  text
+  words <- c(name, if (length(fields)) paste0(names(fields), "=", .parameter_text(fields)))
+  if (!is.null(when)) words <- c(words, paste0("when=", paste(unique(when), collapse = "+")))
+  paste(words, collapse = " ")
 }
 
 #' One decision of behaviour, explained
@@ -864,7 +840,9 @@ body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, 
 #' @param day_of_year,hour the day of the year and the hour (0-23).
 #' @param now the state of the animal: list(temperature_core_C (needed), hydration = 1,
 #'   microhabitat = "surface", shade_percent = 0 (at the surface), water_depth_fraction = 0
-#'   (in water), time_since_contact_s = 3600).
+#'   (in water), time_since_contact_s = 3600, orientation and body_state (those of the parameters),
+#'   recovering = 0 (1: drinking back to hydration_resume), thirsty = 0 (1: thirsty in the hour
+#'   before)). Without an energy budget (deb = "none").
 #' @return a list of class ectophys_explanation, printed as a report: steps, every step of
 #'   the rules in words, in the order taken, with the numbers it compared; options, a data
 #'   frame of every option predicted, in order, with the step that predicted it, its
@@ -875,12 +853,11 @@ body_state <- function(name, exposed = NULL, contact = NULL, silhouette = NULL, 
 explain_behaviour <- function(environment, parameters, settings, day_of_year, hour, now) {
   .check_run(environment, parameters, settings, "explain_behaviour")
   if (!.has_microclimate(environment)) stop("explain_behaviour: the environment must have a microclimate (a NicheMapR micro output or a folder)", call. = FALSE)
-  if (is.null(now$temperature_core_C)) stop("explain_behaviour: now must give temperature_core_C", call. = FALSE)
   # the conditions as in a run; the hour, and the defaults of now, found by the model
   input <- .microclimate_input(environment)
   values <- .given_values(parameters, settings, input$conditions)
-  result <- .ectophys$explain_behaviour_cpp(.parameter_text(values), input$climate,
-                                            c(list(day_of_year = day_of_year, hour = hour), now))
+  moment <- .parameter_text(c(list(day_of_year = day_of_year, hour = hour), now))
+  result <- .ectophys$explain_behaviour_cpp(.parameter_text(values), input$climate, moment)
   structure(list(steps = result$steps, options = as.data.frame(result$options), place = result$place,
                  day_of_year = day_of_year, hour = hour, now = now),
             class = "ectophys_explanation")
@@ -922,11 +899,10 @@ print.ectophys_explanation <- function(x, ...) {
 #'   conductivity and Campbell hydraulics, where the microclimate gives them).
 #' @export
 environment_at <- function(environment, parameters = model_parameters(), settings = model_settings()) {
-  if (!inherits(environment, "ectophys_environment") || !.has_microclimate(environment)) {
+  .check_run(environment, parameters, settings, "environment_at")
+  if (!.has_microclimate(environment)) {
     stop("environment_at: the environment must be model_environment() of a NicheMapR micro output or a microclimate folder", call. = FALSE)
   }
-  if (!inherits(parameters, "ectophys_parameters")) stop("environment_at: parameters must come from model_parameters()", call. = FALSE)
-  if (!inherits(settings, "ectophys_settings")) stop("environment_at: settings must come from model_settings()", call. = FALSE)
   input <- .microclimate_input(environment)
   values <- .given_values(parameters, settings, input$conditions)
   as.data.frame(.ectophys$place_environment_cpp(.parameter_text(values), input$climate))
@@ -936,7 +912,7 @@ environment_at <- function(environment, parameters = model_parameters(), setting
 
 .check_run <- function(environment, parameters, settings, caller) {
   if (!inherits(environment, "ectophys_environment")) stop(caller, ": environment must come from model_environment()", call. = FALSE)
-  life_cycle <- caller == "run_model"  # the only one that runs a life cycle
+  life_cycle <- caller %in% c("run_model", "run_models") # those that run a life cycle
   if (!inherits(parameters, if (life_cycle) c("ectophys_parameters", "ectophys_life_cycle") else "ectophys_parameters")) {
     stop(caller, ": parameters must come from model_parameters()", if (life_cycle) " or model_life_cycle()", call. = FALSE)
   }
@@ -958,9 +934,14 @@ environment_at <- function(environment, parameters = model_parameters(), setting
 # (those of the micro output, then those given) that differ from its defaults, which it has
 # itself, exactly (the parameter table writes some with 10 digits, as 2/3).
 .given_values <- function(parameters, settings, conditions = list()) {
-  values <- c(.unclass_values(parameters), .unclass_values(settings), conditions)
+  # by their source (a value of a file read exactly: not its 10-digit default text), and those
+  # changed in place ($<-), whose source stays "default"
   defaults <- model_defaults()
-  values[!mapply(identical, values, defaults[names(values)])]
+  given <- function(x) {
+    values <- .unclass_values(x)
+    values[attr(x, "source") != "default" | !mapply(identical, values, defaults[names(values)])]
+  }
+  c(given(parameters), given(settings), conditions)
 }
 
 # A result of the C++ code (list(output, info)) as a data frame with attributes info,
@@ -974,12 +955,10 @@ environment_at <- function(environment, parameters = model_parameters(), setting
 }
 
 # The environment conditions of a run: those of the site of the micro output (`site`, from
-# .site_conditions()), then those given; without those used to build the microclimate of a
-# micro output (the pond, the diffuse fraction).
+# .site_conditions()), then those given.
 .run_conditions <- function(environment, site = NULL) {
   conditions <- site
   conditions[names(environment$conditions)] <- environment$conditions
-  conditions[c(.pond_names, "solar_diffuse_fraction")] <- NULL
   if (is.null(conditions)) list() else conditions
 }
 
@@ -997,15 +976,13 @@ environment_at <- function(environment, parameters = model_parameters(), setting
     input <- .microclimate_input(environment)
     return(list(environment = NULL, microclimate = input$climate, conditions = input$conditions))
   }
-  if (length(.pond(environment))) stop("run_model: a pond goes with a NicheMapR micro output; an environment table gives the water temperature where the animal is (temperature_water_C)", call. = FALSE)
-  if (!is.null(environment$conditions$solar_diffuse_fraction)) stop("run_model: solar_diffuse_fraction goes with a NicheMapR micro output; an environment table gives its direct and scattered sun (solar_direct_W_m2, solar_scattered_W_m2)", call. = FALSE)
   list(environment = .table_columns(environment$data), microclimate = NULL, conditions = .run_conditions(environment))
 }
 
 # an environment table as the model reads it: its dates (a POSIXct column date) as date_s
 .table_columns <- function(table) {
-  if (inherits(table$date, "POSIXt")) {
-    table$date_s <- .clock_seconds(table$date)
+  if (inherits(table[["date"]], "POSIXt")) {
+    table$date_s <- .clock_seconds(table[["date"]])
     table$date <- NULL
   }
   table
@@ -1043,7 +1020,8 @@ environment_at <- function(environment, parameters = model_parameters(), setting
 # chooses the food of each place (food_density) and checks the lengths. A folder has them in
 # its climate.csv. Returns list(conditions without them, data with them).
 .hourly_conditions <- function(conditions, data) {
-  hourly <- names(conditions)[lengths(conditions) > 1 & grepl("^deb_X|^drinking_water_available$", names(conditions))]
+  table <- model_values()
+  hourly <- names(conditions)[lengths(conditions) > 1 & names(conditions) %in% table$name[table$hourly == "true"]]
   if (length(hourly)) {
     if (is.character(data)) stop("hourly conditions (", paste(hourly, collapse = ", "), ") of a microclimate folder go into its climate.csv", call. = FALSE)
     data[hourly] <- conditions[hourly]
@@ -1120,9 +1098,9 @@ amp_entry <- function(species, file = Sys.getenv("AMP_ALLSTAT", path.expand("~/D
 #'   an entry as a named list (names such as "p.Am" or "p_Am").
 #' @param base as for model_parameters() (a preset name, a file or a model_parameters()
 #'   object; nothing = the built-in defaults).
-#' @param sex "male" gives the male of an entry with a male zoom factor z_m (deb_z_m), as
+#' @param sex "male" gives the male of an entry with a male zoom factor z_m, as
 #'   Add-my-Pet estimates males: the surface-specific rates times z_m / z (\{p_Am\}, so [E_m]
-#'   = \{p_Am\} / v too, and the gut's \{p_Xm\}), the puberty threshold of the males E_Hpm when
+#'   = \{p_Am\} / v and the stomach's meal rate when computed, 10 \{p_Am\} / kap_X, too), the puberty threshold of the males E_Hpm when
 #'   the entry has it, and the reproduction buffer released continuously (deb_reproduction =
 #'   continuous), not as clutches. When and where he releases it (the breeding season) is set
 #'   by spawning_places, in a period of model_life_cycle().
@@ -1145,7 +1123,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   if (!"p_Am" %in% names(amp) && all(c("z", "p_M", "kap") %in% names(amp))) amp$p_Am <- value("z") * value("p_M") / value("kap")
   symbols <- c("p_Am", "v", "kap", "kap_R", "kap_X", "kap_P", "p_M", "p_T", "k_J", "E_G", "E_Hb", "E_Hj", "E_Hp",
                "h_a", "s_G", "del_M", "T_ref", "T_A", "T_L", "T_H", "T_AL", "T_AH", "d_V", "d_E", "d_X",
-               "mu_X", "mu_E", "mu_V", "mu_P", "z_m")
+               "mu_X", "mu_E", "mu_V", "mu_P")
   out <- list()
   for (symbol in intersect(symbols, names(amp))) out[[paste0("deb_", symbol)]] <- value(symbol)
   for (compound in c("X", "E", "V", "P", "N")) {
@@ -1160,11 +1138,10 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
   label <- if (from_mat) paste("DEBtool", basename(species)) else if (is.character(species)) paste("Add-my-Pet", species) else "Add-my-Pet"
   animal <- .build_values("parameters", base, list(out), label, .label(substitute(base)))
   if (sex == "female") return(animal)
+  if (!"z_m" %in% names(amp)) stop("amp_parameters: sex = \"male\" needs the zoom factor of the males, z_m, which ", label, " does not have", call. = FALSE)
+  # z = kappa {p_Am} / [p_M]; a male has z_m instead: {p_Am} = z_m [p_M] / kappa
   v <- .unclass_values(animal)
-  if (!(v$deb_z_m > 0)) stop("amp_parameters: sex = \"male\" needs the zoom factor of the males, z_m, which ", label, " does not have", call. = FALSE)
-  # z = kappa {p_Am} / [p_M]; a male has z_m instead: {p_Am}, {p_Xm} times z_m / z
-  ratio <- v$deb_z_m / (v$deb_kap * v$deb_p_Am / v$deb_p_M)
-  male <- list(deb_p_Am = v$deb_p_Am * ratio, deb_p_Xm = v$deb_p_Xm * ratio, deb_reproduction = "continuous")
+  male <- list(deb_p_Am = value("z_m") * v$deb_p_M / v$deb_kap, deb_reproduction = "continuous")
   if ("E_Hpm" %in% names(amp)) male$deb_E_Hp <- value("E_Hpm")
   .build_values("parameters", animal, list(male), paste(label, "male"), label)
 }
@@ -1176,8 +1153,9 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 # 13:00"), so that they follow the hours one by one: the zone's standard offset is the
 # smaller of January's and July's.
 .clock_seconds <- function(dates) {
-  zone <- attr(as.POSIXlt(dates[1]), "tzone")[1]
-  year <- format(dates[1], "%Y")
+  first <- dates[!is.na(dates)][1] # a missing date is NA
+  zone <- attr(as.POSIXlt(first), "tzone")[1]
+  year <- format(first, "%Y")
   offset_s <- function(day) {
     at <- as.POSIXct(paste0(year, "-", day, " 12:00"), tz = zone)
     as.numeric(as.POSIXct(format(at, "%Y-%m-%d %H:%M:%S"), tz = "UTC")) - as.numeric(at)
@@ -1196,11 +1174,8 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
 # a microclimate folder) and the other conditions.
 .microclimate_input <- function(environment) {
   conditions <- .run_conditions(environment, .site_conditions(environment$data)) # checked by model_environment()
-  if (.is_folder(environment)) {
-    given <- intersect(c(.pond_names, "solar_diffuse_fraction"), names(environment$conditions))
-    if (length(given)) stop("model_environment: ", paste(given, collapse = ", "), " of a microclimate folder are in its files (the pond's CSV files, site.csv)", call. = FALSE)
-    return(list(climate = as.character(environment$data), conditions = conditions))
-  }
+  if (.is_folder(environment)) return(list(climate = as.character(environment$data), conditions = conditions))
+  conditions[c(.pond_names, "solar_diffuse_fraction")] <- NULL # they go into the microclimate built here
   climate <- .microclimate_from_micro(environment$data, .condition(environment, "solar_diffuse_fraction"),
                                       .pond(environment), conditions)
   hourly <- .hourly_conditions(conditions, climate)
@@ -1254,12 +1229,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
     values <- values[!vapply(values, is.null, logical(1))]
     stats::setNames(values, paste0(prefix, names(values)))
   }
-  hourly_pond <- function(name) {
-    values <- pond[[name]]
-    if (is.null(values)) return(numeric(0))
-    if (length(values) != hours) stop(name, ": give one value per hour of the microclimate (", hours, ")", call. = FALSE)
-    values
-  }
+  hourly_pond <- function(name) if (is.null(pond[[name]])) numeric(0) else pond[[name]] # one per hour: checked by the model
   c(list(shade_min_percent = per_hour(micro$minshade, 0),
          shade_max_percent = per_hour(micro$maxshade, 0),
          solar_global_W_m2 = met$SOLR, zenith_deg = met$ZEN,
@@ -1278,9 +1248,7 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
          water_depth_cm = hourly_pond("water_depth_cm"),
          water_ice_m = hourly_pond("water_ice_m"),  # the ice on the pond (m)
          temperature_water_profile_C = if (is.null(pond$temperature_water_profile_C)) NULL else {
-           profile <- as.matrix(pond$temperature_water_profile_C)
-           if (nrow(profile) != hours) stop("temperature_water_profile_C: give one row per hour of the microclimate (", hours, ")", call. = FALSE)
-           profile
+           as.matrix(pond$temperature_water_profile_C) # one row per hour (checked by the model)
          },
          # for drinking: the rain of every hour (mm; micro$RAINFALL hourly, or daily spread
          # evenly over the hours of the day, as micro_global gives it) and the dew fall
@@ -1295,43 +1263,11 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
     side("shaded_", micro$shadmet, "shadsoil", "shadhumid", "shadpot", "shadtcond"))
 }
 
-# A microclimate (that of .microclimate_from_micro()) as the files of a folder, as the command
-# line reads them (src/environment/microclimate_input.h): climate.csv (a column per hourly
-# value), site.csv (the numbers), depths_cm.csv (the depths and the soil's hydraulics at each),
-# and a file per hour x node table. Numbers
-# with 17 digits, so that they are read back exactly.
-.write_microclimate <- function(climate, dir) {
-  climate <- climate[lengths(climate) > 0]
-  write <- function(columns, file) {
-    rows <- do.call(paste, c(lapply(columns, function(x) sprintf("%.17g", x)), sep = ","))
-    writeLines(c(paste(names(columns), collapse = ","), rows), file.path(dir, file))
-  }
-  site <- c("elevation_m", "ground_reflectivity", "diffuse_fraction")
-  # the depths, and the soil's Campbell hydraulics at each
-  by_depth <- intersect(c("depths_cm", "soil_air_entry_J_kg", "soil_campbell_b", "soil_saturated_conductivity_kg_s_per_m3",
-                          "soil_bulk_density_Mg_m3", "soil_mineral_density_Mg_m3"), names(climate))
-  tables <- names(climate)[vapply(climate, is.matrix, logical(1))]
-  write(climate[site], "site.csv")
-  write(climate[by_depth], "depths_cm.csv")
-  for (name in tables) {
-    table <- climate[[name]]
-    columns <- lapply(seq_len(ncol(table)), function(j) table[, j])
-    # the depth of each column (cm), or its depth fraction in the pond
-    names(columns) <- if (name == "temperature_water_profile_C") {
-      paste0("fraction_", format(seq(0, 1, length.out = ncol(table)), trim = TRUE, drop0trailing = TRUE))
-    } else {
-      paste0(format(climate$depths_cm, trim = TRUE, drop0trailing = TRUE), "cm")
-    }
-    write(columns, paste0(name, ".csv"))
-  }
-  write(climate[setdiff(names(climate), c(site, by_depth, tables))], "climate.csv")
-}
-
 #' Tracy's units in SI
 #'
 #' Conversions of the units of Tracy (1976) to SI: radiation (cal cm-2 min-1 to W m-2),
 #' speed (cm/s to m/s), water potential (mbar to J/kg), soil hydraulic conductivity
-#' (g cm-1 min-1 mbar-1 to kg s-1 m-3) and diffusivity (cm2/min to m2/s); and the radiation of
+#' (g cm-1 min-1 mbar-1 to kg s m-3) and diffusivity (cm2/min to m2/s); and the radiation of
 #' a black body at a temperature (W m-2).
 #' @param x a value in Tracy's units.
 #' @param temperature_C a temperature (C).

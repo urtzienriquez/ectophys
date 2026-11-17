@@ -125,12 +125,6 @@ static AirState air_state(f64 temperature_air_C, f64 humidity_air_percent, f64 p
     return air;
 }
 
-static f64 vapour_density(f64 temperature_C, f64 humidity_percent)
-{
-    const f64 vapour_pressure_Pa = saturation_vapour_pressure(temperature_C) * humidity_percent / 100.0;
-    return vapour_density_from_pressure(vapour_pressure_Pa, temperature_C);
-}
-
 static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_C)
 {
     // Tracy et al. 2016, Fig. 15: rho_v = e / (461.5 T); evaluated as WETAIR (compressibility 0.998):

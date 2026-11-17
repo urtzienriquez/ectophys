@@ -89,7 +89,8 @@ struct BodyInputs
     f64 oxygen_reference_W;
     f64 water_reference_kg_s;
     f64 respiratory_quotient; // mol CO2 / mol O2
-    bool drinking;            // in the coming hour
+    bool drinking;            // in the coming hour, at a rate
+    bool refilling;           // in the coming hour, a refill m -> m + a (W - m) after the choice of place
     // mother of a viviparous embryo: her allometric metabolism, no food water; c_T of the budget
     bool carrying_embryo;
 };

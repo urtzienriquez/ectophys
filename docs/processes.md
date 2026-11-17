@@ -17,8 +17,35 @@ inconsistent, the model decides as follows.
   `uptake_radius = printed`).
 - Soil capillary conductivity and diffusivity (Tracy used Gardner's curves of Fig. 1,
   not tabulated) come from Campbell's soil hydraulics (Campbell 1985), sandy loam by default.
-- Below 0 C the skin evaporates at its actual temperature (over ice) by default, not at
-  0 C (`skin_below_zero`).
+- Below 0 C the skin's vapour is over ice (continuous at 0 C to 0.07 Pa of 611), with the latent heat of
+  vaporisation. Tracy's model reaches only about 2 C (his skin uptake was measured down to
+  6 C); the latent heat of fusion added below 0 C would make Eq. 6 jump there (no root, or
+  two), so the heat of sublimation is underestimated by about 12% (L_f / (L_v + L_f)), while
+  the water lost is that over ice.
+- Free convection is added to Tracy's correlations (fitted from 10 cm/s, they give no exchange
+  in still air), from the difference of temperatures |T_s - T_a|. Where it vanishes, at
+  T_s = T_a, Nu_free ~ Gr^(1/4) has an infinite slope: in near-still air (below about 0.03 m/s)
+  Eq. 6 can then have three roots, two stable. A root where the residual rises with T_s
+  (unstable) is never taken: the stable one on the core's side is. Between the two stable ones
+  the skin, without heat capacity in Eq. 6, can jump, and a transient run's result can depend
+  on the solver's path.
+- Cylinders (limbs, and cylindrical bodies with `convection = mixed`) use Churchill and Chu
+  (1975) for free and Churchill and Bernstein (1977) for forced convection, each one formula
+  over the whole range of Ra or Re. NicheMapR's ectotherm model uses the tables of McAdams
+  (1954) and Kreith (1965), whose pieces do not join (jumps of 0.07-6% at their limits): at a
+  jump of free convection Eq. 6 has no exact root.
+- With `conduction = uniform_heat_generation`, the substrate exchanges with the core through
+  a layer of substrate of depth d, K_vc = A_v k_sub / d, with no tissue between contact and
+  core. NicheMapR (COND.f) takes the skin temperature of its single balance, which differs
+  from the core only by the metabolic heat's internal gradient (hundredths of a degree in an
+  ectotherm), and no tissue resistance either.
+- Contact over half the visible area leaves the lower half (facing the ground) empty, and the
+  upper half is the rest of the exposed area, so that the areas absorbing radiation and the
+  area emitting it are the same (Tracy's halves, p. 300, assume contact below half).
+- A full body (hydration 1) holds no more water: the excess is voided (`urination`, Tracy's
+  m_u, and so is the water of a solver step past full); without urination it is not taken up,
+  from the gains in order (the skin's uptake, water condensed on the skin and eyes, water
+  gained in breath, the water of food, drinking).
 - Radiation given per unit area (Tables 4, 5, 7) is applied to F A_s; Eq. 5 terms from
   diffuse sources are also multiplied by F so absorption and emission are consistent.
 - Eq. 5 prints alpha sigma (A5 R_g + A6 R_s), but R_g and R_s are fluxes and Tracy's R_s
@@ -30,6 +57,11 @@ inconsistent, the model decides as follows.
 - Eq. 2 prints the equilibrium flux as the potential difference times the two
   resistances; Eq. I-13 divides by them, and is used. Eq. I-13 prints exp(s)^2 where Eq. 2
   prints exp(s^2); exp(s^2) is used.
+- Eq. I-13's transient starts at the skin's limit and falls to its 1/sqrt(t) tail within
+  about 1e-11 s, too fast for a solver's step. Over the first second of a contact it is
+  a straight line that takes in exactly the water of that second and meets the equation at
+  1 s; from then on it is the equation as printed. A new contact restarts the solver's
+  steps, small.
 
 Each of Tracy's equations is written in the code twice, as printed and as evaluated,
 with the differences, where it is computed.
@@ -50,6 +82,12 @@ with the differences, where it is computed.
   materials. ASME paper 66-WA/HT-37.
 - Churchill, S. W. (1983). Free convection around immersed bodies. In Heat Exchanger Design
   Handbook, Hemisphere.
+- Churchill, S. W. and Bernstein, M. (1977). A correlating equation for forced convection
+  from gases and liquids to a circular cylinder in crossflow. Journal of Heat Transfer 99:
+  300-306.
+- Churchill, S. W. and Chu, H. H. S. (1975). Correlating equations for laminar and turbulent
+  free convection from a horizontal cylinder. International Journal of Heat and Mass Transfer
+  18: 1049-1053.
 - Dormand, J. R. and Prince, P. J. (1980). A family of embedded Runge-Kutta formulae.
   Journal of Computational and Applied Mathematics 6: 19-26; Hairer, E., Norsett, S. P.
   and Wanner, G. (1993). Solving Ordinary Differential Equations I. Springer.

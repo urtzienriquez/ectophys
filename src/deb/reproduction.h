@@ -15,7 +15,8 @@
 //                                 (internal trigger, Pecquerie et al. 2009; deb_batch = pecquerie)
 // At the start, a calendar season is open between its days, warm is open at its threshold, always
 // is open.
-// New cue: CueKind value, start_cues or end_cues, parse_cue(), its parameter, a case in cue_fires(), and any new input
+// New cue: CueKind value (parameters/options.h), start_cues or end_cues, cue_of() and its check
+// (parameters/prepare.cpp), its parameter, a case in cue_fires(), and any new input
 // in BreedingContext.
 //
 // Batch buffer (deb_batch = pecquerie; Pecquerie et al. 2009, J. Sea Res. 62: 93-105, App. B).
@@ -48,18 +49,6 @@
 
 struct DebState;
 
-// clang-format would wrap the list
-// clang-format off
-#define CUE_KIND_VALUES(X)                                                                                             \
-    X(CueKind, always) X(CueKind, never) X(CueKind, day)                                                               \
-    X(CueKind, summer_solstice) X(CueKind, autumn_equinox) X(CueKind, winter_solstice) X(CueKind, spring_equinox)      \
-    X(CueKind, warm) X(CueKind, cool) X(CueKind, buffer_empty)
-// clang-format on
-enum CueKind : u32
-{
-    CUE_KIND_VALUES(OPTION_VALUE) CueKind_count
-};
-const char *const cue_kind_names[] = {CUE_KIND_VALUES(OPTION_NAME)};
 // the cues allowed at the start and at the end of a season, in the order of the messages
 const CueKind start_cues[] = {
     CueKind_always,         CueKind_day, CueKind_summer_solstice, CueKind_autumn_equinox, CueKind_winter_solstice,
@@ -79,7 +68,7 @@ struct Cue
 };
 struct BreedingContext
 {
-    f64 day_of_year;               // 1-365 (NaN: not given)
+    f64 day_of_year;               // 1-366 (NaN: not given)
     bool south;                    // the hemisphere of the solstices and equinoxes
     f64 temperature_mean_C;        // mean body temperature of the temperature cues
     f64 temperature_mean_before_C; // an hour before
@@ -87,42 +76,11 @@ struct BreedingContext
     bool laid_this_season;         // a clutch since the season opened
 };
 
-#define BATCH_RULE_VALUES(X) X(BatchRule, none) X(BatchRule, pecquerie) // deb_batch
-enum BatchRule : u32
-{
-    BATCH_RULE_VALUES(OPTION_VALUE) BatchRule_count
-};
-const char *const batch_rule_names[] = {BATCH_RULE_VALUES(OPTION_NAME)};
-#define BATCH_SIZE_VALUES(X) X(BatchSize, clutch) X(BatchSize, structure) // deb_batch_size
-enum BatchSize : u32
-{
-    BATCH_SIZE_VALUES(OPTION_VALUE) BatchSize_count
-};
-const char *const batch_size_names[] = {BATCH_SIZE_VALUES(OPTION_NAME)};
-#define REPRODUCTION_MODE_VALUES(X) X(ReproductionMode, oviparous) X(ReproductionMode, viviparous)
-enum ReproductionMode : u32 // deb_reproduction_mode
-{
-    REPRODUCTION_MODE_VALUES(OPTION_VALUE) ReproductionMode_count
-};
-const char *const reproduction_mode_names[] = {REPRODUCTION_MODE_VALUES(OPTION_NAME)};
-#define LAMBDA_CHANGE_VALUES(X) X(LambdaChange, none) X(LambdaChange, pregnancy) // deb_lambda_change
-enum LambdaChange : u32
-{
-    LAMBDA_CHANGE_VALUES(OPTION_VALUE) LambdaChange_count
-};
-const char *const lambda_change_names[] = {LAMBDA_CHANGE_VALUES(OPTION_NAME)};
-#define DEB_REPRODUCTION_VALUES(X) X(DebReproduction, clutches) X(DebReproduction, continuous) // deb_reproduction
-enum DebReproduction : u32
-{
-    DEB_REPRODUCTION_VALUES(OPTION_VALUE) DebReproduction_count
-};
-const char *const deb_reproduction_names[] = {DEB_REPRODUCTION_VALUES(OPTION_NAME)};
-
 // Fixed by the (zoomed) parameters.
 struct ReproductionRules
 {
     Cue season_start, season_end;
-    f64 temperature_mean_days; // d
+    f64 temperature_mean_d; // d
     BatchRule batch;
     BatchSize batch_size;
     f64 batch_J_cm3; // [E_B]
@@ -135,7 +93,7 @@ struct ReproductionRules
     bool continuous;            // deb_reproduction = continuous (males)
     bool south;                 // latitude_deg < 0: the solstices and equinoxes of the south
 };
-static ReproductionRules make_reproduction_rules(const Parameters *pars);
+static ReproductionRules make_reproduction_rules(const Parameters *pars, const ModelOptions *opts); // opts: prepared
 
 // One case per kind of cue.
 static bool cue_fires(const Cue *cue, const BreedingContext *context);

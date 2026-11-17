@@ -20,7 +20,7 @@ animal and its surroundings.
 |---|---|
 | `src/environment/conditions.*` | the conditions of a moment (`Conditions`), the environment table (from named columns: a CSV file, or given to the library), interpolation |
 | `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil depths, from a microclimate model output; the food of each kind of place |
-| `src/environment/microclimate_input.*` | the microclimate as named values (from the C library, or from a folder written by `write_model_input()` for the command line), made into a `Microclimate` and checked by one function |
+| `src/environment/microclimate_input.*` | the microclimate as named values (from the C library, or from a folder that the library writes, `ectophys_write_microclimate_folder`, for `write_model_input()` in R and Julia), made into a `Microclimate` and checked by one function |
 | `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes, for an orientation and a body state |
 | `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options and body states, the parameters and geometry of each state, recomputed when the standard mass changes; postures (`Posture`: an orientation and one of its body states) |
 | `src/animal/body_states.*` | body states (`BodyState`, the parameter `body_states`): what a body state changes, its text read, and the animal's list (usual, those given, pressed) with the usual one (`body_state`) |
@@ -52,7 +52,8 @@ animal and its surroundings.
 | `src/run/output.*` | the results in memory (`SimulationResult`: numbers, texts and dates by column, and the run information) and their columns for every mode, their names and their values |
 | `src/parameters/parameter_list.h` | every parameter once: its kind, name, group, description and default |
 | `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files; the checks of the values whatever the options (`check_parameter_values`) |
-| `src/parameters/options.*` | the formulation options (shape, convection, ...) as enums, resolved once from the text parameters, with the checks of the values a choice needs |
+| `src/parameters/options.*` | the formulation options (shape, convection, the energy budget's, ...) as enums, and the choice of a text among their names |
+| `src/parameters/prepare.*` | a parameter set made ready once, before the run, where every route starts (`prepare_parameters`, for each set of a life cycle by `prepare_life_cycle`): the ranges, every option chosen and the values that must go together checked |
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/numerics/linear_algebra.h` | LU decomposition of the small matrices of the Rosenbrock stages |
@@ -89,7 +90,9 @@ object; Julia and the other languages call `bin/libectophys.so` through `ectophy
 ### Adding a formulation
 
 1. Add a value to the option's list in `src/parameters/options.h` (`X(Shape, name)`): it makes the
-   enum's value and the name of the parameter's text, and the error message lists it.
+   enum's value and the name of the parameter's text, and the error message lists it. A new
+   option is a list there, a field in `ModelOptions` and its choice in
+   `src/parameters/prepare.cpp`, with the checks of what it needs.
 2. Add its branch where the option is used, in the file of its topic (for example a new
    shape in `src/animal/geometry.cpp`, a new convection correlation in
    `src/physics/convection.cpp`, a new skin humidity in `src/physics/evaporation.cpp`). The
@@ -141,7 +144,7 @@ The tolerances of the temperatures are `solver_tolerance = 1e-3` (relative) and
 standard mass), and full hydration is an event: a step that would carry the body past its
 standard mass stops there and sets it to full (`full_hydration_events` in the run
 information). Over a year without behaviour the core temperature then differs from a much
-more accurate solution by at most 0.005 C on average and 0.2 C at any hour; 1e-6 and
+more accurate solution by about 0.005 C on average and 0.1 C at any hour; 1e-6 and
 1e-5 C bring it within 0.01 C in 1.2-6 times the time.
 
 The integrator (`numerics/ode_solver.*`, the setting `solver`) takes explicit
@@ -266,7 +269,7 @@ sample; the R runs of `tests/speed.R`):
 
     Rscript tests/run_tests.R
 
-runs 134 reference cases (every preset, mode and calculation, every value of every option, a retreat,
+runs 133 reference cases (every preset, mode and calculation, every value of every option, a retreat,
 body states (postures, a colour change, a cocoon), behaviour transient and at steady state, the energy
 budget alone and coupled, ponds with a water column (the pond of a run of aquaclim,
 `tests/data/madison_pond.csv`, made by `tests/make_pond.R`), a drying pond, and life cycles with

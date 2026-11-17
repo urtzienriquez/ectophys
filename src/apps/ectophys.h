@@ -63,8 +63,9 @@ ECTOPHYS_API int ectophys_period(EctophysCall *call, const char *name, const cha
 ECTOPHYS_API int ectophys_period_stage(EctophysCall *call, const char *stage);
 ECTOPHYS_API int ectophys_period_parameter(EctophysCall *call, const char *key, const char *value);
 
-/* A column of the environment table, one value per row (NaN: the default of the column).
- * Unknown names are skipped; a name given twice is an error. */
+/* A column of the environment table, one value per row (NaN: the default of the column); values
+ * NULL: a column of text, an error where the model reads it. Unknown names are skipped; a name
+ * given twice is an error. */
 ECTOPHYS_API int ectophys_environment_column(EctophysCall *call, const char *name, const double *values,
                                              uint64_t count);
 
@@ -72,8 +73,8 @@ ECTOPHYS_API int ectophys_environment_column(EctophysCall *call, const char *nam
  * open_ and shaded_ before those of each side: open_temperature_air_C, shaded_soil_temperature_C,
  * ...): a number (1 x 1), one value per hour (hours x 1), or a soil or water table, one row per
  * hour and one column per node, stored column after column (as R and Julia store a matrix).
- * Unknown names are skipped; the values are checked against each other when a calculation
- * uses them. */
+ * An unknown name fails; the values are checked against each other when a calculation uses
+ * them. */
 ECTOPHYS_API int ectophys_microclimate(EctophysCall *call, const char *name, const double *values, uint64_t rows,
                                        uint64_t columns);
 
@@ -82,10 +83,15 @@ ECTOPHYS_API int ectophys_microclimate(EctophysCall *call, const char *name, con
  * environment.txt is the caller's to read (as conditions). */
 ECTOPHYS_API int ectophys_microclimate_folder(EctophysCall *call, const char *folder);
 /* A file of "key = value" lines and "[section]" headers (a parameter, settings or life cycle
- * file; "#" starts a comment), its keys checked, as four columns of texts: section ("" before
- * the first), key, value, and selection ("true" for a key of a period that says when it holds:
- * stages, days, hours_of_day, hours). */
+ * file; "#" starts a comment), its keys and sections checked as the command line does, as
+ * columns of texts: section ("" before the first, else "stage <stage>" or "period <name>", each
+ * once; its header a row with an empty key), key, value (of a period's hours, the path of its file,
+ * beside the life cycle file unless absolute), and selection ("true" for a key of a period that
+ * says when it holds: stages, days, hours_of_day, hours). */
 ECTOPHYS_API int ectophys_value_file(EctophysCall *call, const char *path);
+/* A period's hours file of a life cycle file (a CSV file, a 0 or 1 per hour in its first column),
+ * read as the command line reads it: one column of numbers, hours. */
+ECTOPHYS_API int ectophys_period_hours_file(EctophysCall *call, const char *path);
 /* ---- the calculations; each one replaces the result of the one before ---- */
 
 /* a run, from the microclimate if one was given (behaviour chooses the place every hour),
@@ -103,18 +109,30 @@ ECTOPHYS_API int ectophys_core_from_skin(EctophysCall *call);
  * shade_percent and water_depth_fraction; its ground at substrate_soil_node) from the
  * microclimate: what a run without behaviour takes from it. */
 ECTOPHYS_API int ectophys_place_environment(EctophysCall *call);
-/* One decision of behaviour, at the hour of the microclimate of a day of the year and an hour
- * of the day, for the animal of the parameters with a core temperature, a hydration (m / W) and
- * a place (NaN, or NULL for the microhabitat, for the defaults: 1, surface, 0, 0, 3600 s on its
- * soil). The result: every option predicted, a row each (chosen: 1 for the one chosen); the steps
- * of the rules in words and the place chosen (ectophys_explanation_*). */
-ECTOPHYS_API int ectophys_explain_behaviour(EctophysCall *call, double day_of_year, double hour,
-                                            double temperature_core_C, double hydration, const char *microhabitat,
-                                            double shade_percent, double water_depth_fraction,
-                                            double time_since_contact_s);
-/* every parameter, setting and environment condition: name, kind, type, group, default,
- * description (all text) */
+/* The microclimate given, checked as a run reads it, written to a folder that exists, as the
+ * command line, R and Julia read it: its files (a table not given: its file removed) and
+ * environment.txt (the environment conditions that differ from their defaults, the latitude, ...,
+ * every digit). */
+ECTOPHYS_API int ectophys_write_microclimate_folder(EctophysCall *call, const char *folder);
+/* A value of the moment of ectophys_explain_behaviour, by its name, as text: day_of_year, hour
+ * and temperature_core_C (needed); hydration (m / W), microhabitat, shade_percent,
+ * water_depth_fraction and time_since_contact_s (by default 1, surface, 0, 0, 3600 s on its soil),
+ * orientation and body_state (by default the parameters'), recovering (0, or 1 while drinking back
+ * to hydration_resume) and thirsty (0, or 1 when thirsty in the hour before). */
+ECTOPHYS_API int ectophys_moment(EctophysCall *call, const char *name, const char *value);
+/* One decision of behaviour, at the hour of the microclimate of the moment's day of the year and
+ * hour of the day, for the animal of the parameters in the state of the moment. The result: every
+ * option predicted, a row each (chosen: 1 for the one chosen); the steps of the rules in words and
+ * the place chosen (ectophys_explanation_*). */
+ECTOPHYS_API int ectophys_explain_behaviour(EctophysCall *call);
+/* every parameter, setting and environment condition: name, kind, type, group, hourly ("true" for
+ * a condition that may be given hourly), default, description (all text) */
 ECTOPHYS_API int ectophys_parameter_table(EctophysCall *call);
+/* Names given to a constructor of a kind ("parameters", "settings" or "environment"): each known,
+ * of that kind and given once, as every front end checks them; caller names the constructor in
+ * the message (an unknown name with the closest known ones). */
+ECTOPHYS_API int ectophys_check_values(EctophysCall *call, const char *kind, const char *const *names, uint64_t count,
+                                       const char *caller);
 
 /* ---- the result ---- */
 

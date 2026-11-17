@@ -42,7 +42,7 @@ struct Path
 
 [[noreturn]] static void stop(const char *message, const char *detail);
 
-static Path path_of(const char *format, const char *a, const char *b = "")
+static Path path_of(const char *format, const char *a, const char *b)
 {
     Path path = {};
     const s32 length = snprintf(path.chars, sizeof(path.chars), format, a, b);
@@ -168,6 +168,10 @@ static void repeat_table(const char *year_table, u64 years, const char *path, Ar
             const char *stop_at = comma ? comma : end;
             char number[32];
             u64 length = (u64)(stop_at - start);
+            if (length >= sizeof(number))
+            {
+                stop("a time_s too long in", year_table);
+            }
             memcpy(number, start, length);
             if (year > 0)
             {
@@ -188,7 +192,7 @@ static void repeat_table(const char *year_table, u64 years, const char *path, Ar
 static void repeat_folder(const char *source, u64 years, const char *folder, Arena *arena)
 {
     mkdir(folder, 0755);
-    const Path climate = path_of("%s/climate.csv", source);
+    const Path climate = path_of("%s/climate.csv", source, "");
     const char *text = 0;
     u64 size = 0;
     if (!read_entire_file(climate.chars, arena, &text, &size))
@@ -316,10 +320,10 @@ int main(s32 argc, char **argv)
     {
         snprintf(bin, sizeof(bin), ".");
     }
-    const Path program = path_of("%s/ectophys", bin);
-    const Path presets = path_of("%s/../presets", bin);
-    const Path year_table = path_of("%s/../tests/data/madison_year_open.csv", bin);
-    const Path r_interface = path_of("%s/../r/R/ectophys.R", bin);
+    const Path program = path_of("%s/ectophys", bin, "");
+    const Path presets = path_of("%s/../presets", bin, "");
+    const Path year_table = path_of("%s/../tests/data/madison_year_open.csv", bin, "");
+    const Path r_interface = path_of("%s/../r/R/ectophys.R", bin, "");
     const char *temporary = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
     Path work = path_of("%s/ectophys_stress_%s", temporary, "XXXXXX");
     if (!mkdtemp(work.chars))
@@ -334,7 +338,7 @@ int main(s32 argc, char **argv)
     Path year_folder = {};
     if (argc > 2)
     {
-        year_folder = path_of("%s", argv[2]);
+        year_folder = path_of("%s", argv[2], "");
     }
     else
     {

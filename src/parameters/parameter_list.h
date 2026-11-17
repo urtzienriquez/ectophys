@@ -15,16 +15,16 @@
 // starting state, lethal dehydration and dry pond; the usual place is a trait of the animal) or
 // "environment" (conditions that a microclimate does not give: soil, substrate, water, food).
 // NUMBERS and TEXTS defaults are written as in a parameter file ("1, 2, 3"). No include guard.
+// A number not given is 0 where 0 is not one of its values ("0 = computed"), else NaN (written NA,
+// NaN, nan or nothing: base/text.h is_missing_text), which only those whose default is NaN take.
 // ---------------- run control ----------------
 TEXT(mode, "settings", "run",
      "how the body temperature is found: transient (integrated through time), steady_state (the steady state "
      "of every row or hour) or given (read from temperature_core_C)",
      "transient")
 NUMBER(output_interval_s, "settings", "run", "output interval (s); 0 = at the environment times", 0.0)
-NUMBER(temperature_initial_C, "settings", "run", "initial core temperature (C); -999 = air temperature at the start",
-       -999.0)
-NUMBER(hydration_initial, "settings", "run",
-       "initial body mass / standard mass (at most 1: a transient run sets a body above full hydration to it)", 1.0)
+NUMBER(temperature_initial_C, "settings", "run", "initial core temperature (C); NA = air temperature at the start", NAN)
+NUMBER(hydration_initial, "settings", "run", "initial body mass / standard mass, above 0 and at most 1", 1.0)
 TEXT(on_lethal_dehydration, "settings", "run",
      "stop, or rehydrate (reset to full hydration, count the event and continue)", "stop")
 TEXT(on_dry_pond, "settings", "run",
@@ -42,8 +42,8 @@ NUMBER(solver_tolerance, "settings", "run", "relative tolerance of the temperatu
 NUMBER(solver_tolerance_C, "settings", "run", "absolute tolerance of the temperatures in the ODE integrator (C)",
        1.0e-3)
 NUMBER(solver_tolerance_water, "settings", "run",
-       "relative tolerance of the body mass, the water totals and the physiological time in the ODE "
-       "integrator, and absolute as a fraction of the standard mass",
+       "relative tolerance of the body mass and the water totals in the ODE integrator, and absolute as a "
+       "fraction of the standard mass",
        1.0e-4)
 // steps never cross an input time
 NUMBER(solver_step_max_s, "settings", "run", "maximum integration step (s)", 3600.0)
@@ -75,21 +75,21 @@ TEXT(body_state, "parameters", "body", "the usual body state: usual or one of bo
 NUMBER(convection_length_m, "parameters", "body", "convection length (m); 0 = that of the shape", 0.0)
 // ---------------- the allometric shape (W in g, areas in cm2, lengths in cm) ----------------
 // defaults: Tracy (1976) Eqs. 8-11, the leopard frog sitting; Eq. 9: (A_s + A_v) = 12.39 W^0.559
-NUMBER(area_total_coefficient, "parameters", "body",
+NUMBER(area_total_coefficient_cm2, "parameters", "body",
        "allometric: A_s + A_v = coefficient W^exponent cm2 (default Tracy Eq. 9)", 12.39)
 NUMBER(area_total_exponent, "parameters", "body", "allometric: exponent of the total area", 0.559)
 // Eq. 8: A_v = 0.425 W^0.85
-NUMBER(area_contact_coefficient, "parameters", "body",
+NUMBER(area_contact_coefficient_cm2, "parameters", "body",
        "allometric: contact area A_v = coefficient W^exponent cm2 (default Tracy Eq. 8)", 0.425)
 NUMBER(area_contact_exponent, "parameters", "body", "allometric: exponent of the contact area", 0.85)
 // Eq. 10: L_sv = 2.68 W^0.288 (cm)
-NUMBER(snout_vent_coefficient, "parameters", "body",
+NUMBER(snout_vent_coefficient_cm, "parameters", "body",
        "allometric: snout-vent length, the convection length with convection = tracy_frog, L_sv = coefficient "
        "W^exponent cm (default Tracy Eq. 10)",
        2.68)
 NUMBER(snout_vent_exponent, "parameters", "body", "allometric: exponent of the snout-vent length", 0.288)
 // Eq. 11: silhouette % of (A_s + A_v) = c0 + c1 z + c2 z^2 + c3 z^3 + c4 z^4 (z in deg)
-NUMBERS(silhouette_polynomial, "parameters", "body",
+NUMBERS(silhouette_polynomial_percent, "parameters", "body",
         "allometric with silhouette = zenith or normal_parallel: silhouette percent of total area, c0..c4 of a "
         "polynomial in zenith angle (Tracy Eq. 11)",
         "45.8228, -0.167912, 4.75761e-3, -1.93335e-4, 1.38171e-6")
@@ -99,11 +99,11 @@ TEXT(silhouette, "parameters", "body",
      "functions of the mass)",
      "zenith")
 // A_normal = a W^b, A_parallel = c W^d (cm2); no default
-NUMBER(silhouette_normal_coefficient, "parameters", "body",
+NUMBER(silhouette_normal_coefficient_cm2, "parameters", "body",
        "allometric with silhouette = allometric: silhouette normal to the sun = coefficient W^exponent cm2", 0.0)
 NUMBER(silhouette_normal_exponent, "parameters", "body",
        "allometric with silhouette = allometric: exponent of the normal silhouette", 0.0)
-NUMBER(silhouette_parallel_coefficient, "parameters", "body",
+NUMBER(silhouette_parallel_coefficient_cm2, "parameters", "body",
        "allometric with silhouette = allometric: silhouette parallel to the sun = coefficient W^exponent cm2", 0.0)
 NUMBER(silhouette_parallel_exponent, "parameters", "body",
        "allometric with silhouette = allometric: exponent of the parallel silhouette", 0.0)
@@ -124,7 +124,7 @@ NUMBER(tissue_conductivity_W_m_K, "parameters", "conduction", "tissue thermal co
 NUMBER(conduction_correction, "parameters", "conduction", "tracy_hemisphere: Tracy's surface to volume correction J",
        2.4)
 // A_c is not given by Tracy; A_c = 3.1 W^(2/3) cm2 reproduces his Table 3 (rms 0.02 C)
-NUMBER(area_core_coefficient, "parameters", "conduction",
+NUMBER(area_core_coefficient_cm2, "parameters", "conduction",
        "tracy_hemisphere: A_c = coefficient W^exponent cm2 (fitted to Tracy's Table 3)", 3.1)
 NUMBER(area_core_exponent, "parameters", "conduction", "tracy_hemisphere: exponent of A_c", 2.0 / 3.0)
 // NicheMapR's default
@@ -142,9 +142,9 @@ NUMBER(substrate_soil_node, "environment", "conduction",
 NUMBER(solar_diffuse_fraction, "environment", "radiation",
        "with a NicheMapR micro output: the fraction of the global solar radiation that is diffuse", 0.15)
 NUMBER(latitude_deg, "environment", "deb",
-       "latitude of the site (degrees, negative south; -999 = not given): the hemisphere of the breeding "
+       "latitude of the site (degrees, negative south; NA = not given): the hemisphere of the breeding "
        "season (deb_breeding_start); from a NicheMapR micro output",
-       -999.0)
+       NAN)
 // ---------------- heat storage ----------------
 // Tracy gives no c_p: NicheMapR's ectotherm model value
 NUMBER(specific_heat_J_kg_K, "parameters", "conduction", "specific heat of the body (J/(kg K))", 3073.0)
@@ -204,7 +204,8 @@ TEXT(sky_radiation, "settings", "radiation",
      "the clear sky where the environment gives none: brunt (Brunt 1932) or brutsaert (Brutsaert 1975)", "brunt")
 // ---------------- convection ----------------
 // tracy_frog: Tracy Eqs. 14, 15, Fig. 10, length L_sv. mixed: NicheMapR's ectotherm model, Nu by
-// shape (McAdams 1954; Kreith 1965; Bird, Stewart and Lightfoot 1960), (Nu_free^3 + Nu_forced^3)^(1/3)
+// shape (McAdams 1954; Bird, Stewart and Lightfoot 1960; cylinders Churchill and Chu 1975, Churchill and
+// Bernstein 1977), (Nu_free^3 + Nu_forced^3)^(1/3)
 // (Bird, Stewart and Lightfoot 2002), all as cited there; Sh by the Colburn analogy; length: cube root
 // of the volume
 TEXT(convection, "parameters", "convection", "tracy_frog (Eqs. 14, 15) or mixed (free and forced by shape)",
@@ -238,9 +239,6 @@ NUMBER(skin_resistance_s_m, "parameters", "evaporation",
        "skin resistance to vapour, in series with the boundary layer (s/m)", 0.0)
 TEXT(skin_humidity, "settings", "evaporation", "water_potential (Kelvin equation) or saturated (Tracy)",
      "water_potential")
-// at_zero_C: NicheMapR's rule for a living animal
-TEXT(skin_below_zero, "settings", "evaporation",
-     "skin below 0 C: skin_temperature (vapour over ice) or at_zero_C (as if at 0 C)", "skin_temperature")
 // eyes: NicheMapR's ectotherm model
 NUMBER(eyes_area_fraction, "parameters", "evaporation", "eye area / total area", 0.0)
 NUMBER(eyes_open_min_C, "parameters", "evaporation", "eyes open (evaporate) above this core temperature (C)", -100.0)
@@ -253,12 +251,12 @@ TEXT(metabolism, "settings", "metabolism",
      "metabolic heat: auto (that of the energy budget when deb runs, else allometric), allometric (Andrews and "
      "Pough 1985, the parameters below), deb (that of the energy budget) or none",
      "auto")
-NUMBER(metabolic_coefficient, "parameters", "metabolism",
+NUMBER(metabolic_coefficient_ml_h, "parameters", "metabolism",
        "oxygen consumption of 1 g at 0 C (ml/h); O2 = coefficient x mass_g^mass_exponent x "
        "10^(temperature_coefficient x T) (Andrews and Pough 1985)",
        0.013)
 NUMBER(metabolic_mass_exponent, "parameters", "metabolism", "exponent of body mass in the oxygen consumption", 0.8)
-NUMBER(metabolic_temperature_coefficient, "parameters", "metabolism",
+NUMBER(metabolic_temperature_coefficient_per_C, "parameters", "metabolism",
        "temperature coefficient of the oxygen consumption (log10 per C)", 0.038)
 FLAG(respiration, "settings", "metabolism", "include respiratory water and heat loss", true)
 // NicheMapR's F_O2
@@ -277,7 +275,7 @@ TEXT(water_potential, "parameters", "water", "polynomial (Tracy Eq. 19) or speci
 //   Psi = -0.000284802 theta^3 + 0.0773427 theta^2 - 7.03223 theta + 0.0214809
 // evaluated with c0 = 214.809 (a misprint: only it reproduces Fig. 15 and the text's 97% -> 500 mb,
 // 85% -> 1000 mb, 76% -> 2000 mb, 70% -> 4000 mb)
-NUMBERS(water_potential_polynomial, "parameters", "water",
+NUMBERS(water_potential_polynomial_bar, "parameters", "water",
         "polynomial: suction (bar) = c0 + c1 h + c2 h^2 + c3 h^3, h = hydration (%)",
         "214.809, -7.03223, 0.0773427, -0.000284802")
 NUMBER(water_potential_full_J_kg, "parameters", "water", "specific_hydration: water potential at full hydration (J/kg)",
@@ -307,7 +305,8 @@ NUMBER(soil_saturated_conductivity_kg_s_per_m3, "environment", "water", "campbel
        7.2e-4)
 NUMBER(soil_bulk_density_Mg_m3, "environment", "water", "campbell: bulk density (Mg/m3)", 1.3)
 NUMBER(soil_mineral_density_Mg_m3, "environment", "water", "campbell: mineral density (Mg/m3)", 2.56)
-FLAG(urination, "parameters", "water", "void excess water once fully hydrated (Tracy)", true)
+FLAG(urination, "parameters", "water",
+     "void excess water once fully hydrated (Tracy); false: a full body does not take it up", true)
 // Tracy: 35% desiccation is lethal
 NUMBER(hydration_lethal, "parameters", "water", "lethal body mass / standard mass", 0.65)
 // ---------------- behaviour (transient runs from a microclimate) ----------------
@@ -329,8 +328,8 @@ NUMBERS(water_depth_range, "parameters", "behaviour",
         "equal = no thermoregulation in water",
         "0.0, 1.0")
 FLAG(enters_water_under_ice, "parameters", "behaviour",
-     "whether the animal can enter the water of a pond while ice covers it (water_ice_m), as an aquatic animal "
-     "can; false: an animal elsewhere waits until the ice melts",
+     "whether the animal can enter or leave the water of a pond while ice covers it (water_ice_m), as an "
+     "aquatic animal can; false: an animal elsewhere waits until the ice melts, one in the water stays",
      false)
 
 // set by regulation
@@ -363,7 +362,7 @@ TEXT(wet_ground, "settings", "drinking",
 // physiology/drinking.h
 TEXT(drinking, "settings", "drinking",
      "none, rate (a flux of water into the body, Eq. 1, at drinking_rate_per_h times the water available, where "
-     "there is water to drink) or refill (at the start of an hour where there is water, the deficit drunk at "
+     "there is water to drink) or refill (at each environment time where there is water, the deficit drunk at "
      "once, times the water available; after NicheMapR)",
      "none")
 NUMBER(drinking_rate_per_h, "parameters", "drinking",
@@ -394,8 +393,8 @@ NUMBERS(drinking_hours, "environment", "drinking",
         "5, 6, 7, 8")
 NUMBER(drinking_water_available, "environment", "drinking",
        "given: the water available at the surface, 0-1 (one value, or one per hour from R or the column of an "
-       "environment table); -1 = none",
-       -1.0)
+       "environment table); NA = not given",
+       NAN)
 TEXTS(refuges, "parameters", "behaviour",
       "refuges the animal can use, in the order it tries them: soil (the retreats) and water (needs the water "
       "temperature in the microclimate); none given = no refuges",
@@ -428,8 +427,8 @@ TEXT(water_light, "settings", "pond",
      "none")
 NUMBER(water_light_attenuation_per_m, "environment", "pond",
        "water_light = attenuated: the attenuation coefficient of the light in the water, K_d (1/m; clear water "
-       "small, turbid or coloured water large); -999 = not given",
-       -999.0)
+       "small, turbid or coloured water large); NA = not given",
+       NAN)
 TEXT(water_properties, "settings", "pond",
      "the properties of liquid water in the heat exchange with the water: polynomials or reference (Kell 1975 "
      "density and expansion, Kestin et al. 1978 viscosity, Ramires et al. 1995 conductivity, Jamieson et al. "
@@ -468,26 +467,24 @@ NUMBER(shade_step_percent, "settings", "behaviour", "threshold rules: steps in w
 // The standard DEB model (Kooijman 2010). Names: deb_ + the Add-my-Pet and DEBtool symbol, in
 // Add-my-Pet units (cm, J, d, K; rates at T_ref). Defaults: Eulamprus quoyii of Add-my-Pet
 // (allStat, accepted 2017).
-// set by deb
-FIELD(bool, deb, false)
-FIELD(const char *, deb_model, "std")
-ENTRY(deb, "settings", "text", "deb",
-      "the energy budget (growth, reproduction, metabolic heat and body mass): none, std (the standard DEB "
-      "model) or romoli (the standard model with the metamorphosis climax, in which the tadpole does not feed "
-      "and recycles structure into reserve at constant reserve density, and kappa(T) from birth to the end of "
-      "the climax; Romoli et al. 2025)",
-      set_deb, get_deb)
-// set by feeding
-FIELD(bool, deb_gut, false)
-ENTRY(feeding, "settings", "text", "deb",
-      "how food is assimilated: direct (while foraging) or stomach (food passes through a stomach, so the "
-      "animal assimilates while not foraging; NicheMapR's gut model)",
-      set_feeding, get_feeding)
+TEXT(deb, "settings", "deb",
+     "the energy budget (growth, reproduction, metabolic heat and body mass): none, std (the standard DEB "
+     "model) or romoli (the standard model with the metamorphosis climax, in which the tadpole does not feed "
+     "and recycles structure into reserve at constant reserve density, and kappa(T) from birth to the end of "
+     "the climax; Romoli et al. 2025)",
+     "none")
+TEXT(feeding, "settings", "deb",
+     "how food is assimilated: direct (while foraging), stomach (food passes through a stomach, which empties "
+     "in proportion to its content, so the animal assimilates while not foraging; Kooijman 2010 section 7.3.1) "
+     "or stomach_nichemapr (NicheMapR's: the stomach empties at the full rate {p_Am} L^2 / kap_X while it holds "
+     "food)",
+     "direct")
 TEXT(deb_start, "settings", "deb", "initial state: egg, birth, puberty (reached at constant food f) or given", "birth")
 // e = [E] / [E_m]
 NUMBER(deb_reserve_scaled_initial, "settings", "deb", "given start: scaled reserve density e", 1.0)
 NUMBER(deb_structure_initial_cm3, "settings", "deb", "given start: structural volume V (cm3)", 0.5)
-NUMBER(deb_maturity_initial_J, "settings", "deb", "given start: maturity E_H (J)", 846.1)
+NUMBER(deb_maturity_initial_J, "settings", "deb",
+       "given start: maturity E_H (J); NA = not given: E_H^b (after deb_zoom)", NAN)
 NUMBER(deb_reproduction_initial_J, "settings", "deb", "given start: reproduction buffer E_R (J)", 0.0)
 NUMBER(deb_stomach_initial_J, "settings", "deb", "initial food energy in the stomach E_s (J)", 0.0)
 // f = deb_f X / (X + K), X of the place where the animal forages
@@ -500,11 +497,13 @@ NUMBER(deb_X, "environment", "deb",
        "X: food density where the animal forages (in the units of deb_K; inf = unlimited, f = deb_f), for the "
        "places not given below; hourly: a column of the environment or a value of the microclimate",
        INFINITY)
-NUMBER(deb_X_surface, "environment", "deb", "X at the surface; -1 = deb_X", -1.0)
-NUMBER(deb_X_retreat, "environment", "deb", "X in the retreats; -1 = deb_X", -1.0)
-NUMBER(deb_X_water, "environment", "deb", "X in the water; -1 = deb_X", -1.0)
+NUMBER(deb_X_surface, "environment", "deb", "X at the surface; NA = deb_X", NAN)
+NUMBER(deb_X_retreat, "environment", "deb", "X in the retreats; NA = deb_X", NAN)
+NUMBER(deb_X_water, "environment", "deb", "X in the water; NA = deb_X", NAN)
 NUMBER(deb_K, "parameters", "deb",
-       "K: half-saturation coefficient of the functional response X / (X + K), in the units of deb_X", 1.0)
+       "K: half-saturation coefficient of the functional response X / (X + K), in the units of deb_X (times "
+       "deb_zoom)",
+       1.0)
 NUMBER(deb_p_Am, "parameters", "deb", "{p_Am}: maximum surface-specific assimilation rate (J/(cm2 d))", 168.6566)
 NUMBER(deb_v, "parameters", "deb", "v: energy conductance (cm/d)", 0.028335)
 NUMBER(deb_kap, "parameters", "deb", "kap: allocation fraction to soma", 0.85208)
@@ -534,14 +533,10 @@ NUMBER(deb_h_a, "parameters", "deb", "h_a: Weibull ageing acceleration (1/d2)", 
 NUMBER(deb_s_G, "parameters", "deb", "s_G: Gompertz stress coefficient", 1.0e-4)
 NUMBER(deb_E_0, "parameters", "deb", "E_0: initial reserve of an egg (J); 0 = computed so that e at birth is f", 0.0)
 NUMBER(deb_zoom, "parameters", "deb",
-       "zoom factor of the covariation rules: a bigger (above 1) or smaller version of the species, {p_Am} and "
-       "{p_Xm} times it, the maturity thresholds times its cube, a given E_0 times its fourth power; 1 = as "
-       "the parameters give it",
+       "zoom factor of the covariation rules: a bigger (above 1) or smaller version of the species, {p_Am} (so "
+       "{p_Xm}) and deb_K times it, the maturity thresholds times its cube, a given E_0 times its fourth power; 1 = "
+       "as the parameters give it",
        1.0)
-NUMBER(deb_z_m, "parameters", "deb",
-       "z_m: zoom factor of the males (cm; Add-my-Pet), not used by the model: a male is the animal with "
-       "deb_p_Am = deb_z_m deb_p_M / deb_kap, built by amp_parameters(sex = male) in R; 0 = not given",
-       0.0)
 NUMBER(deb_del_M, "parameters", "deb", "del_M: shape coefficient, physical length = L / del_M", 0.21957)
 // 20 C
 NUMBER(deb_T_ref, "parameters", "deb", "T_ref: reference temperature of the rates (K)", 293.15)
@@ -587,13 +582,21 @@ FLAG(deb_hydrogen_from_potential, "settings", "deb",
      "set the H index of food, reserve, structure and faeces from their chemical potentials (as NicheMapR's "
      "DEB functions with stoich_mode 0)",
      true)
-// gut: NicheMapR's gut model; {p_Xm} = 10 {p_Am} / kap_X (NicheMapR's DEB vignette)
-NUMBER(deb_p_Xm, "parameters", "deb", "gut: {p_Xm}, maximum surface-specific ingestion rate (J/(cm2 d))", 1984.195)
-NUMBER(deb_E_sm, "parameters", "deb", "gut: [E_sm], maximum stomach energy per structural volume (J/cm3)", 350.0)
-NUMBER(deb_stomach_satiation, "parameters", "deb",
-       "gut: stomach fullness at and above which the animal does not forage (threshold rules: and goes to its "
-       "burrow unless its body temperature has reached T_pref and T_RB_min)",
-       0.75)
+// the stomach (feeding = stomach): Kooijman 2010, section 7.3.1; 350 J/cm3 is NicheMapR's [E_sm]
+NUMBER(deb_E_sm, "parameters", "deb",
+       "stomach: [E_sm], its capacity in food energy per structural volume (J/cm3); food stays in it t_s = [E_sm] L "
+       "kap_X / {p_Am} on average",
+       350.0)
+NUMBER(deb_p_Xm, "parameters", "deb",
+       "stomach: {p_Xm}, the rate food enters it while foraging, a meal (J/cm2/d, at T_ref); higher than the mean "
+       "maximum {p_Am} / kap_X (Kooijman 2010, section 7.3.1); 0 = computed as 10 {p_Am} / kap_X (NicheMapR's)",
+       0.0)
+NUMBER(deb_del_s0, "parameters", "deb",
+       "stomach: del_s0, the fraction of its capacity below which a satiated animal is hungry again and forages", 0.95)
+NUMBER(deb_del_s1, "parameters", "deb",
+       "stomach: del_s1, the fraction of its capacity at which the animal is satiated and does not forage "
+       "(threshold rules: and goes to its burrow unless its body temperature has reached T_pref and T_RB_min)",
+       1.0)
 NUMBER(deb_clutch_size, "parameters", "deb", "eggs per clutch", 5.0)
 TEXT(deb_breeding_start, "parameters", "deb",
      "what opens the breeding season: always, day (deb_breeding_start_day), summer_solstice, autumn_equinox, "
@@ -609,9 +612,9 @@ TEXT(deb_breeding_end, "parameters", "deb",
 NUMBER(deb_breeding_start_day, "parameters", "deb", "deb_breeding_start = day: the day of the year (1-366)", 0.0)
 NUMBER(deb_breeding_end_day, "parameters", "deb", "deb_breeding_end = day: the day of the year (1-366)", 0.0)
 NUMBER(deb_breeding_start_C, "parameters", "deb",
-       "deb_breeding_start = warm: the mean body temperature (C; -999 = not given)", -999.0)
+       "deb_breeding_start = warm: the mean body temperature (C; NA = not given)", NAN)
 NUMBER(deb_breeding_end_C, "parameters", "deb",
-       "deb_breeding_end = cool: the mean body temperature (C; -999 = not given)", -999.0)
+       "deb_breeding_end = cool: the mean body temperature (C; NA = not given)", NAN)
 NUMBER(deb_breeding_temperature_d, "parameters", "deb",
        "the time scale of the mean body temperature of the warm and cool cues (d; exponential mean)", 1.0)
 TEXT(deb_batch, "parameters", "deb",
@@ -626,7 +629,8 @@ NUMBER(deb_batch_J_cm3, "parameters", "deb",
        "[E_B]: the energy of a batch per structural volume (J/cm3), with deb_batch_size = structure", 0.0)
 NUMBER(deb_lambda, "parameters", "deb",
        "lambda: the largest fraction of the year in which the animal breeds, in the batch's preparation rate "
-       "(0 = the length of a calendar season)",
+       "(0: 1 when always breeding, else the length of a calendar season between two days; with "
+       "deb_batch = pecquerie it must then be given for a season set otherwise)",
        0.0)
 TEXT(deb_lambda_change, "parameters", "deb",
      "how lambda changes: none, or pregnancy (it falls by the fraction of the year spent pregnant, and is 0.1 "

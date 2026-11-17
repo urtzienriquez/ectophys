@@ -95,16 +95,7 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
             case DrinkingWater_hours:
             {
                 // the hour of the day (that of the environment, else floor(t / 3600) mod 24) in
-                // drinking_hours, whole hours 0-23
-                for (u64 i = 0; i < pars->drinking_hours.count; ++i)
-                {
-                    const f64 drinking_hour = pars->drinking_hours.values[i];
-                    if (!(drinking_hour >= 0.0 && drinking_hour <= 23.0 && drinking_hour == floor(drinking_hour)))
-                    {
-                        fail("drinking_hours must be whole hours of the day, 0-23: %g", drinking_hour);
-                        return {};
-                    }
-                }
+                // drinking_hours, whole hours 0-23 (prepare_parameters)
                 const bool hour_given = weather->hour.count == hours;
                 for (u64 i = 0; i < hours; ++i)
                 {
@@ -115,7 +106,7 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
                          ++drinking_hour_index)
                     {
                         f64 drinking_hour = pars->drinking_hours.values[drinking_hour_index];
-                        if (drinking_hour == hour)
+                        if (drinking_hour == floor(hour)) // the whole hour (half-hour rows)
                         {
                             available[i] = 1.0;
                         }
@@ -126,20 +117,16 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
             case DrinkingWater_given:
             {
                 const bool hourly = has_hourly_values(&weather->drinking_water_available, hours);
-                if (!hourly && !(pars->drinking_water_available >= 0.0))
-                {
-                    fail("drinking_water given needs the water available (drinking_water_available, "
-                         "0-1, one value or one per hour)");
-                    return {};
-                }
                 for (u64 i = 0; i < hours; ++i)
                 {
+                    // each value 0-1 where it is read (the parameter's range, check_conditions for the hours)
                     const f64 value = hourly && !isnan(weather->drinking_water_available.values[i])
                                           ? weather->drinking_water_available.values[i]
                                           : pars->drinking_water_available;
-                    if (!(value >= 0.0 && value <= 1.0))
+                    if (isnan(value))
                     {
-                        fail("drinking_water_available must be between 0 and 1");
+                        fail("drinking_water given needs the water available (drinking_water_available, "
+                             "0-1, one value or one per hour)");
                         return {};
                     }
                     available[i] = maximum(available[i], value);
@@ -180,19 +167,10 @@ static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f
 static Numbers table_drinking_water(const Parameters *pars, const ModelOptions *opts, const EnvironmentTable *table,
                                     Arena *arena)
 {
-    const MicrohabitatKind kind = microhabitat_kind(pars->microhabitat);
-    if (kind != MicrohabitatKind_surface)
-    {
-        f64 *values = push_array(arena, f64, table->row_count);
-        for (u64 i = 0; i < table->row_count; ++i)
-        {
-            values[i] = drinking_water_in(kind, NAN); // not at the surface: the same every hour
-        }
-        Numbers available = {values, table->row_count};
-        return available;
-    }
+    // at the surface: the place of the hour takes its share where a row reaches the animal
+    // (drinking_water_in), as in a microclimate
     DrinkingWeather weather = {};
-    weather.time_s = table->times;
+    weather.time_s = table->times_s;
     weather.hour = table_column(table, &Conditions::hour, false, arena);
     weather.rainfall_mm = table_column(table, &Conditions::rainfall_mm, true, arena);
     weather.dew_mm_h = table_column(table, &Conditions::dew_mm_h, true, arena);
@@ -208,7 +186,7 @@ static Numbers surface_drinking_water(const Parameters *pars, const ModelOptions
 {
     const Microclimate *climate = habitat->microclimate;
     DrinkingWeather weather = {};
-    weather.time_s = habitat->times;
+    weather.time_s = habitat->times_s;
     weather.hour = climate->hour;
     weather.rainfall_mm = climate->rainfall_mm;
     weather.dew_mm_h = climate->dew_mm_h;

@@ -5,14 +5,14 @@ standard_mass_g = 40
 
 # ---- body: the lizard of NicheMapR's ectotherm model (the desert iguana; silhouettes of Porter and Tracy 1984, as cited there) ----
 shape = allometric
-area_total_coefficient = 10.4713          # A = 10.4713 W^0.688
+area_total_coefficient_cm2 = 10.4713          # A = 10.4713 W^0.688
 area_total_exponent = 0.688
-area_contact_coefficient = 1.04713        # 10% of A (pct_cond = 10)
+area_contact_coefficient_cm2 = 1.04713        # 10% of A (pct_cond = 10)
 area_contact_exponent = 0.688
 silhouette = allometric
-silhouette_normal_coefficient = 3.798     # normal to the sun: 3.798 W^0.683
+silhouette_normal_coefficient_cm2 = 3.798     # normal to the sun: 3.798 W^0.683
 silhouette_normal_exponent = 0.683
-silhouette_parallel_coefficient = 0.694   # parallel to the sun: 0.694 W^0.743
+silhouette_parallel_coefficient_cm2 = 0.694   # parallel to the sun: 0.694 W^0.743
 silhouette_parallel_exponent = 0.743
 shape_solid = cylinder                    # a cylinder of length 4 R
 orientation = average                     # mean of the two silhouettes

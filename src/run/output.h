@@ -48,6 +48,11 @@ struct SimulationResult
     Arena *arena;
     const char *columns[256]; // texts of the code
     ColumnKind column_kinds[256];
+    // a column of an interval (foraging, the energy budget's flows): a run writes at each row the
+    // interval that ended there; hour_rows() moves it up a row, to the hour that starts at the
+    // row, and gives the last row column_last_value (no hour follows it)
+    bool column_is_interval[256];
+    f64 column_last_value[256];
     u64 column_count;
     F64List cells;          // row i column j at [i * column_count + j] (NaN = missing)
     const char *texts[256]; // the texts of the text columns, each once
@@ -98,14 +103,14 @@ struct BehaviourOutput
 };
 
 // The energy budget for the outputs: the state at a row, and the totals of the interval
-// that ended there (`seconds` long, 0 at the start).
+// that ended there (`interval_s` long, 0 at the start), which hour_rows() moves to where it starts.
 struct DebOutput
 {
     const EnergyBudget *budget;
     const DebState *state;
     const DebFlows *step;
-    f64 seconds;
-    bool foraging;
+    f64 interval_s;
+    f64 foraging; // the fraction of the interval spent foraging (0 or 1 over an environment step)
 };
 
 // Where columns go: their names (the header) or their values (a row). Each column's name
@@ -117,6 +122,12 @@ struct ColumnSink
 };
 // a column of numbers: its name in the header, or its value in the row
 static void add_column(ColumnSink *out, const char *name, f64 value);
+// a column of the interval that ended at the row (written so by every mode), and its value at the
+// last row once hour_rows() has moved it
+static void add_interval_column(ColumnSink *out, const char *name, f64 value, f64 last_value);
+// Every row of the hour that starts at its time (its `hour`): the interval columns moved up a row,
+// once, where the run of every mode ends (simulation.cpp).
+static void hour_rows(SimulationResult *result);
 
 // the water drunk since the start (g; NaN at steady state)
 struct DrinkingOutput
@@ -143,7 +154,7 @@ static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate
 // room for row_count rows of the result's columns (its header made), in one request
 static void reserve_rows(SimulationResult *result, u64 row_count);
 // the other body nodes of the parameters, added to `columns`
-static void add_node_columns(const Parameters *pars, NodeColumns *columns);
+static void add_node_columns(const Parameters *pars, const ModelOptions *opts, NodeColumns *columns);
 // the other body nodes of any stage of the cycle
 static NodeColumns node_columns(const LifeCycle *cycle);
 
@@ -170,7 +181,10 @@ static void add_behaviour_info(SimulationResult *result, const BehaviourCounts *
 // The run information of the budget, if any: the egg's reserve, the eggs and clutches laid, and
 // with continuous reproduction the energy released.
 static void add_budget_info(SimulationResult *result, const EnergyBudget *budget, const DebState *state);
-// the columns of mode given without the weather
-static void budget_columns(const DebOutput *deb, const Conditions *conditions, f64 food_f, ColumnSink *out);
+// how the run ended (stopped_early, stop_time_s, stop_reason, and when stopped the stop_notice the
+// front ends show), from the result's fields
+static void add_stop_info(SimulationResult *result);
+// the columns of mode given without the weather (rates: the budget's at the row, of the hour that starts there)
+static void budget_columns(const DebOutput *deb, const Conditions *conditions, const DebFlows *rates, ColumnSink *out);
 
 #endif

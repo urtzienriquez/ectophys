@@ -1,5 +1,5 @@
-// The sized types, with short names. Built on <stdint.h> so that s8 is signed everywhere (a plain
-// char is unsigned on ARM Linux). Then the few small functions every module uses.
+// The sized types, with short names, built on <stdint.h> (the same sizes everywhere). Then the few
+// small functions every module uses.
 
 #ifndef ECTOPHYS_BASE_TYPES_H
 #define ECTOPHYS_BASE_TYPES_H
@@ -7,16 +7,12 @@
 #include <stdint.h>
 
 typedef uint8_t u8;
-typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-typedef int8_t s8;
-typedef int16_t s16;
 typedef int32_t s32;
 typedef int64_t s64;
 
-typedef float f32;
 typedef double f64;
 
 // the number of elements of an array whose size is known where it is used

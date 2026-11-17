@@ -16,35 +16,8 @@
 #include "../parameters/options.h"
 #include "../parameters/parameters.h"
 
-// the orientation in the output, as NicheMapR's POSTURE: 1 normal to the sun, 2 parallel, 0 in between
-static f64 posture_code(Orientation orientation)
-{
-    switch (orientation)
-    {
-        case Orientation_average:
-        {
-            return 0.0;
-        }
-        case Orientation_normal_to_sun:
-        {
-            return 1.0;
-        }
-        case Orientation_parallel_to_sun:
-        {
-            return 2.0;
-        }
-        case Orientation_count:
-        {
-            assert(false && "not an orientation");
-            break;
-        }
-    }
-    return 0.0;
-}
-
 struct BodyGeometry
 {
-    Orientation orientation;
     f64 volume_m3;               // m3 (standard mass / body density)
     f64 total_area_m2;           // A_s + A_v, m2
     f64 contact_area_m2;         // A_v, touching the substrate, m2
@@ -66,10 +39,11 @@ struct BodyGeometry
 // Fails when a body state does not fit the body: exposed area > 0, exposed + contact <= total,
 // silhouette <= half the visible area (a line of sight crosses the surface at least twice).
 static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,
-                                          Orientation orientation, const BodyState *state);
+                                          const BodyState *state);
 
-// Silhouette receiving the direct beam, m2 (Tracy Eq. 11 at the zenith for silhouette = zenith).
+// Silhouette receiving the direct beam in an orientation, m2 (Tracy Eq. 11 at the zenith for
+// silhouette = zenith).
 static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
-                           f64 zenith_deg);
+                           Orientation orientation, f64 zenith_deg);
 
 #endif

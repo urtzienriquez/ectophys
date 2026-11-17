@@ -29,19 +29,23 @@ struct Animal
     u64 body_state_count;
     u64 pressed_body_state;
     Posture default_posture; // the orientation and body_state of the parameters
-    // per body state: its physiological values in the parameters, and a geometry per orientation
-    Parameters state_parameters[max_body_states];                 // [state]
-    BodyGeometry geometries[max_body_states * Orientation_count]; // [state * Orientation_count + orientation]
-    f64 standard_mass_kg;                                         // W
-    bool has_shell;                                               // thermal_layers = core_shell
-    bool has_limbs;                                               // appendages = limbs
+    // per body state: its physiological values in the parameters, and its geometry (the orientation
+    // matters only to the silhouette, silhouette_area)
+    Parameters state_parameters[max_body_states]; // [state]
+    BodyGeometry geometries[max_body_states];     // [state]
+    f64 standard_mass_kg;                         // W
+    bool has_shell;                               // thermal_layers = core_shell
+    bool has_limbs;                               // appendages = limbs
 };
 
-static Animal make_animal(const Parameters *pars, f64 standard_mass_g);
+static Animal make_animal(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g); // opts: prepared
 static void set_standard_mass(Animal *animal, f64 standard_mass_g);
 static const BodyGeometry *geometry(const Animal *animal, const Posture *posture);
 static const Parameters *parameters_in(const Animal *animal, const Posture *posture);
-// same orientation, and the body state of the same name, else the usual one
-static Posture posture_like(const Animal *animal, const Posture *posture, const Animal *other);
+// The posture of animal after other's (a stage or period changed the animal): with behaviour the same
+// orientation and the body state of the same name, else the usual one; *forced when, with behaviour,
+// animal has not that body state (a change of the row)
+static Posture posture_after(const Animal *animal, const Animal *other, const Posture *posture, bool with_behaviour,
+                             bool *forced);
 
 #endif

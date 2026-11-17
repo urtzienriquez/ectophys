@@ -125,8 +125,8 @@ __attribute__((always_inline)) inline SkinBalance evaluate_skin_balance(const Sk
         evaporation(&inputs->evaporation, temperature_skin_C, balance.convection.mass_transfer_coefficient_m_s);
     balance.humidity_skin_percent = skin_evaporation.humidity_skin_percent;
     balance.eyes_kg_s = skin_evaporation.eyes_kg_s;
-    balance.evaporation_kg_s = skin_evaporation.evaporation_kg_s;
-    balance.evaporation_W = skin_evaporation.evaporation_W;
+    balance.evaporation_kg_s = skin_evaporation.skin_kg_s;
+    balance.evaporation_W = skin_evaporation.latent_heat_W;
     // h_w A_w (T_w - T_s)
     balance.water_to_skin_W = inputs->in_water ? water_conductance_W_K(inputs, temperature_skin_C) *
                                                      (inputs->temperature_water_C - temperature_skin_C)
@@ -177,7 +177,7 @@ static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const Ski
         kept->temperature_skin_C = NAN;
     }
     SkinResidual residual = {inputs, recent, 0};
-    // T_s within 30 C of the core, air and substrate temperatures (widened if not)
+    // T_s within 30 C of the core, air, substrate and (in water) water temperatures (widened if not)
     const TemperatureRange range =
         temperature_range(inputs->temperature_core_C, inputs->temperature_air_C, inputs->temperature_substrate_C,
                           inputs->in_water ? inputs->temperature_water_C : inputs->temperature_core_C, 30.0);
@@ -190,12 +190,23 @@ static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const Ski
                                                 lower, upper, 1.0e-9, &slope)
                              : find_root_secant(skin_residual, &residual, inputs->temperature_core_C, slope, 1.0, lower,
                                                 upper, 1.0e-9, &slope);
+    // a root where the residual rises with T_s is an unstable equilibrium (between two others: free
+    // convection's cusp at T_s = T_a, in near still air): the stable one on the core's side
+    f64 stable_root = root;
+    // (the secant's slope, or, where it ended by bracketing, without one, the residual just above)
+    if (isnan(slope) ? skin_residual(&residual, root + 1.0e-6) > 0.0 : slope > 0.0)
+    {
+        stable_root = inputs->temperature_core_C > root
+                          ? find_root(skin_residual, &residual, root + 1.0e-6, upper, 1.0e-9)
+                          : find_root(skin_residual, &residual, lower, root - 1.0e-6, 1.0e-9);
+        slope = NAN; // of the unstable root: no guess for the next solution
+    }
     SkinBalance result; // not = {}: set below
     bool found = false;
     for (u64 kept_index = 0; kept_index < array_count(recent); ++kept_index)
     {
         const SkinBalance *kept = &recent[kept_index];
-        if (kept->temperature_skin_C == root)
+        if (kept->temperature_skin_C == stable_root)
         {
             result = *kept;
             found = true;
@@ -203,7 +214,7 @@ static SkinBalance solve_skin_balance(const SkinBalanceInputs *inputs, const Ski
     }
     if (!found)
     {
-        result = evaluate_skin_balance(inputs, root);
+        result = evaluate_skin_balance(inputs, stable_root);
     }
     result.residual_slope_W_K = slope;
     return result;

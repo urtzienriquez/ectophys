@@ -9,14 +9,9 @@ struct Composition
 {
     f64 n[4];
 };
-static Composition composition(const Numbers *indices, const char *name)
+static Composition composition(const Numbers *indices) // 4 values (prepare_parameters)
 {
-    Composition result = {}; // zero stub, usable by the mass balance
-    if (indices->count != 4)
-    {
-        fail("%s needs 4 values: the indices of C, H, O and N", name);
-        return result;
-    }
+    Composition result = {};
     memcpy(result.n, indices->values, sizeof(result.n));
     return result;
 }
@@ -36,7 +31,8 @@ static f64 enthalpy(const Composition *compound)
            (4.3284 * compound->n[0] + 1.0994 * compound->n[1] - 2.0915 * compound->n[2] - 0.1510 * compound->n[3]);
 }
 
-// w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol)
+// w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol): the whole numbers of DEBtool (and of NicheMapR),
+// part of the Add-my-Pet formulation, not IUPAC's atomic weights
 static f64 molar_mass(const Composition *compound)
 {
     return 12.0 * compound->n[0] + 1.0 * compound->n[1] + 16.0 * compound->n[2] + 14.0 * compound->n[3];
@@ -109,11 +105,11 @@ static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
 static MassBalance make_mass_balance(const Parameters *pars)
 {
     MassBalance balance = {};
-    Composition food = composition(&pars->deb_n_X, "deb_n_X");
-    Composition structure = composition(&pars->deb_n_V, "deb_n_V");
-    Composition reserve = composition(&pars->deb_n_E, "deb_n_E");
-    Composition faeces = composition(&pars->deb_n_P, "deb_n_P");
-    const Composition waste = composition(&pars->deb_n_N, "deb_n_N");
+    Composition food = composition(&pars->deb_n_X);
+    Composition structure = composition(&pars->deb_n_V);
+    Composition reserve = composition(&pars->deb_n_E);
+    Composition faeces = composition(&pars->deb_n_P);
+    const Composition waste = composition(&pars->deb_n_N);
     if (pars->deb_hydrogen_from_potential)
     {
         hydrogen_from_potential(&food, pars->deb_mu_X);
@@ -122,11 +118,11 @@ static MassBalance make_mass_balance(const Parameters *pars)
         hydrogen_from_potential(&faeces, pars->deb_mu_P);
     }
     balance.molar_mass_food = molar_mass(&food);
-    balance.molar_mass_structure = molar_mass(&structure);
+    const f64 molar_mass_structure = molar_mass(&structure);
     balance.molar_mass_reserve = molar_mass(&reserve);
     balance.molar_mass_faeces = molar_mass(&faeces);
     balance.molar_mass_nitrogen_waste = molar_mass(&waste);
-    balance.structure_mol_cm3 = pars->deb_d_V / balance.molar_mass_structure;
+    balance.structure_mol_cm3 = pars->deb_d_V / molar_mass_structure;
     balance.structure_energy_J_cm3 = pars->deb_mu_V * balance.structure_mol_cm3;
 
     balance.potential_food_J_mol = pars->deb_mu_X;

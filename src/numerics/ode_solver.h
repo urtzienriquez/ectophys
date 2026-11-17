@@ -40,7 +40,7 @@ struct SolverOptions
     f64 initial_step;
     f64 max_step;
     f64 min_step;
-    f64 time_tolerance; // times closer than this are the same
+    f64 time_tolerance_s; // times closer than this are the same
     s64 max_step_count;
     // rosenbrock: the states the rates depend on (Jacobian columns computed); the others only
     // accumulate (zero columns). None: every state.
@@ -87,7 +87,7 @@ struct OdeIntegrator
     f64 step;         // asked by the error control; not reduced by a step shortened to a target
     bool new_state;   // new (construction, set_state, event): check the stop condition
     bool needs_start; // base-point data must be (re)computed
-    // cost: steps, derivative evaluations, Rosenbrock steps, method switches (automatic)
+    // cost: steps, derivative evaluations, Rosenbrock steps
     s64 accepted_steps, rejected_steps, evaluations;
     s64 rosenbrock_steps;
     // automatic: stiffness-test counters (ode_solver.cpp)
@@ -97,14 +97,13 @@ struct OdeIntegrator
     f64 rates[max_ode_states], stage[max_ode_states], trial[max_ode_states], error[max_ode_states];
     f64 k[7][max_ode_states]; // k_1 ... k_7
     // rosenbrock: coupled state indices, Jacobian J (rows: states; columns: coupled states), df/dt,
-    // and I / (gamma h) - J factorised for h_factorised
+    // and I / (gamma h) - J factorised for step_factorised
     u64 coupled[max_ode_states];
     u64 coupled_count;
     bool is_coupled[max_ode_states];
     f64 jacobian[max_ode_states * max_ode_states], time_rate[max_ode_states];
     LuFactors implicit_matrix;
     f64 step_factorised;
-    f64 step_time_rate; // step size df/dt was computed for
 };
 
 static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFunction *stop_condition, void *data,
@@ -116,6 +115,9 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
 static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time);
 // Replaces the state at the current time; the step size is kept.
 static void set_state(OdeIntegrator *integrator, const f64 *state);
+// The derivatives changed at the current state (the place, the inputs): the steps start again
+// from it, as after set_state.
+static void derivatives_changed(OdeIntegrator *integrator);
 // Restarts the step-size control from the initial step (when the dynamics change).
 static void restart_step(OdeIntegrator *integrator);
 

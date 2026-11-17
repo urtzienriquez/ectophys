@@ -28,6 +28,7 @@ enum DebPower : u32
     DebPower_maturity_maintenance,
     DebPower_growth,
     DebPower_allocation,
+    DebPower_recycling,
     DebPower_count
 };
 
@@ -47,39 +48,19 @@ static StateWithBatch state_with_batch(const f64 *integrated)
 // physiological days; the fastest rate, v / L, is of the order of days even for a hatchling
 const f64 max_step_d = 1.0 / 24.0;
 
-static void check_positive(f64 value, const char *name)
-{
-    if (!(value > 0.0))
-    {
-        fail("%s must be positive", name);
-    }
-}
+// NicheMapR's meal rate, {p_Xm} = 10 {p_Am} / kappa_X (the default of deb_p_Xm)
+const f64 meal_rate_per_mean_maximum = 10.0;
 
-static void check_fraction(f64 value, const char *name)
-{
-    if (!(value > 0.0 && value < 1.0))
-    {
-        fail("%s must be between 0 and 1", name);
-    }
-}
-
-// DEB covariation rules (Kooijman 2010, section 8.2), zoom factor z: {p_Am}, {p_Xm} times z;
-// maturity levels times z^3; a given E_0 times z^4; intensive parameters unchanged
+// DEB covariation rules (Kooijman 2010, section 8.2), zoom factor z: {p_Am} and {p_Xm} times z (K too,
+// in functional_response: each stage's own); maturity levels times z^3; a given E_0 times z^4;
+// intensive parameters unchanged
 static Parameters zoomed(const Parameters *given)
 {
-    if (given->deb_zoom == 1.0)
-    {
-        return *given;
-    }
-    if (!(given->deb_zoom > 0.0) || !isfinite(given->deb_zoom))
-    {
-        fail("deb_zoom must be positive");
-        return {};
-    }
     Parameters pars = *given;
     const f64 z = given->deb_zoom, z3 = z * z * z;
     pars.deb_p_Am *= z;
-    pars.deb_p_Xm *= z;
+    pars.deb_p_Xm =
+        given->deb_p_Xm > 0.0 ? given->deb_p_Xm * z : meal_rate_per_mean_maximum * pars.deb_p_Am / pars.deb_kap_X;
     pars.deb_E_Hb *= z3;
     pars.deb_E_Hj *= z3;
     pars.deb_E_Hc *= z3;
@@ -96,7 +77,7 @@ struct DebRates
     bool buffer_exhausted; // the batch drew the buffer's gain alone
 };
 
-static Allocation allocation(const EnergyBudget *budget, f64 maturity_J, f64 temperature_C)
+static AllocationRule make_allocation_rule(const EnergyBudget *budget, f64 maturity_J, f64 temperature_C)
 {
     const Parameters *pars = &budget->parameters;
     if (budget->model == DebModel_std || maturity_J < pars->deb_E_Hb || maturity_J >= pars->deb_E_Hj)
@@ -104,7 +85,7 @@ static Allocation allocation(const EnergyBudget *budget, f64 maturity_J, f64 tem
         return budget->standard;
     }
     // romoli, from birth (Gosner 25) to the end of the climax (46)
-    Allocation allocation_rule = budget->standard;
+    AllocationRule allocation_rule = budget->standard;
     allocation_rule.climax = maturity_J >= pars->deb_E_Hc;
     if (pars->deb_b_N != 0.0)
     {
@@ -118,8 +99,11 @@ static Allocation allocation(const EnergyBudget *budget, f64 maturity_J, f64 tem
     return allocation_rule;
 }
 
+// step_d: the length of the step the rates are for, over which a buffer pays at most what it holds
+// (0: the rates of a moment, not capped)
 static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 assimilation_J_d, DebStage stage,
-                                f64 correction, const Allocation *allocation_rule, const BatchFilling *filling)
+                                f64 correction, const AllocationRule *allocation_rule, const BatchFilling *filling,
+                                f64 step_d)
 {
     const Parameters *pars = &budget->parameters;
     // an embryo does not heat itself: no {p_T} or L_T before birth (DEBtool's get_lb)
@@ -142,7 +126,7 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     const f64 growth = kappa * mobilisation - somatic;
     const f64 allocation = (1.0 - kappa) * mobilisation - maturity_maintenance;
     rates.d[DebVariable_reserve] = assimilation_J_d - mobilisation;
-    f64 from_buffer = 0.0, burnt = 0.0; // paid from E_R or by burning structure
+    f64 burnt = 0.0; // paid by burning structure
     if (allocation_rule->climax)
     {
         // romoli climax (Romoli et al. Eqs. 1-4), p_G = kappa p_C - p_S:
@@ -150,7 +134,8 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
         //   dE/dt = -p_C + kappa_V [E_G] p_L,  dV/dt = p_G / [E_G] - p_L
         const f64 recycled =
             (reserve * growth / pars->deb_E_G + l3 * mobilisation) / (reserve + pars->deb_E_G * pars->deb_kap_V * l3);
-        rates.d[DebVariable_reserve] += pars->deb_kap_V * pars->deb_E_G * recycled;
+        rates.power[DebPower_recycling] = pars->deb_kap_V * pars->deb_E_G * recycled;
+        rates.d[DebVariable_reserve] += rates.power[DebPower_recycling];
         rates.d[DebVariable_length] = length > 0.0 ? (growth / pars->deb_E_G - recycled) / (3.0 * l2) : 0.0;
         if (growth > 0.0)
         {
@@ -164,37 +149,40 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
             (kappa * mobilisation_per_l2 - pars->deb_p_M * length - heating_J_cm2_d) / (3.0 * pars->deb_E_G);
         rates.power[DebPower_growth] = growth;
     }
-    else if (adult && (y[DebVariable_reproduction] > 0.0 || y[DebVariable_batch] > 0.0))
+    else if (!adult)
     {
-        from_buffer = -growth;
+        burnt = -growth; // shrinking (an adult pays from its buffers first, below)
     }
-    else
-    {
-        burnt = -growth;
-    }
+    f64 unpaid_maturity_maintenance = 0.0;
     if (adult)
     {
-        // deficits paid from the reproduction buffer, then from the batch buffer
-        const bool buffer = y[DebVariable_reproduction] > 0.0, batch = y[DebVariable_batch] > 0.0;
-        const DebVariable paying = buffer || !batch ? DebVariable_reproduction : DebVariable_batch;
-        if (allocation < 0.0 && !buffer && !batch)
+        // deficits paid from the reproduction buffer, then from the batch buffer, each at most what it
+        // holds over the step; somatic maintenance first (it has priority); what the buffers cannot pay
+        // of somatic maintenance is burnt from structure (shrinking), of maturity maintenance is not paid:
+        // it is facultative, and shrinking pays somatic maintenance only (Kooijman 2010, sections
+        // 2.5.3 and 4.1.4; paid from structure, it would shrink the animal faster as p_C falls with L)
+        const DebVariable buffers[] = {DebVariable_reproduction, DebVariable_batch};
+        f64 somatic_deficit = growth < 0.0 ? -growth : 0.0;
+        f64 maturity_deficit = allocation < 0.0 ? -allocation : 0.0;
+        for (u64 i = 0; i < array_count(buffers); ++i)
         {
-            burnt -= allocation;
+            const DebVariable paying = buffers[i];
+            const f64 held_J = maximum(y[paying], 0.0);
+            f64 available_J_d = held_J <= 0.0 ? 0.0 : step_d > 0.0 ? held_J / step_d : INFINITY;
+            const f64 somatic_paid = minimum(somatic_deficit, available_J_d);
+            available_J_d -= somatic_paid;
+            const f64 maturity_paid = minimum(maturity_deficit, available_J_d);
+            somatic_deficit -= somatic_paid;
+            maturity_deficit -= maturity_paid;
+            rates.d[paying] -= somatic_paid + maturity_paid;
         }
-        else if (allocation >= 0.0)
+        burnt += somatic_deficit;
+        unpaid_maturity_maintenance = maturity_deficit;
+        if (allocation >= 0.0)
         {
             // dE_R/dt = kappa_R p_R; (1 - kappa_R) p_R is dissipated
-            rates.d[DebVariable_reproduction] = pars->deb_kap_R * allocation;
+            rates.d[DebVariable_reproduction] += pars->deb_kap_R * allocation;
         }
-        f64 deficit = from_buffer + (allocation < 0.0 && (buffer || batch) ? -allocation : 0.0);
-        // a buffer pays at most what it holds over the step; the rest of the deficit is burnt
-        // from structure, as when it is empty
-        if (filling->step_d > 0.0 && deficit > y[paying] / filling->step_d)
-        {
-            burnt += deficit - y[paying] / filling->step_d;
-            deficit = y[paying] / filling->step_d;
-        }
-        rates.d[paying] -= deficit;
         if (filling->on)
         {
             const BatchInputs inputs = {kappa,
@@ -207,14 +195,13 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
                                         y[DebVariable_reproduction],
                                         allocation,
                                         filling->season_fraction,
-                                        filling->step_d};
+                                        step_d};
             const BatchDraw draw = batch_draw(&budget->reproduction, &inputs);
             // the draw leaves the reproduction buffer at least empty over the step
             const f64 left_J =
-                y[DebVariable_reproduction] + filling->step_d * (rates.d[DebVariable_reproduction] - draw.rate_J_d);
-            const f64 draw_J_d = filling->step_d > 0.0 && left_J < 0.0
-                                     ? maximum(draw.rate_J_d + left_J / filling->step_d, 0.0)
-                                     : draw.rate_J_d;
+                y[DebVariable_reproduction] + step_d * (rates.d[DebVariable_reproduction] - draw.rate_J_d);
+            const f64 draw_J_d =
+                step_d > 0.0 && left_J < 0.0 ? maximum(draw.rate_J_d + left_J / step_d, 0.0) : draw.rate_J_d;
             rates.d[DebVariable_reproduction] -= draw_J_d;
             rates.d[DebVariable_batch] += draw_J_d;
             rates.buffer_exhausted = draw.buffer_exhausted || draw_J_d < draw.rate_J_d;
@@ -229,8 +216,10 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
         // an adult can grow and burn structure in the same step
         rates.d[DebVariable_length] += -burnt / (budget->mass_balance.structure_energy_J_cm3 * 3.0 * l2);
     }
-    // Eq. 6.2 in physiological time (energy_budget.h), r = 3 (dL/dt) / L
-    if (stage >= DebStage_juvenile && length > 0.0)
+    // Eq. 6.2 in physiological time (energy_budget.h), r = 3 (dL/dt) / L, from fertilisation: from
+    // L = 1e-4 L_m, where DEBtool's egg starts its q, h and S (get_tm; below it v / L - r is the
+    // difference of two terms that grow without bound)
+    if (length > 1.0e-4 * budget->standard.length_max_cm)
     {
         const f64 c = maximum(correction, 1.0e-12);
         const f64 specific_growth = 3.0 * rates.d[DebVariable_length] / length;
@@ -246,63 +235,174 @@ static DebRates deb_derivatives(const EnergyBudget *budget, const f64 *y, f64 as
     }
     rates.power[DebPower_mobilisation] = mobilisation;
     rates.power[DebPower_somatic] = somatic;
-    rates.power[DebPower_maturity_maintenance] = maturity_maintenance;
-    rates.power[DebPower_allocation] = allocation;
+    // as paid: p_C = p_S + p_G + p_J + allocation still holds while growing
+    rates.power[DebPower_maturity_maintenance] = maturity_maintenance - unpaid_maturity_maintenance;
+    rates.power[DebPower_allocation] = allocation + unpaid_maturity_maintenance;
     return rates;
 }
 
-// Mean p_A (J/d) over tau physiological days; updates the stomach.
+// {p_Am} f L^2 (J/d), what the food eaten while foraging gives the reserve (Eq. 2.3; p_A without a stomach)
+static f64 assimilation_of_food_eaten_J_d(const Parameters *pars, f64 length_cm, bool foraging, f64 food_f)
+{
+    const f64 surface_cm2 = length_cm * length_cm;
+    return foraging ? pars->deb_p_Am * food_f * surface_cm2 : 0.0;
+}
+
+// The food eaten while foraging (J/d): without a stomach {p_Am} f L^2 / kappa_X (p_A = kappa_X p_X);
+// into a stomach, at the meal rate {p_Xm} f L^2
+static f64 ingestion_J_d(const EnergyBudget *budget, f64 length_cm, bool foraging, f64 food_f)
+{
+    const Parameters *pars = &budget->parameters;
+    if (budget->feeding == Feeding_direct)
+    {
+        return assimilation_of_food_eaten_J_d(pars, length_cm, foraging, food_f) / pars->deb_kap_X;
+    }
+    const f64 surface_cm2 = length_cm * length_cm;
+    return foraging ? pars->deb_p_Xm * food_f * surface_cm2 : 0.0;
+}
+
+// [E_sm] L^3 (J), the stomach's capacity
+static f64 stomach_capacity_J(const Parameters *pars, f64 length_cm)
+{
+    return pars->deb_E_sm * length_cm * length_cm * length_cm;
+}
+
+// t_s = [E_sm] L kappa_X / {p_Am} (d), the mean time food stays in the stomach (Kooijman 2010, section 7.3.1)
+static f64 stomach_residence_d(const Parameters *pars, f64 length_cm)
+{
+    return pars->deb_E_sm * length_cm * pars->deb_kap_X / pars->deb_p_Am;
+}
+
+// The food entering the stomach (J/d): the meal rate below its capacity; a full stomach takes in only
+// what it empties, an overfull one (the animal shrank) nothing
+static f64 stomach_intake_J_d(const Parameters *pars, const DebState *state, f64 ingestion_J_d)
+{
+    const f64 capacity_J = stomach_capacity_J(pars, state->length_cm);
+    if (state->stomach_J < capacity_J)
+    {
+        return ingestion_J_d;
+    }
+    return state->stomach_J > capacity_J
+               ? 0.0
+               : minimum(ingestion_J_d, capacity_J / stomach_residence_d(pars, state->length_cm));
+}
+
+// The stomach's content after t days, from content_J tending to tended_J (dE_s/dt = (E_s* - E_s) / t_s)
+static f64 stomach_after(f64 content_J, f64 tended_J, f64 t_d, f64 residence_d)
+{
+    return tended_J + (content_J - tended_J) * exp(-t_d / residence_d);
+}
+
+// Feeding in meals (energy_budget.h): satiated at del_s1 of the stomach's capacity, hungry again below del_s0.
+static void update_satiation(const Parameters *pars, DebState *state, f64 fullness)
+{
+    state->satiated = state->satiated ? fullness >= pars->deb_del_s0 : fullness >= pars->deb_del_s1;
+}
+
+// The book's stomach (feeding = stomach) after tau days from content_J; eaten_J the food eaten.
+// dE_s/dt = {p_Xm} f L^2 - E_s / t_s (energy_budget.h), exactly, in phases: the content tends to
+// E_s* = t_s {p_Xm} f L^2, but stays at most at the capacity (stomach_intake_J_d)
+static f64 book_stomach_after(const Parameters *pars, f64 length_cm, f64 content_J, f64 ingestion, f64 tau,
+                              f64 *eaten_J)
+{
+    const f64 residence_d = stomach_residence_d(pars, length_cm);
+    const f64 capacity_J = stomach_capacity_J(pars, length_cm);
+    const f64 content_tended_to_J = ingestion * residence_d;
+    f64 time_left_d = tau;
+    *eaten_J = 0.0;
+    if (content_J > capacity_J) // overfull: it only empties, until it is back at its capacity
+    {
+        const f64 emptying_d = residence_d * log(content_J / capacity_J);
+        content_J = emptying_d < time_left_d ? capacity_J : stomach_after(content_J, 0.0, time_left_d, residence_d);
+        time_left_d = maximum(time_left_d - emptying_d, 0.0);
+    }
+    if (content_tended_to_J > capacity_J && time_left_d > 0.0) // a meal fills it, then it eats what it empties
+    {
+        const f64 filling_d = residence_d * log((content_tended_to_J - content_J) / (content_tended_to_J - capacity_J));
+        if (filling_d < time_left_d)
+        {
+            *eaten_J += ingestion * filling_d + capacity_J / residence_d * (time_left_d - filling_d);
+            return capacity_J;
+        }
+    }
+    if (time_left_d > 0.0)
+    {
+        *eaten_J += ingestion * time_left_d;
+        content_J = stomach_after(content_J, content_tended_to_J, time_left_d, residence_d);
+    }
+    return content_J;
+}
+
+// NicheMapR's stomach (feeding = stomach_nichemapr) after tau days from content_J; eaten_J the food
+// eaten. It empties at the full rate {p_Am} L^2 / kappa_X while it holds food, so the content changes
+// at ingestion - emptying until full (it then eats what it empties) or empty (it empties what it eats);
+// overfull (the animal shrank), it only empties until it is back at its capacity (stomach_intake_J_d).
+// NicheMapR's stomach empties at the full rate {p_Am} L^2 / kappa_X while it holds food (J/d)
+static f64 nichemapr_emptying_J_d(const Parameters *pars, f64 length_cm)
+{
+    return pars->deb_p_Am * length_cm * length_cm / pars->deb_kap_X;
+}
+
+static f64 nichemapr_stomach_after(const Parameters *pars, f64 length_cm, f64 content_J, f64 ingestion, f64 tau,
+                                   f64 *eaten_J)
+{
+    const f64 emptying = nichemapr_emptying_J_d(pars, length_cm);
+    const f64 capacity_J = stomach_capacity_J(pars, length_cm);
+    f64 time_left_d = tau;
+    if (content_J > capacity_J)
+    {
+        const f64 back_d = (content_J - capacity_J) / emptying;
+        if (back_d >= time_left_d)
+        {
+            *eaten_J = 0.0;
+            return content_J - emptying * time_left_d;
+        }
+        content_J = capacity_J;
+        time_left_d -= back_d;
+    }
+    const f64 net = ingestion - emptying;
+    const f64 limit_J = net > 0.0 ? capacity_J : 0.0;
+    const f64 to_limit_d = net != 0.0 ? (limit_J - content_J) / net : INFINITY;
+    if (to_limit_d >= time_left_d)
+    {
+        *eaten_J = ingestion * time_left_d;
+        return content_J + net * time_left_d;
+    }
+    *eaten_J = ingestion * to_limit_d + minimum(ingestion, emptying) * (time_left_d - to_limit_d);
+    return limit_J;
+}
+
+// Mean p_A (J/d) over tau physiological days, with L as at the start; updates the stomach and satiation.
 static f64 assimilation_and_stomach(const EnergyBudget *budget, DebState *state, f64 tau, bool foraging, f64 food_f,
                                     f64 *eaten_J)
 {
     const Parameters *pars = &budget->parameters;
-    const f64 l2 = state->length_cm * state->length_cm;
-    if (!pars->deb_gut)
-    {
-        // Eq. 2.3: p_A = {p_Am} f L^2
-        const f64 assimilation = (foraging ? pars->deb_p_Am * food_f * l2 : 0.0);
-        *eaten_J = assimilation / pars->deb_kap_X * tau;
-        return assimilation;
-    }
-    // ingestion I, processing D, capacity [E_sm] L^3: the content changes at I - D until full
-    // (eats only what is processed) or empty (processes what is eaten)
-    const f64 ingestion = (foraging ? pars->deb_p_Xm * food_f * l2 : 0.0);
-    const f64 processing = pars->deb_p_Am * l2 / pars->deb_kap_X;
-    const f64 capacity = pars->deb_E_sm * l2 * state->length_cm;
-    const f64 content = minimum(maximum(state->stomach_J, 0.0), capacity);
-    const f64 net = ingestion - processing;
-    f64 processed;
-    if (net >= 0.0)
-    {
-        processed = processing * tau;
-        const f64 to_full = net > 0.0 ? (capacity - content) / net : tau;
-        if (to_full < tau)
-        {
-            *eaten_J = ingestion * to_full + processing * (tau - to_full);
-            state->stomach_J = capacity;
-        }
-        else
-        {
-            *eaten_J = ingestion * tau;
-            state->stomach_J = content + net * tau;
-        }
-    }
-    else
+    const f64 ingestion = ingestion_J_d(budget, state->length_cm, foraging, food_f);
+    if (budget->feeding == Feeding_direct)
     {
         *eaten_J = ingestion * tau;
-        const f64 to_empty = content / -net;
-        if (to_empty < tau)
-        {
-            processed = processing * to_empty + ingestion * (tau - to_empty);
-            state->stomach_J = 0.0;
-        }
-        else
-        {
-            processed = processing * tau;
-            state->stomach_J = content + net * tau;
-        }
+        return assimilation_of_food_eaten_J_d(pars, state->length_cm, foraging, food_f);
     }
-    return pars->deb_kap_X * processed / tau;
+    const f64 content_before_J = state->stomach_J;
+    state->stomach_J = budget->feeding == Feeding_stomach_nichemapr
+                           ? nichemapr_stomach_after(pars, state->length_cm, content_before_J, ingestion, tau, eaten_J)
+                           : book_stomach_after(pars, state->length_cm, content_before_J, ingestion, tau, eaten_J);
+    update_satiation(pars, state, state->stomach_J / stomach_capacity_J(pars, state->length_cm));
+    const f64 emptied_J = *eaten_J - (state->stomach_J - content_before_J);
+    return pars->deb_kap_X * emptied_J / tau;
+}
+
+// p_A at a moment (J/d), kappa_X times the food leaving the stomach: the book's in proportion to its
+// content; NicheMapR's at the full rate while it holds food, and when empty what is eaten
+static f64 stomach_assimilation_J_d(const EnergyBudget *budget, const DebState *state, f64 intake_J_d)
+{
+    const Parameters *pars = &budget->parameters;
+    if (budget->feeding != Feeding_stomach_nichemapr)
+    {
+        return pars->deb_kap_X * state->stomach_J / stomach_residence_d(pars, state->length_cm);
+    }
+    const f64 full_rate = nichemapr_emptying_J_d(pars, state->length_cm);
+    return pars->deb_kap_X * (state->stomach_J > 0.0 ? full_rate : minimum(intake_J_d, full_rate));
 }
 
 // What deb_derivatives is given, held over a Runge-Kutta step (p_A constant over it).
@@ -311,7 +411,7 @@ struct DebStepInputs
     f64 assimilation;
     DebStage stage;
     f64 correction;
-    const Allocation *allocation_rule;
+    const AllocationRule *allocation_rule;
     const BatchFilling *filling;
 };
 
@@ -321,25 +421,25 @@ static DebRates runge_kutta_step(const EnergyBudget *budget, const DebStepInputs
 {
     f64 stage_y[DebVariable_count];
     const DebRates k1 =
-        deb_derivatives(budget, y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+        deb_derivatives(budget, y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling, h);
     for (u64 i = 0; i < DebVariable_count; ++i)
     {
         stage_y[i] = y[i] + 0.5 * h * k1.d[i];
     }
-    const DebRates k2 =
-        deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    const DebRates k2 = deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction,
+                                        in->allocation_rule, in->filling, h);
     for (u64 i = 0; i < DebVariable_count; ++i)
     {
         stage_y[i] = y[i] + 0.5 * h * k2.d[i];
     }
-    const DebRates k3 =
-        deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    const DebRates k3 = deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction,
+                                        in->allocation_rule, in->filling, h);
     for (u64 i = 0; i < DebVariable_count; ++i)
     {
         stage_y[i] = y[i] + h * k3.d[i];
     }
-    const DebRates k4 =
-        deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction, in->allocation_rule, in->filling);
+    const DebRates k4 = deb_derivatives(budget, stage_y, in->assimilation, in->stage, in->correction,
+                                        in->allocation_rule, in->filling, h);
     for (u64 i = 0; i < DebVariable_count; ++i)
     {
         y[i] += h / 6.0 * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
@@ -354,35 +454,50 @@ static DebRates runge_kutta_step(const EnergyBudget *budget, const DebStepInputs
     return k1;
 }
 
+// The state as the variables of the integration (DebVariable)
+static void variables_of_state(const DebState *state, f64 *y)
+{
+    const f64 variables[DebVariable_count] = {
+        state->reserve_J,           state->length_cm,    state->maturity_J, state->reproduction_J,
+        state->ageing_acceleration, state->hazard_per_d, state->survival,   state->batch_J};
+    memcpy(y, variables, sizeof(variables));
+}
+
 // The embryo of a pregnancy over tau physiological days of the mother (classical Runge-Kutta).
 static void develop_young(const EnergyBudget *budget, DebState *state, f64 tau)
 {
-    const s32 steps = maximum(1, (s32)(ceil(tau / max_step_d - 1.0e-9)));
-    const f64 h = tau / steps;
+    // one step: the mother's step, at most max_step_d (advance_energy_budget)
     const DebStepInputs embryo = {0.0, DebStage_embryo, 1.0, &budget->standard, &no_batch_filling};
-    for (s32 k = 0; k < steps; ++k)
-    {
-        f64 y[DebVariable_count] = {
-            state->young_reserve_J, state->young_length_cm, state->young_maturity_J, 0.0, 0.0, 0.0, 1.0, 0.0};
-        runge_kutta_step(budget, &embryo, h, y, 0);
-        state->young_reserve_J = maximum(y[DebVariable_reserve], 0.0);
-        state->young_length_cm = maximum(y[DebVariable_length], 0.0);
-        state->young_maturity_J = y[DebVariable_maturity];
-    }
+    f64 y[DebVariable_count] = {
+        state->young_reserve_J, state->young_length_cm, state->young_maturity_J, 0.0, 0.0, 0.0, 1.0, 0.0};
+    runge_kutta_step(budget, &embryo, tau, y, 0);
+    state->young_reserve_J = maximum(y[DebVariable_reserve], 0.0);
+    state->young_length_cm = maximum(y[DebVariable_length], 0.0);
+    state->young_maturity_J = y[DebVariable_maturity];
 }
 
-// the embryo, at T_ref without food (data: the EnergyBudget)
+// An egg developing to a maturity: birth (E_H^b), or a viviparous young's birth maturity.
+struct EggDevelopment
+{
+    const EnergyBudget *budget;
+    f64 maturity_J;
+};
+
+// the embryo, at T_ref without food (data: an EggDevelopment)
 static void embryo_rates(void *data, f64, const f64 *y, f64 *dydt)
 {
-    const EnergyBudget *budget = (const EnergyBudget *)data;
-    const DebRates rates =
-        deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard, &no_batch_filling);
+    const EnergyBudget *budget = ((const EggDevelopment *)data)->budget;
+    const DebRates rates = deb_derivatives(budget, state_with_batch(y).y, 0.0, DebStage_embryo, 1.0, &budget->standard,
+                                           &no_batch_filling, 0.0);
     memcpy(dydt, rates.d, integrated_variable_count * sizeof(f64));
 }
-static f64 unborn(void *data, const f64 *y)
+// what an egg has left before it stops: the maturity to reach, or its reserve (an egg that
+// cannot reach it stops when the reserve is gone, not after 1e5 days)
+static f64 egg_development_left(void *data, const f64 *y)
 {
-    const EnergyBudget *budget = (const EnergyBudget *)data;
-    return budget->parameters.deb_E_Hb - y[DebVariable_maturity];
+    const EggDevelopment *development = (const EggDevelopment *)data;
+    return minimum(development->maturity_J - y[DebVariable_maturity],
+                   y[DebVariable_reserve] - 1.0e-6 * development->budget->parameters.deb_E_Hb);
 }
 
 // The solver of the life before a run (the egg to birth, birth to puberty), in days at T_ref,
@@ -401,19 +516,27 @@ static SolverOptions development_solver_options(const f64 *absolute_tolerance)
     return options;
 }
 
-// An egg of reserve E_0 integrated to birth (Dormand-Prince): the state at birth in `born`;
-// false if it is never born.
-static bool integrate_egg(const EnergyBudget *budget, f64 egg_reserve_J, f64 *born)
+// An egg of reserve E_0 integrated to a maturity (Dormand-Prince): the state there in `reached`;
+// false if it never reaches it.
+static bool integrate_egg_to(const EnergyBudget *budget, f64 egg_reserve_J, f64 maturity_J, f64 *reached)
 {
     const f64 tolerance[integrated_variable_count] = {
-        1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * budget->parameters.deb_E_Hb, 1.0, 1.0, 1.0, 1.0};
+        1.0e-10 * egg_reserve_J, 1.0e-12, 1.0e-10 * budget->parameters.deb_E_Hb, 1.0, 1.0e-12, 1.0e-10, 1.0e-12};
     const SolverOptions options = development_solver_options(tolerance);
     const f64 egg[integrated_variable_count] = {egg_reserve_J, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
-    OdeIntegrator embryo =
-        make_ode_integrator(embryo_rates, unborn, (void *)budget, egg, integrated_variable_count, 0.0, &options);
-    const bool is_born = advance_to(&embryo, 1.0e5) == IntegrationOutcome_event && !failed();
-    memcpy(born, embryo.state, integrated_variable_count * sizeof(f64));
-    return is_born;
+    EggDevelopment development = {budget, maturity_J};
+    OdeIntegrator embryo = make_ode_integrator(embryo_rates, egg_development_left, &development, egg,
+                                               integrated_variable_count, 0.0, &options);
+    const bool reaches = advance_to(&embryo, 1.0e5) == IntegrationOutcome_event && !failed() &&
+                         embryo.state[DebVariable_maturity] >= maturity_J;
+    memcpy(reached, embryo.state, integrated_variable_count * sizeof(f64));
+    return reaches;
+}
+
+// An egg integrated to birth: the state at birth in `born`; false if it is never born.
+static bool integrate_egg(const EnergyBudget *budget, f64 egg_reserve_J, f64 *born)
+{
+    return integrate_egg_to(budget, egg_reserve_J, budget->parameters.deb_E_Hb, born);
 }
 
 // e at birth of an egg of reserve E_0, 0 if never born
@@ -428,19 +551,30 @@ static f64 reserve_density_at_birth(const EnergyBudget *budget, f64 egg_reserve_
            (budget->reserve_density_max * y[DebVariable_length] * y[DebVariable_length] * y[DebVariable_length]);
 }
 
+// The state at the end of a development integrated as y (egg or juvenile), at the maturity it reached
+static DebState developed_state(const f64 *y, f64 maturity_J)
+{
+    DebState state = default_deb_state();
+    state.reserve_J = y[DebVariable_reserve];
+    state.length_cm = y[DebVariable_length];
+    state.maturity_J = maturity_J;
+    state.ageing_acceleration = y[DebVariable_ageing]; // aged since fertilisation
+    state.hazard_per_d = y[DebVariable_hazard];
+    state.survival = y[DebVariable_survival];
+    return state;
+}
+
 static DebState born_from_egg(const EnergyBudget *budget)
 {
     f64 y[integrated_variable_count];
     if (!integrate_egg(budget, budget->egg_reserve_J, y))
     {
-        fail("DEB: the egg never reaches birth (deb_E_0 too small)");
+        // E_0 given is checked to reach birth; one found does, unless no egg is born at the food's f
+        fail("DEB: the egg never reaches birth: no egg reserve E_0 gives a reserve density at birth of the "
+             "food's f (deb_f, deb_X); the food is too poor for a run from the egg or birth");
         return {};
     }
-    DebState state = default_deb_state();
-    state.reserve_J = y[DebVariable_reserve];
-    state.length_cm = y[DebVariable_length];
-    state.maturity_J = budget->parameters.deb_E_Hb;
-    return state;
+    return developed_state(y, budget->parameters.deb_E_Hb);
 }
 
 struct Juvenile
@@ -452,14 +586,15 @@ static void juvenile_rates(void *data, f64, const f64 *y, f64 *dydt)
 {
     const Juvenile *juvenile = (const Juvenile *)data;
     // romoli: no food in the climax
-    const Allocation allocation_rule = allocation(juvenile->budget, y[DebVariable_maturity], juvenile->reference_C);
+    const AllocationRule allocation_rule =
+        make_allocation_rule(juvenile->budget, y[DebVariable_maturity], juvenile->reference_C);
     const f64 assimilation =
         allocation_rule.climax ? 0.0 : juvenile->assimilation_per_l2 * y[DebVariable_length] * y[DebVariable_length];
     const DebRates rates = deb_derivatives(juvenile->budget, state_with_batch(y).y, assimilation, DebStage_juvenile,
-                                           1.0, &allocation_rule, &no_batch_filling);
+                                           1.0, &allocation_rule, &no_batch_filling, 0.0);
     memcpy(dydt, rates.d, integrated_variable_count * sizeof(f64));
 }
-static f64 immature(void *data, const f64 *y)
+static f64 maturity_short_of_puberty(void *data, const f64 *y)
 {
     const Juvenile *juvenile = (const Juvenile *)data;
     return juvenile->budget->parameters.deb_E_Hp - y[DebVariable_maturity];
@@ -478,12 +613,12 @@ static DebState grown_to_puberty(const EnergyBudget *budget)
     const f64 reference_C = pars->deb_T_ref - celsius_to_kelvin(0.0);
     Juvenile juvenile_data = {budget, assimilation_per_l2, reference_C};
     const f64 tolerance[integrated_variable_count] = {
-        1.0e-10 * budget->egg_reserve_J, 1.0e-12, 1.0e-10 * pars->deb_E_Hp, 1.0, 1.0e-20, 1.0e-16, 1.0e-12};
+        1.0e-10 * budget->egg_reserve_J, 1.0e-12, 1.0e-10 * pars->deb_E_Hp, 1.0, 1.0e-12, 1.0e-10, 1.0e-12};
     const SolverOptions options = development_solver_options(tolerance);
-    const f64 born[integrated_variable_count] = {
-        birth.reserve_J, birth.length_cm, birth.maturity_J, 0.0, 0.0, 0.0, 1.0};
-    OdeIntegrator juvenile =
-        make_ode_integrator(juvenile_rates, immature, &juvenile_data, born, integrated_variable_count, 0.0, &options);
+    const f64 born[integrated_variable_count] = {birth.reserve_J,           birth.length_cm,    birth.maturity_J, 0.0,
+                                                 birth.ageing_acceleration, birth.hazard_per_d, birth.survival};
+    OdeIntegrator juvenile = make_ode_integrator(juvenile_rates, maturity_short_of_puberty, &juvenile_data, born,
+                                                 integrated_variable_count, 0.0, &options);
     if (advance_to(&juvenile, 1.0e6) != IntegrationOutcome_event)
     {
         fail("DEB: puberty is never reached at the food of deb_f and deb_X");
@@ -493,15 +628,7 @@ static DebState grown_to_puberty(const EnergyBudget *budget)
     {
         return {};
     }
-    const f64 *y = juvenile.state;
-    DebState state = default_deb_state();
-    state.reserve_J = y[DebVariable_reserve];
-    state.length_cm = y[DebVariable_length];
-    state.maturity_J = pars->deb_E_Hp;
-    state.ageing_acceleration = y[DebVariable_ageing];
-    state.hazard_per_d = y[DebVariable_hazard];
-    state.survival = y[DebVariable_survival];
-    return state;
+    return developed_state(juvenile.state, pars->deb_E_Hp);
 }
 
 // e at birth from an egg of reserve E_0, minus the target
@@ -513,93 +640,24 @@ struct EggExcess
 
 static f64 egg_excess(void *data, f64 egg_reserve_J)
 {
-    const EggExcess *egg_excess = (const EggExcess *)data;
-    return reserve_density_at_birth(egg_excess->budget, egg_reserve_J) - egg_excess->target;
+    const EggExcess *search = (const EggExcess *)data;
+    return reserve_density_at_birth(search->budget, egg_reserve_J) - search->target;
 }
 
-static EnergyBudget make_energy_budget(const Parameters *unzoomed)
+static EnergyBudget make_energy_budget(const Parameters *unzoomed, const ModelOptions *opts)
 {
     EnergyBudget budget = {};
     budget.parameters = zoomed(unzoomed);
     budget.mass_balance = make_mass_balance(&budget.parameters);
     const Parameters *pars = &budget.parameters;
-    check_positive(pars->deb_p_Am, "deb_p_Am");
-    check_positive(pars->deb_v, "deb_v");
-    check_positive(pars->deb_p_M, "deb_p_M");
-    check_positive(pars->deb_E_G, "deb_E_G");
-    check_positive(pars->deb_E_Hb, "deb_E_Hb");
-    check_positive(pars->deb_del_M, "deb_del_M");
-    check_fraction(pars->deb_kap, "deb_kap");
-    check_fraction(pars->deb_kap_X, "deb_kap_X");
-    if (!(pars->deb_kap_R > 0.0 && pars->deb_kap_R <= 1.0))
-    {
-        fail("deb_kap_R must be in (0, 1]");
-        return {};
-    }
-    if (!(pars->deb_E_Hp > pars->deb_E_Hb))
-    {
-        fail("deb_E_Hp must exceed deb_E_Hb");
-        return {};
-    }
-    // f > 1 is allowed (e.g. f = 1.29 in Romoli et al. 2025)
-    if (!(pars->deb_f >= 0.0 && isfinite(pars->deb_f)))
-    {
-        fail("deb_f must be at least 0 and finite");
-        return {};
-    }
-    if (!(pars->deb_X >= 0.0))
-    {
-        fail("deb_X (food density) must be at least 0 (inf = unlimited)");
-        return {};
-    }
-    if (!(pars->deb_K > 0.0))
-    {
-        fail("deb_K (half-saturation coefficient) must be positive");
-        return {};
-    }
+    // the parameters are prepared (prepare_parameters: ranges, choices, what goes together)
     budget.constant_food_f = functional_response(pars, pars->deb_X);
-    if (pars->deb_clutch_size < 1.0)
-    {
-        fail("deb_clutch_size must be at least 1");
-        return {};
-    }
-    budget.tempcorr_old = choose_option("deb_c_T", pars->deb_c_T, temperature_correction_names,
-                                        TemperatureCorrection_count, "") == TemperatureCorrection_tempcorr_old;
-    if (failed())
-    {
-        return {};
-    }
-    budget.ageing_death = (AgeingDeath)choose_option("deb_ageing_death", pars->deb_ageing_death, ageing_death_names,
-                                                     AgeingDeath_count, "");
-    if (failed())
-    {
-        return {};
-    }
-    budget.reproduction = make_reproduction_rules(pars);
-    // the setting deb: none (no budget) or a model
-    budget.model = (DebModel)choose_option("deb", pars->deb_model, deb_model_names, DebModel_count, "none, ");
-    if (failed())
-    {
-        return {};
-    }
-    if (budget.model == DebModel_romoli)
-    {
-        if (!(pars->deb_E_Hb < pars->deb_E_Hc && pars->deb_E_Hc < pars->deb_E_Hj && pars->deb_E_Hj < pars->deb_E_Hp))
-        {
-            fail("deb = romoli needs deb_E_Hb < deb_E_Hc < deb_E_Hj < deb_E_Hp");
-            return {};
-        }
-        if (!(pars->deb_kap_V > 0.0 && pars->deb_kap_V <= 1.0))
-        {
-            fail("deb_kap_V must be in (0, 1]");
-            return {};
-        }
-        if (!isfinite(pars->deb_b_N))
-        {
-            fail("deb_b_N must be finite");
-            return {};
-        }
-    }
+    budget.tempcorr_old = opts->temperature_correction == TemperatureCorrection_tempcorr_old;
+    budget.ageing_death = opts->ageing_death;
+    budget.start = opts->deb_start;
+    budget.reproduction = make_reproduction_rules(pars, opts);
+    budget.model = opts->deb;
+    budget.feeding = opts->feeding;
     budget.reserve_density_max = pars->deb_p_Am / pars->deb_v;
     budget.length_heating_cm = pars->deb_p_T / pars->deb_p_M;
     budget.standard = {pars->deb_kap, pars->deb_E_G / (pars->deb_kap * budget.reserve_density_max),
@@ -636,6 +694,17 @@ static EnergyBudget make_energy_budget(const Parameters *unzoomed)
     else if (!(reserve_density_at_birth(&budget, budget.egg_reserve_J) > 0.0))
     {
         fail("DEB: an egg of deb_E_0 = %g J never reaches birth", pars->deb_E_0);
+        return {};
+    }
+    // a viviparous young develops unfed in its mother from the same egg: it must reach its birth
+    // maturity, or the mother would stay pregnant
+    f64 young[integrated_variable_count];
+    if (is_viviparous(&budget) &&
+        !integrate_egg_to(&budget, budget.egg_reserve_J, budget.reproduction.young_birth_maturity_J, young))
+    {
+        fail("DEB: the young never reach deb_young_birth_maturity_J = %g J: unfed, an egg of %g J runs out of "
+             "reserve before (its maturity peaks and then falls)",
+             budget.reproduction.young_birth_maturity_J, budget.egg_reserve_J);
         return {};
     }
     return budget;
@@ -697,17 +766,16 @@ static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *stat
     {
         state->maturity_reached_J = maximum(state->maturity_reached_J, state->maturity_J);
         const DebStage stage_now = deb_stage(budget, state);
-        const Allocation allocation_rule = allocation(budget, stage_maturity(state), temperature_C);
+        const AllocationRule allocation_rule = make_allocation_rule(budget, stage_maturity(state), temperature_C);
         f64 eaten = 0.0;
         const f64 assimilation = stage_now == DebStage_embryo || allocation_rule.climax
                                      ? 0.0
                                      : assimilation_and_stomach(budget, state, h, foraging, food_f, &eaten);
-        f64 y[DebVariable_count] = {
-            state->reserve_J,           state->length_cm,    state->maturity_J, state->reproduction_J,
-            state->ageing_acceleration, state->hazard_per_d, state->survival,   state->batch_J};
+        f64 y[DebVariable_count];
+        variables_of_state(state, y);
         const BatchFilling filling = {has_batch(budget) && state->in_season && stage_now == DebStage_adult &&
                                           !state->pregnant,
-                                      state->season_fraction, h};
+                                      state->season_fraction};
         if (state->pregnant)
         {
             develop_young(budget, state, h);
@@ -745,6 +813,7 @@ static DebFlows advance_energy_budget(const EnergyBudget *budget, DebState *stat
         total.maturity_maintenance_J += power[DebPower_maturity_maintenance];
         total.growth_J += power[DebPower_growth];
         total.allocation_J += power[DebPower_allocation];
+        total.recycling_J += power[DebPower_recycling];
     }
     if (deb_stage(budget, state) >= DebStage_juvenile && state->length_cm > 0.0 &&
         state->reserve_J < 0.1 * budget->reserve_density_max * state->length_cm * state->length_cm * state->length_cm)
@@ -764,32 +833,28 @@ static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *st
 {
     const Parameters *pars = &budget->parameters;
     const DebStage stage_now = deb_stage(budget, state);
-    const Allocation allocation_rule = allocation(budget, stage_maturity(state), temperature_C);
+    const AllocationRule allocation_rule = make_allocation_rule(budget, stage_maturity(state), temperature_C);
     const f64 l2 = state->length_cm * state->length_cm;
     f64 assimilation = 0.0, eaten = 0.0;
     if (stage_now >= DebStage_juvenile && !allocation_rule.climax)
     {
-        if (!pars->deb_gut)
+        // p_A = {p_Am} f L^2 without a stomach; with one, kappa_X E_s / t_s (energy_budget.h)
+        eaten = ingestion_J_d(budget, state->length_cm, foraging, food_f);
+        if (budget->feeding != Feeding_direct)
         {
-            assimilation = (foraging ? pars->deb_p_Am * food_f * l2 : 0.0);
-            eaten = assimilation / pars->deb_kap_X;
+            eaten = stomach_intake_J_d(pars, state, eaten);
+            assimilation = stomach_assimilation_J_d(budget, state, eaten);
         }
         else
         {
-            const f64 ingestion = (foraging ? pars->deb_p_Xm * food_f * l2 : 0.0);
-            const f64 processing = pars->deb_p_Am * l2 / pars->deb_kap_X;
-            const f64 capacity = pars->deb_E_sm * l2 * state->length_cm;
-            const bool has_food = state->stomach_J > 0.0 || ingestion >= processing;
-            assimilation = pars->deb_kap_X * (has_food ? processing : ingestion);
-            eaten = state->stomach_J >= capacity ? minimum(ingestion, processing) : ingestion;
+            assimilation = assimilation_of_food_eaten_J_d(pars, state->length_cm, foraging, food_f);
         }
     }
     // the batch filling only moves energy between buffers: the rates do not change
-    const f64 y[DebVariable_count] = {
-        state->reserve_J,           state->length_cm,    state->maturity_J, state->reproduction_J,
-        state->ageing_acceleration, state->hazard_per_d, state->survival,   state->batch_J};
+    f64 y[DebVariable_count];
+    variables_of_state(state, y);
     const DebRates rates =
-        deb_derivatives(budget, y, assimilation, stage_now, 1.0, &allocation_rule, &no_batch_filling);
+        deb_derivatives(budget, y, assimilation, stage_now, 1.0, &allocation_rule, &no_batch_filling, 0.0);
     DebFlows step = {};
     step.assimilation_J = assimilation;
     step.food_eaten_J = eaten;
@@ -798,6 +863,7 @@ static DebFlows deb_flows_per_day(const EnergyBudget *budget, const DebState *st
     step.maturity_maintenance_J = rates.power[DebPower_maturity_maintenance];
     step.growth_J = rates.power[DebPower_growth];
     step.allocation_J = rates.power[DebPower_allocation];
+    step.recycling_J = rates.power[DebPower_recycling];
     step.reserve_change_J =
         rates.d[DebVariable_reserve] + rates.d[DebVariable_reproduction] + rates.d[DebVariable_batch];
     step.structure_change_cm3 = 3.0 * l2 * rates.d[DebVariable_length];
@@ -830,12 +896,16 @@ static DebMasses deb_masses(const EnergyBudget *budget, const DebState *state)
     const MassBalance *balance = &budget->mass_balance;
     DebMasses masses = {};
     // structure at body density, reserve at water density (Add-my-Pet)
-    masses.structure_g = pars->body_density_kg_m3 / 1000.0 * state->length_cm * state->length_cm * state->length_cm;
-    // reserve and buffers: E / mu_E w_E / d_E; stomach: E_s / mu_X w_X / d_X
-    masses.reserve_g = state->reserve_J / pars->deb_mu_E * balance->molar_mass_reserve / pars->deb_d_E;
+    masses.structure_g =
+        pars->body_density_kg_m3 / kg_m3_per_g_cm3 * state->length_cm * state->length_cm * state->length_cm;
+    // reserve and buffers: E / mu_E w_E / d_E rho_w (a wet volume at water density); stomach:
+    // E_s / mu_X w_X / d_X rho_w
+    masses.reserve_g =
+        state->reserve_J / pars->deb_mu_E * balance->molar_mass_reserve / pars->deb_d_E * water_density_g_cm3;
     masses.reproduction_g = (state->reproduction_J + state->batch_J + state->litter_J) / pars->deb_mu_E *
-                            balance->molar_mass_reserve / pars->deb_d_E;
-    masses.stomach_g = state->stomach_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X;
+                            balance->molar_mass_reserve / pars->deb_d_E * water_density_g_cm3;
+    masses.stomach_g =
+        state->stomach_J / pars->deb_mu_X * balance->molar_mass_food / pars->deb_d_X * water_density_g_cm3;
     masses.total_g = masses.structure_g + masses.reserve_g + masses.reproduction_g + masses.stomach_g;
     return masses;
 }
@@ -845,12 +915,7 @@ static DebState initial_deb_state(const EnergyBudget *budget)
     const Parameters *pars = &budget->parameters;
     DebState state = default_deb_state();
     state.season_fraction = budget->reproduction.season_fraction;
-    const DebStart start = (DebStart)choose_option("deb_start", pars->deb_start, deb_start_names, DebStart_count, "");
-    if (failed())
-    {
-        return {};
-    }
-    switch (start)
+    switch (budget->start)
     {
         case DebStart_egg:
         {
@@ -869,11 +934,10 @@ static DebState initial_deb_state(const EnergyBudget *budget)
         }
         case DebStart_given:
         {
-            check_positive(pars->deb_structure_initial_cm3, "deb_structure_initial_cm3");
             state.length_cm = cbrt(pars->deb_structure_initial_cm3);
             state.reserve_J =
                 pars->deb_reserve_scaled_initial * budget->reserve_density_max * pars->deb_structure_initial_cm3;
-            state.maturity_J = pars->deb_maturity_initial_J;
+            state.maturity_J = isnan(pars->deb_maturity_initial_J) ? pars->deb_E_Hb : pars->deb_maturity_initial_J;
             state.reproduction_J = pars->deb_reproduction_initial_J;
             break;
         }
@@ -884,6 +948,10 @@ static DebState initial_deb_state(const EnergyBudget *budget)
         }
     }
     state.stomach_J = pars->deb_stomach_initial_J;
+    if (budget->feeding != Feeding_direct && state.length_cm > 0.0)
+    {
+        update_satiation(pars, &state, state.stomach_J / stomach_capacity_J(pars, state.length_cm));
+    }
     state.season_fraction = budget->reproduction.season_fraction;
     return state;
 }

@@ -200,11 +200,25 @@ int main(int argc, char **argv)
 
     /* an error is kept, every later function does nothing, and the call ends without a leak */
     call = ectophys_begin();
+    const char *const given_names[] = {"standard_mass_g", "skin_wet_fraction"};
+    expect(ectophys_check_values(call, "parameters", given_names, 2, "model_parameters()") == 0,
+           "names of their kind are accepted");
+    ectophys_end(call);
+    call = ectophys_begin();
+    expect(ectophys_check_values(call, "setting", given_names, 2, "model_settings()") == 1,
+           "an unknown kind is an error");
+    expect(strstr(ectophys_error(call), "kind must be parameters, settings or environment") != 0, "its message");
+    ectophys_end(call);
+    call = ectophys_begin();
     expect(ectophys_parameter(call, "no_such_parameter", "1") == 1, "an unknown parameter is an error");
-    expect(strcmp(ectophys_error(call), "unknown parameter: no_such_parameter") == 0, "its message");
+    expect(strcmp(ectophys_error(call),
+                  "unknown name no_such_parameter; see model_values() (or ectophys --defaults)") == 0,
+           "its message");
     expect(ectophys_parameter(call, "standard_mass_g", "8") == 1, "a call that failed does nothing more");
     expect(ectophys_run(call) == 1, "nor runs");
-    expect(strcmp(ectophys_error(call), "unknown parameter: no_such_parameter") == 0, "the first error stays");
+    expect(strcmp(ectophys_error(call),
+                  "unknown name no_such_parameter; see model_values() (or ectophys --defaults)") == 0,
+           "the first error stays");
     ectophys_end(call);
 
     call = ectophys_begin();
@@ -235,10 +249,14 @@ int main(int argc, char **argv)
     call = ectophys_begin();
     const double one = 1.0;
     expect(ectophys_microclimate(call, "elevation_m", &one, 1, 1) == 0, "a number of the microclimate");
-    expect(ectophys_microclimate(call, "no_such_value", &one, 1, 1) == 0, "an unknown name is skipped");
     expect(ectophys_microclimate(call, "elevation_m", &one, 1, 1) == 1 &&
                strcmp(ectophys_error(call), "microclimate: elevation_m given twice") == 0,
            "a value given twice");
+    ectophys_end(call);
+    call = ectophys_begin();
+    expect(ectophys_microclimate(call, "no_such_value", &one, 1, 1) == 1 &&
+               strncmp(ectophys_error(call), "microclimate: unknown value no_such_value", 41) == 0,
+           "an unknown name is refused");
     ectophys_end(call);
     call = ectophys_begin();
     ectophys_microclimate(call, "elevation_m", &one, 1, 1);
@@ -247,11 +265,11 @@ int main(int argc, char **argv)
            "a microclimate without its numbers");
     ectophys_end(call);
 
-    /* the parameter table: texts, six columns */
+    /* the parameter table: texts, seven columns */
     call = ectophys_begin();
     expect(ectophys_parameter_table(call) == 0, "the parameter table");
-    expect(ectophys_result_columns(call) == 6 && ectophys_result_is_text(call, 0) &&
-               strcmp(ectophys_result_name(call, 5), "description") == 0 && ectophys_result_rows(call) > 100,
+    expect(ectophys_result_columns(call) == 7 && ectophys_result_is_text(call, 0) &&
+               strcmp(ectophys_result_name(call, 6), "description") == 0 && ectophys_result_rows(call) > 100,
            "its columns");
     expect(strcmp(ectophys_result_text(call, 1, 0), "") != 0, "its kinds are given");
     /* a geometry after it replaces the result */

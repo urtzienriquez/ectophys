@@ -80,7 +80,7 @@ The model is plain C++17 with no dependencies.
 
 ## Tests
 
-`Rscript tests/run_tests.R` reruns 134 regression cases and compares them with their reference
+`Rscript tests/run_tests.R` reruns 133 regression cases and compares them with their reference
 outputs to a relative tolerance of 1e-12, with identical solver counts; the environments are in
 `tests/data/`, so it needs neither NicheMapR nor aquaclim. `Rscript tests/speed.R` times a set of
 year-long runs: a year of hourly input takes 0.1-0.4 s. `./build.sh library_test` tests the C

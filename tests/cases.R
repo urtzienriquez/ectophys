@@ -65,10 +65,10 @@ test_cases <- function() {
   # every value of every option (frog preset unless the option needs another body): the
   # bodies, the allometric frog (Tracy's, the default), the allometric lizard (NicheMapR's)
   # and the solids
-  lizard_body <- list(shape = "allometric", area_total_coefficient = 10.4713, area_total_exponent = 0.688,
-                      area_contact_coefficient = 1.04713, area_contact_exponent = 0.688,
-                      silhouette = "allometric", silhouette_normal_coefficient = 3.798,
-                      silhouette_normal_exponent = 0.683, silhouette_parallel_coefficient = 0.694,
+  lizard_body <- list(shape = "allometric", area_total_coefficient_cm2 = 10.4713, area_total_exponent = 0.688,
+                      area_contact_coefficient_cm2 = 1.04713, area_contact_exponent = 0.688,
+                      silhouette = "allometric", silhouette_normal_coefficient_cm2 = 3.798,
+                      silhouette_normal_exponent = 0.683, silhouette_parallel_coefficient_cm2 = 0.694,
                       silhouette_parallel_exponent = 0.743, shape_solid = "cylinder")
   bodies <- list(allometric_frog = list(shape = "allometric"), allometric_lizard = lizard_body,
                  cylinder = list(shape = "cylinder"), ellipsoid = list(shape = "ellipsoid"))
@@ -87,8 +87,7 @@ test_cases <- function() {
   }
   add("conduction_uniform_frog", sample_rows, "steady_state", "frog", conduction = "uniform_heat_generation")
   for (value in c("saturated", "water_potential")) add(paste0("skin_", value), week, "transient", "frog", skin_humidity = value)
-  for (value in c("skin_temperature", "at_zero_C")) add(paste0("below_zero_", value), winter_week, "transient", "newt",
-                                                         skin_below_zero = value)
+  add("below_zero", winter_week, "transient", "newt")
   for (value in c("polynomial", "specific_hydration")) add(paste0("potential_", value), summer_week, "transient", "frog",
                                                            water_potential = value, on_lethal_dehydration = "rehydrate")
   for (value in c("campbell", "skin_limited")) add(paste0("soil_", value), week, "transient", "frog", soil_hydraulics = value)
@@ -362,6 +361,9 @@ test_cases <- function() {
       deb_clutch_size = 2)
   add("lizard_week_deb", summer_week, "transient", "lizard", deb = "std", metabolism = "deb", feeding = "stomach",
       on_lethal_dehydration = "rehydrate")
+  # NicheMapR's stomach (emptied at the full rate while it holds food) and its satiation at 75%
+  add("lizard_week_deb_nichemapr_stomach", summer_week, "transient", "lizard", deb = "std", metabolism = "deb",
+      feeding = "stomach_nichemapr", deb_del_s0 = 0.75, deb_del_s1 = 0.75, on_lethal_dehydration = "rehydrate")
   # drinking (physiology/drinking.h): at a rate where there is water after rain (a
   # synthetic rain, 6 mm one day a week) or dew (from the dew point: no dew data), with
   # behaviour; refills at given hours; a table with the water given (0.5) and its
@@ -397,7 +399,7 @@ test_cases <- function() {
                  list(deb_start = "given", deb_structure_initial_cm3 = 0.003, deb_reserve_scaled_initial = 1,
                       deb_maturity_initial_J = 30, on_lethal_dehydration = "rehydrate")))
   add("lizard_year_deb_threshold_steady_state", NULL, "steady_state", "lizard", regulation = "temperature",
-      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach", deb_p_Xm = 47620,
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach",
       microclimate = climate)
   # foraging also in the retreats and the water (amphibians feeding underground); and an
   # animal fixed in a burrow, which forages there
@@ -410,7 +412,7 @@ test_cases <- function() {
       deb = "std", metabolism = "deb", microhabitat = "retreat_shade_10cm", foraging_places = c("surface", "retreat"), temperature_voluntary_min_C = 15,
       on_lethal_dehydration = "rehydrate")
   add("lizard_year_deb_threshold_transient", NULL, "transient", "lizard", regulation = "temperature",
-      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach", deb_p_Xm = 47620,
+      behaviour_active = "thresholds", behaviour_shelter = "thresholds", deb = "std", metabolism = "deb", feeding = "stomach",
       on_lethal_dehydration = "rehydrate", output_interval_s = 21600, microclimate = climate)
   # the nodes of Tracy (1982): a shell with its own heat capacity, blood flow (heating and
   # cooling), limbs as a node of their own; transient, steady state and with behaviour

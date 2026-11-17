@@ -2,6 +2,8 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <stdio.h>
+
 #include "../base/numbers.h"
 #include "../base/text.h"
 
@@ -20,6 +22,69 @@ struct ColumnDefinition
 const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER)};
 #undef COLUMN_OF_MEMBER
 
+// the range of a value of the conditions
+struct ConditionsRange
+{
+    f64 Conditions::*conditions_member;
+    const char *name;
+    f64 lowest, highest;
+};
+const ConditionsRange conditions_ranges[] = {
+    {&Conditions::humidity_air_percent, "humidity_air_percent", 0.0, 100.0},
+    {&Conditions::cover_fraction, "cover_fraction", 0.0, 1.0},
+    {&Conditions::cover_transmissivity, "cover_transmissivity", 0.0, 1.0},
+    {&Conditions::ground_reflectivity, "ground_reflectivity", 0.0, 1.0},
+    {&Conditions::drinking_water_available, "drinking_water_available", 0.0, 1.0},
+    {&Conditions::water_depth_fraction, "water_depth_fraction", 0.0, 1.0},
+    {&Conditions::zenith_deg, "zenith_deg", 0.0, 180.0},
+    {&Conditions::day_of_year, "day_of_year", 1.0, 366.0},
+    {&Conditions::wind_speed_m_s, "wind_speed_m_s", 0.0, INFINITY},
+    {&Conditions::solar_direct_W_m2, "solar_direct_W_m2", 0.0, INFINITY},
+    {&Conditions::solar_scattered_W_m2, "solar_scattered_W_m2", 0.0, INFINITY},
+    {&Conditions::longwave_sky_W_m2, "longwave_sky_W_m2", 0.0, INFINITY},
+    {&Conditions::longwave_ground_W_m2, "longwave_ground_W_m2", 0.0, INFINITY},
+    {&Conditions::substrate_conductivity_W_m_K, "substrate_conductivity_W_m_K", 0.0, INFINITY},
+    {&Conditions::submersion_depth_m, "submersion_depth_m", 0.0, INFINITY},
+    {&Conditions::rainfall_mm, "rainfall_mm", 0.0, INFINITY},
+    {&Conditions::dew_mm_h, "dew_mm_h", 0.0, INFINITY},
+};
+
+static bool check_conditions(const Conditions *conditions, const char *where)
+{
+    for (u64 i = 0; i < array_count(conditions_ranges); ++i)
+    {
+        const ConditionsRange *range = &conditions_ranges[i];
+        const f64 value = conditions->*(range->conditions_member);
+        if (value < range->lowest || value > range->highest) // NaN (not given) passes
+        {
+            fail("%s must be from %g to %g, not %g (%s)", range->name, range->lowest, range->highest, value, where);
+            return false;
+        }
+    }
+    if (conditions->hour < 0.0 || conditions->hour >= 24.0) // half-hour rows: 23.5
+    {
+        fail("hour must be from 0 to below 24, not %g (%s)", conditions->hour, where);
+        return false;
+    }
+    if (!(conditions->pressure_Pa > 0.0))
+    {
+        fail("pressure_Pa must be positive, not %g (%s)", conditions->pressure_Pa, where);
+        return false;
+    }
+    // a body's hydration (m / W) as hydration_initial; foraging 0 or 1
+    if (conditions->hydration <= 0.0 || conditions->hydration > 1.0)
+    {
+        fail("hydration must be above 0 and at most 1, not %g (%s)", conditions->hydration, where);
+        return false;
+    }
+    if (!isnan(conditions->foraging) && conditions->foraging != 0.0 && conditions->foraging != 1.0)
+    {
+        fail("foraging must be 0 or 1, not %g (%s)", conditions->foraging, where);
+        return false;
+    }
+    return true;
+}
+
 static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena)
 {
     EnvironmentTable table = {};
@@ -30,6 +95,11 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     {
         const ColumnDefinition *definition = &column_definitions[c];
         const NamedColumn *found = given_column(data, definition->name);
+        if (found && found->text) // a column the model reads (others are skipped)
+        {
+            fail("environment column %s is not numbers: %s", definition->name, found->text);
+            return {};
+        }
         if (!found)
         {
             if ((definition->required && needs_weather) || (needs_time && same_text(definition->name, "time_s")))
@@ -55,11 +125,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
         fail("environment has no rows");
         return {};
     }
-    Conditions *rows = push_array(arena, Conditions, row_count);
-    for (u64 i = 0; i < row_count; ++i)
-    {
-        rows[i] = {};
-    }
+    Conditions *rows = push_array(arena, Conditions, row_count); // every member written below (a column each)
     table.rows = rows;
     table.row_count = row_count;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
@@ -74,7 +140,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
                 value = found->list.values[i];
                 if (isnan(value) && definition->required && needs_weather)
                 {
-                    fail("missing value in required column %s", definition->name);
+                    fail("missing value in required column %s in row %s", definition->name, count_text(i + 1).chars);
                     return {};
                 }
                 // the weather and the time are finite (Inf has a meaning elsewhere: unlimited food, ...)
@@ -96,17 +162,10 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     for (u64 conditions_index = 0; conditions_index < row_count; ++conditions_index)
     {
         Conditions *conditions = &rows[conditions_index];
-        // NaN passes: mode given needs no weather
-        if (conditions->humidity_air_percent < 0.0 || conditions->humidity_air_percent > 100.0)
+        char where[64];
+        snprintf(where, sizeof(where), "in row %s of the environment", count_text(conditions_index + 1).chars);
+        if (!check_conditions(conditions, where))
         {
-            fail("humidity_air_percent must be between 0 and 100: %g in row %s", conditions->humidity_air_percent,
-                 count_text(conditions_index + 1).chars);
-            return {};
-        }
-        if (!(conditions->pressure_Pa > 0.0))
-        {
-            fail("pressure_Pa must be positive: %g in row %s", conditions->pressure_Pa,
-                 count_text(conditions_index + 1).chars);
             return {};
         }
         if (isnan(conditions->temperature_substrate_C))
@@ -119,8 +178,8 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     {
         times[i] = rows[i].time_s;
     }
-    table.times.values = times;
-    table.times.count = row_count;
+    table.times_s.values = times;
+    table.times_s.count = row_count;
     if (needs_time)
     {
         for (u64 i = 1; i < row_count; ++i)
@@ -160,7 +219,7 @@ static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hi
         }
     }
     *hint = upper;
-    return {upper, true};
+    return {upper, time_s != values[upper]}; // at a row: its own values, not interpolated to them
 }
 
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s)
@@ -195,6 +254,11 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
     result.soil_contact_start_s = weight < 1.0 ? a->soil_contact_start_s : b->soil_contact_start_s;
     result.day_of_year = weight < 1.0 ? a->day_of_year : b->day_of_year; // and so does the day
     return result;
+}
+
+static f64 row_or_default(f64 row_value, f64 default_value)
+{
+    return isnan(row_value) ? default_value : row_value;
 }
 
 static Conditions default_conditions()
@@ -249,7 +313,7 @@ static NamedColumns columns_with_values(const Conditions *rows, u64 row_count, A
 
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *time_hint)
 {
-    const TimeInterval interval = find_time_interval(&table->times, time_s, time_hint);
+    const TimeInterval interval = find_time_interval(&table->times_s, time_s, time_hint);
     if (!interval.between)
     {
         return table->rows[interval.upper];

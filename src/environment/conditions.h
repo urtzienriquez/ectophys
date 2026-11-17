@@ -105,8 +105,8 @@
     X(rainfall_mm, NAN, false) /* the rain and dew of the hour, */                                                     \
     X(dew_mm_h, NAN, false)                                                                                            \
     X(drinking_water_available, NAN, false) /* and the water to drink where the animal is (0-1) */                     \
-    X(day_of_year, NAN, false)              /* 1-365 (NaN = not given) */                                              \
-    X(hour, NAN, false)                     /* of the day, 0-23, and the date: seconds since 1970-01-01 */             \
+    X(day_of_year, NAN, false)              /* 1-366 (NaN = not given) */                                              \
+    X(hour, NAN, false)                     /* of the day, 0 to below 24, and the date: seconds since 1970-01-01 */    \
     X(date_s, NAN, false)                   /* on the clock of the site (NaN = not given) */                           \
     X(temperature_core_C, NAN, false)       /* mode given: the body temperature, */                                    \
     X(foraging, 1.0, false)                 /* and foraging (1) or not (0) */
@@ -129,6 +129,15 @@ struct TimeInterval
 };
 static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hint);
 
+// Every value of the conditions of a moment within its range (NaN, not given, passes): the
+// humidity 0-100, the fractions 0-1, the zenith 0-180, what cannot be negative, the pressure
+// positive, the body's hydration above 0 and at most 1, foraging 0 or 1. The conditions of every
+// route (a table's rows, a microclimate's places and hours) are checked here, by this one function
+// (a microclimate's place-hour each time it is made).
+// where: the row or hour, for the message
+static bool check_conditions(const Conditions *conditions, const char *where);
+// A condition's value, or default_value where it is not given (NaN): of a table's row or a place
+static f64 row_or_default(f64 row_value, f64 default_value);
 // The conditions with every column at its default (the start of the conditions of a place,
 // microhabitats.cpp).
 static Conditions default_conditions();
@@ -136,11 +145,6 @@ static Conditions default_conditions();
 // interpolated: the nearer row is used), at time_s.
 static Conditions interpolate_conditions(const Conditions *a, const Conditions *b, f64 time_s);
 
-struct NamedValue
-{
-    const char *name;
-    f64 value;
-};
 // The conditions with every member missing, for a calculation that writes only some of them.
 static Conditions missing_conditions();
 // The columns of rows that have a value (not NaN) in at least one row, named as their columns and in
@@ -153,7 +157,7 @@ struct EnvironmentTable
 {
     Conditions *rows;
     u64 row_count;
-    Numbers times;
+    Numbers times_s;
 };
 // from named columns (of a CSV file, read_csv_columns(), or given to the library); unknown
 // columns are skipped; needs_weather = false: the air temperature, humidity and wind are not

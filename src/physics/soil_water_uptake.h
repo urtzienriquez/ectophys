@@ -39,7 +39,9 @@ struct SoilProperties
     f64 diffusivity_m2_s;         // D
     f64 water_content;            // theta_soil, m3 / m3
 };
-static SoilProperties campbell_soil_hydraulics(const Parameters *pars, const Conditions *conditions);
+// soil_water_potential_J_kg: of the conditions, or 0 in free water (in water, on wet ground)
+static SoilProperties campbell_soil_hydraulics(const Parameters *pars, const Conditions *conditions,
+                                               f64 soil_water_potential_J_kg);
 static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
                                     const Conditions *conditions, f64 time_since_contact_s,
                                     f64 water_potential_body_J_kg, f64 temperature_core_C);

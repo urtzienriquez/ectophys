@@ -26,6 +26,12 @@ static bool same_text(const char *a, const char *b)
     return strcmp(a, b) == 0;
 }
 
+// a value not given (NaN): empty, NA (R), NaN or nan, in a CSV field or a parameter's value
+static bool is_missing_text(const char *text)
+{
+    return !text[0] || same_text(text, "NA") || same_text(text, "NaN") || same_text(text, "nan");
+}
+
 const u64 max_name_size = 64; // names of body states and periods: 63 characters
 // text copied into a name of size bytes (its 0 included); false if it does not fit
 static bool copy_name(char *name, u64 size, const char *text)
@@ -75,6 +81,36 @@ static TextList split_text(Arena *arena, const char *text, char separator)
         }
     }
     return items;
+}
+
+// the words of a line (of a batch file, or a section header; a word in double quotes may hold
+// spaces), in the arena
+static TextList line_words(const char *line, Arena *arena)
+{
+    const char **words = push_array(arena, const char *, strlen(line) / 2 + 1);
+    u64 count = 0;
+    const char *at = line;
+    while (*at)
+    {
+        while (*at == ' ' || *at == '\t')
+        {
+            ++at;
+        }
+        if (!*at)
+        {
+            break;
+        }
+        const bool quoted = *at == '"';
+        const char *start = quoted ? at + 1 : at;
+        const char *end = start;
+        while (*end && (quoted ? *end != '"' : (*end != ' ' && *end != '\t')))
+        {
+            ++end;
+        }
+        words[count++] = copy_part(arena, start, (u64)(end - start));
+        at = quoted && *end ? end + 1 : end;
+    }
+    return TextList{words, count};
 }
 
 // Text written piece by piece into an arena, always ended by its 0; it grows by doubling (as
