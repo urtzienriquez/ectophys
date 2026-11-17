@@ -52,16 +52,20 @@ output = tempname() * ".csv"
 run(pipeline(`$(joinpath(root, "bin", "ectophys")) - $environment $output`, stderr = devnull))
 program_names, program_columns = read_csv(output)
 rm(output); rm(output * ".info")
+# the CSV's 10 digits; on Windows the C runtime's exp, log and pow (one DLL for the whole process)
+# can round a last digit differently in Julia's process, which the integrator's step control
+# carries up to its tolerance
+tolerance = Sys.iswindows() ? 1e-3 : 5e-10
 worst, worst_name, first_row, first_name = 0.0, "", typemax(Int), ""
 for (name, values) in zip(program_names, program_columns)
     for (row, (a, b)) in enumerate(zip(result[name], values))
         isnan(a) && isnan(b) && continue
         difference = abs(a - b) / max(abs(b), 1e-300)
         difference > worst && (global worst, worst_name = difference, name)
-        difference > 5e-10 && row < first_row && (global first_row, first_name = row, name)
+        difference > tolerance && row < first_row && (global first_row, first_name = row, name)
     end
 end
-if worst > 5e-10
+if worst > tolerance
     # where it starts: from the first row (the inputs or the arithmetic), or later (a last digit
     # carried by the integrator's step control)
     println("julia: first difference at row $first_row ($first_name), the largest in $worst_name; ",

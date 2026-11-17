@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# a new push cancels the runs of the same branch it replaces (macOS runners are few)
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     name: ${{ matrix.os }}
