@@ -52,14 +52,24 @@ output = tempname() * ".csv"
 run(pipeline(`$(joinpath(root, "bin", "ectophys")) - $environment $output`, stderr = devnull))
 program_names, program_columns = read_csv(output)
 rm(output); rm(output * ".info")
-worst = 0.0
+worst, worst_name, first_row, first_name = 0.0, "", typemax(Int), ""
 for (name, values) in zip(program_names, program_columns)
-    for (a, b) in zip(result[name], values)
+    for (row, (a, b)) in enumerate(zip(result[name], values))
         isnan(a) && isnan(b) && continue
-        global worst = max(worst, abs(a - b) / max(abs(b), 1e-300))
+        difference = abs(a - b) / max(abs(b), 1e-300)
+        difference > worst && (global worst, worst_name = difference, name)
+        difference > 5e-10 && row < first_row && (global first_row, first_name = row, name)
     end
 end
-worst <= 5e-10 || error("the run differs from the command line's: largest relative difference ", worst)
+if worst > 5e-10
+    # where it starts: from the first row (the inputs or the arithmetic), or later (a last digit
+    # carried by the integrator's step control)
+    println("julia: first difference at row $first_row ($first_name), the largest in $worst_name; ",
+            "the first row's time_s and temperature_core_C: library ", result["time_s"][1], " ",
+            result["temperature_core_C"][1], ", program ", program_columns[findfirst(==("time_s"), program_names)][1],
+            " ", program_columns[findfirst(==("temperature_core_C"), program_names)][1])
+    error("the run differs from the command line's: largest relative difference ", worst)
+end
 println("julia: $(length(result["time_s"])) rows, the command line's to its 10 digits (largest relative difference $worst)")
 
 # an error, and its message
