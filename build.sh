@@ -9,9 +9,9 @@
 #   ./build.sh debug        bin/ectophys_debug: unoptimised, with the asserts and the address and
 #                           undefined-behaviour sanitizers, which also see inside the arenas
 #                           (src/base/arena.h); the other builds compile the asserts out
-#   ./build.sh library_test bin/library_test, the test of the C library (tests/library_test.c),
-#                           built as the debug build; runs it, and compares its run with
-#                           bin/ectophys's, byte for byte
+#   ./build.sh library_test bin/library_test, the test of the C library (tests/library_test.c):
+#                           runs it built as the debug build, then built as bin/ectophys is,
+#                           and compares that run with bin/ectophys's, byte for byte
 #   ./build.sh rpackage     bin/ectophys_<version>.tar.gz, the R package (r/) made self-contained:
 #                           the model's sources in its src/ (compiled when it is installed) and
 #                           the presets in inst/presets; install it with
@@ -60,20 +60,25 @@ debug) build bin/ectophys_debug$EXE -O0 -g $SANITIZE src/apps/main.cpp ;;
 library_test)
     build bin/ectophys$EXE -O3 -DNDEBUG src/apps/main.cpp
     mkdir -p bin
-    sanitize="-O0 -g $SANITIZE"
-    echo "$CXX $FLAGS $sanitize src/apps/ectophys.cpp + $CC tests/library_test.c -o bin/library_test$EXE"
-    $CXX $FLAGS $sanitize -c src/apps/ectophys.cpp -o bin/library_test_ectophys.o
-    $CC -std=c11 -Wall -Wextra $sanitize -c tests/library_test.c -o bin/library_test.o
-    $CXX $FLAGS $sanitize bin/library_test.o bin/library_test_ectophys.o -o bin/library_test$EXE
-    rm -f bin/library_test.o bin/library_test_ectophys.o
+    # twice: with the asserts and the sanitizers, for its checks; and with the program's own flags,
+    # whose run must be the program's byte for byte (other flags may round a function of a constant
+    # at compile time, and the system's library at run time, a digit apart)
     output=$(mktemp -d)
-    bin/library_test$EXE tests/data/madison_year_open.csv "$output/library.csv"
+    for flags in "-O0 -g $SANITIZE" "-O3 -DNDEBUG"; do
+        echo "$CXX $FLAGS $flags src/apps/ectophys.cpp + $CC tests/library_test.c -o bin/library_test$EXE"
+        $CXX $FLAGS $flags -c src/apps/ectophys.cpp -o bin/library_test_ectophys.o
+        $CC -std=c11 -Wall -Wextra $flags -c tests/library_test.c -o bin/library_test.o
+        $CXX $FLAGS $flags bin/library_test.o bin/library_test_ectophys.o -o bin/library_test$EXE
+        rm -f bin/library_test.o bin/library_test_ectophys.o
+        bin/library_test$EXE tests/data/madison_year_open.csv "$output/library.csv"
+    done
     bin/ectophys$EXE - tests/data/madison_year_open.csv "$output/program.csv" 2>/dev/null
     if cmp -s "$output/library.csv" "$output/program.csv"; then
         echo "library: its run is the command line's, byte for byte"
         rm -rf "$output"
     else
-        echo "library: its run DIFFERS from the command line's (see $output)" >&2
+        echo "library: its run DIFFERS from the command line's (see $output); the first differences:" >&2
+        diff "$output/library.csv" "$output/program.csv" | head -6 | cut -c1-300 >&2
         exit 1
     fi
     ;;
