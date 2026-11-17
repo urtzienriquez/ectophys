@@ -91,8 +91,10 @@ load_ectophys <- function(force = FALSE) {
   writeLines(paste(sub(".*/src/", "", sources), tools::md5sum(sources), collapse = ";"), hash_file)
   key <- substr(unname(tools::md5sum(hash_file)), 1, 16)
   unlink(hash_file)
+  # paths with forward slashes: R CMD SHLIB runs through a shell, which takes Windows' \ for escapes
   cache_dir <- file.path(.ectophys$dir, ".r_cache")
   dir.create(cache_dir, showWarnings = FALSE)
+  cache_dir <- normalizePath(cache_dir, winslash = "/")
   library_path <- file.path(cache_dir, paste0("ectophys_", key, .Platform$dynlib.ext))
   if (force || !file.exists(library_path)) {
     message("compiling ectophys for R (only after the C++ code changes) ...")
@@ -103,6 +105,7 @@ load_ectophys <- function(force = FALSE) {
     unlink(setdiff(old, library_path))
     build_dir <- tempfile("ectophys_build")
     dir.create(build_dir)
+    build_dir <- normalizePath(build_dir, winslash = "/")
     file.copy(source_dir, build_dir, recursive = TRUE)
     copy_dir <- file.path(build_dir, "src")
     building <- paste0(library_path, ".", Sys.getpid(), ".part")
