@@ -28,14 +28,14 @@
 // Hourly weather for the surface water; empty arrays are not given.
 struct DrinkingWeather
 {
-    Numbers time_s;                  // of the hours of the table or microclimate
-    Numbers hour;                    // of the day, 0-23 (empty: not given; then from time_s)
-    Numbers rainfall_mm;             // rain of the hour
-    Numbers dew_mm_h;                // dew fall
-    Numbers temperature_substrate_C; // the ground, for dew without dew data
-    Numbers temperature_air_C;
-    Numbers humidity_air_percent;
-    Numbers drinking_water_available; // given, 0-1
+    F64Array time_s;                  // of the hours of the table or microclimate
+    F64Array hour;                    // of the day, 0-23 (empty: not given; then from time_s)
+    F64Array rainfall_mm;             // rain of the hour
+    F64Array dew_mm_h;                // dew fall
+    F64Array temperature_substrate_C; // the ground, for dew without dew data
+    F64Array temperature_air_C;
+    F64Array humidity_air_percent;
+    F64Array drinking_water_available; // given, 0-1
 };
 
 // Whether the animal drinks in the coming hour.
@@ -54,7 +54,7 @@ static EnvironmentTable table_with_drinking_water(const Parameters *pars, const 
 
 // The water to drink at the surface of a microclimate every hour (the ground: the open soil
 // surface).
-static Numbers surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
-                                      Arena *arena);
+static F64Array surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
+                                       Arena *arena);
 
 #endif

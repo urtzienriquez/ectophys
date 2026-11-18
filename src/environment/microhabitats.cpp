@@ -19,7 +19,7 @@ f64 Conditions::*const deb_X_of_kind_conditions[] = {MICROHABITAT_KIND_VALUES(DE
 #undef DEB_X_OF_KIND_CONDITIONS
 
 // a value the microclimate gives (its hourly or per-depth values; none: to is kept)
-static void take_value(f64 *to, const Numbers *values, u64 index)
+static void take_value(f64 *to, const F64Array *values, u64 index)
 {
     if (values->count > 0)
     {
@@ -244,7 +244,7 @@ static ShortText microhabitat_name(const Microhabitat *microhabitat, const Micro
 }
 
 // weight: of the minimum-shade value; without shaded values, the open one
-static f64 mix_shade(f64 weight, u64 hour, const Numbers *open, const Numbers *shaded)
+static f64 mix_shade(f64 weight, u64 hour, const F64Array *open, const F64Array *shaded)
 {
     return shaded->count > 0 ? weight * open->values[hour] + (1.0 - weight) * shaded->values[hour] : open->values[hour];
 }

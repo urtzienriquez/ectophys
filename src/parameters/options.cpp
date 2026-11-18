@@ -18,7 +18,7 @@ static u32 option_of_text(const char *parameter, const char *text, const char *c
     return (u32)chosen;
 }
 
-static OptionList options_of_texts(const char *parameter, const TextList *given, const char *const *names, u64 count)
+static OptionList options_of_texts(const char *parameter, const TextArray *given, const char *const *names, u64 count)
 {
     assert(count <= max_option_values);
     OptionList list = {};

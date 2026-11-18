@@ -153,8 +153,8 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
             // the masses of a table's rows (none, or '-': the parameters'; R and Julia give numbers)
             const EnvironmentTable table =
                 from_table ? environment_table(&columns, false, false, arena) : EnvironmentTable{};
-            const Numbers masses =
-                from_table && !failed() ? table_column(&table, &Conditions::standard_mass_g, false, arena) : Numbers{};
+            const F64Array masses =
+                from_table && !failed() ? table_column(&table, &Conditions::standard_mass_g, false, arena) : F64Array{};
             result = failed() ? result : run_body_geometry(pars, &masses, arena);
             break;
         }
@@ -216,7 +216,7 @@ static bool run_batch_call(void *data, u64 item)
 {
     BatchCalls *batch = (BatchCalls *)data;
     Arena arena = {};
-    const TextList words = line_words(batch->calls.lines[item].text, &arena);
+    const TextArray words = line_words(batch->calls.lines[item].text, &arena);
     const bool failed_call = !run_call((s32)words.count, words.texts, &arena);
     if (failed_call)
     {

@@ -12,14 +12,14 @@
 const f64 full_hydration = 0.999; // a thirsty animal drinks until this hydration
 const f64 taper_hydration = 0.01; // the drinking rate falls to 0 over the last 1%
 
-static bool has_hourly_values(const Numbers *values, u64 hours)
+static bool has_hourly_values(const F64Array *values, u64 hours)
 {
     return values->count == hours;
 }
 
 // Water available at the surface each hour (0-1), in the arena.
-static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions *opts, const DrinkingWeather *weather,
-                                      Arena *arena)
+static F64Array drinking_water_by_hour(const Parameters *pars, const ModelOptions *opts, const DrinkingWeather *weather,
+                                       Arena *arena)
 {
     const u64 hours = weather->time_s.count;
     f64 *available = push_array(arena, f64, hours);
@@ -143,7 +143,7 @@ static Numbers drinking_water_by_hour(const Parameters *pars, const ModelOptions
             }
         }
     }
-    Numbers result = {available, hours};
+    F64Array result = {available, hours};
     return result;
 }
 
@@ -191,7 +191,7 @@ static EnvironmentTable table_with_drinking_water(const Parameters *pars, const 
     weather.temperature_air_C = table_column(table, &Conditions::temperature_air_C, true, arena);
     weather.humidity_air_percent = table_column(table, &Conditions::humidity_air_percent, true, arena);
     weather.drinking_water_available = table_column(table, &Conditions::drinking_water_available, false, arena);
-    const Numbers available = drinking_water_by_hour(pars, opts, &weather, arena);
+    const F64Array available = drinking_water_by_hour(pars, opts, &weather, arena);
     if (failed())
     {
         return {};
@@ -206,8 +206,8 @@ static EnvironmentTable table_with_drinking_water(const Parameters *pars, const 
     return with_water;
 }
 
-static Numbers surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
-                                      Arena *arena)
+static F64Array surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
+                                       Arena *arena)
 {
     const Microclimate *climate = habitat->microclimate;
     DrinkingWeather weather = {};

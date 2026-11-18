@@ -184,7 +184,7 @@ Performance gives the rules that keep the model fast.
 ## Arrays and tables
 
 - An array is a pointer and a count. Its memory is an arena (section Memory) when its size is
-  known only when the program runs (`Numbers` and `TextList` in `base/types.h`: the columns of
+  known only when the program runs (`F64Array` and `TextArray` in `base/types.h`: the columns of
   a microclimate, the rows and times of an environment table, a list parameter), or the
   struct that holds it when it has a natural bound: then it is a fixed array and its count
   (`Parameters stages[Stage_count]`, `BodyState states[max_body_states]`, the states of the

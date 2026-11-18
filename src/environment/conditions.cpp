@@ -49,7 +49,7 @@ const ConditionsRange conditions_ranges[] = {
     {&Conditions::dew_mm_h, "dew_mm_h", 0.0, INFINITY},
 };
 
-static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hint)
+static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *hint)
 {
     assert(times->count > 0);
     const u64 time_count = times->count;
@@ -325,8 +325,8 @@ static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *
     return interpolate_conditions(&table->rows[interval.upper - 1], &table->rows[interval.upper], time_s);
 }
 
-static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,
-                            Arena *arena)
+static F64Array table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,
+                             Arena *arena)
 {
     f64 *values = push_array(arena, f64, table->row_count);
     bool any = false;
@@ -344,6 +344,6 @@ static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*cond
     {
         return {};
     }
-    Numbers column = {values, table->row_count};
+    F64Array column = {values, table->row_count};
     return column;
 }

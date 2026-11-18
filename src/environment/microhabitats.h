@@ -36,10 +36,10 @@
 // Hourly conditions above the surface at one shade level.
 struct SurfaceWeather
 {
-    Numbers temperature_air_C;    // TALOC
-    Numbers humidity_air_percent; // RHLOC
-    Numbers wind_speed_m_s;       // VLOC
-    Numbers temperature_sky_C;    // TSKYC
+    F64Array temperature_air_C;    // TALOC
+    F64Array humidity_air_percent; // RHLOC
+    F64Array wind_speed_m_s;       // VLOC
+    F64Array temperature_sky_C;    // TSKYC
 };
 
 // Values by depth and hour: the soil at the microclimate's depths, or the pond at evenly spaced
@@ -68,38 +68,38 @@ struct SoilProfile
 // names): what the conditions of a place take at its depth.
 struct CampbellSoil
 {
-    Numbers air_entry_J_kg;
-    Numbers campbell_b;
-    Numbers saturated_conductivity_kg_s_per_m3;
-    Numbers bulk_density_Mg_m3;
-    Numbers mineral_density_Mg_m3;
+    F64Array air_entry_J_kg;
+    F64Array campbell_b;
+    F64Array saturated_conductivity_kg_s_per_m3;
+    F64Array bulk_density_Mg_m3;
+    F64Array mineral_density_Mg_m3;
 };
 
 struct Microclimate
 {
-    Numbers shade_min_percent; // per hour
-    Numbers shade_max_percent; // per hour
-    Numbers solar_global_W_m2; // SOLR, unshaded horizontal plane
-    Numbers zenith_deg;        // ZEN
-    f64 pressure_Pa;           // of the air at the elevation, the same every hour
+    F64Array shade_min_percent; // per hour
+    F64Array shade_max_percent; // per hour
+    F64Array solar_global_W_m2; // SOLR, unshaded horizontal plane
+    F64Array zenith_deg;        // ZEN
+    f64 pressure_Pa;            // of the air at the elevation, the same every hour
     f64 ground_reflectivity;
     f64 diffuse_fraction;        // of the global solar radiation
-    Numbers depths_cm;           // of the soil (the microclimate model's soil nodes)
+    F64Array depths_cm;          // of the soil (the microclimate model's soil nodes)
     SurfaceWeather open, shaded; // shaded is empty without a shade run
     SoilProfile open_soil, shaded_soil;
     CampbellSoil campbell_soil; // the same under open and shaded ground
     // empty without water; evenly spaced depth fractions (one point: uniform water)
     DepthTable temperature_water_profile_C;
-    Numbers water_depth_cm; // empty: always water; 0: dry
-    Numbers water_ice_m;    // empty: none
+    F64Array water_depth_cm; // empty: always water; 0: dry
+    F64Array water_ice_m;    // empty: none
     // food density per hour (DEB) everywhere, deb_X, and at each kind of place, deb_X_<kind>;
     // empty: not given
-    Numbers deb_X, deb_X_by_kind[MicrohabitatKind_count];
+    F64Array deb_X, deb_X_by_kind[MicrohabitatKind_count];
     // empty: not given; dew is DEW of the micro output; drinking_water_available 0-1
-    Numbers rainfall_mm, dew_mm_h, drinking_water_available;
+    F64Array rainfall_mm, dew_mm_h, drinking_water_available;
     // the calendar of the hours (DOY and TIME of the micro output, its dates as seconds since
     // 1970-01-01 on the clock of the site); empty: not given
-    Numbers day_of_year, hour, date_s;
+    F64Array day_of_year, hour, date_s;
 };
 
 static u64 climate_hour_count(const Microclimate *climate)
@@ -277,8 +277,8 @@ struct Habitat
 {
     const Microclimate *microclimate;
     WaterProperties water_properties; // of the pond (its conductivity)
-    Numbers times_s;                  // of the hours
-    Numbers drinking_surface;         // water available at the surface per hour (water 1, retreat 0), or none
+    F64Array times_s;                 // of the hours
+    F64Array drinking_surface;        // water available at the surface per hour (water 1, retreat 0), or none
 };
 static Habitat make_habitat(const Microclimate *microclimate, WaterProperties water_properties, Arena *arena);
 

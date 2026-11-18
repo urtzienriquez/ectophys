@@ -235,7 +235,7 @@ struct OptionList
     u64 count;
 };
 // the indices of the given texts in names, each once; fails on an unknown name or one given twice
-static OptionList options_of_texts(const char *parameter, const TextList *given, const char *const *names, u64 count);
+static OptionList options_of_texts(const char *parameter, const TextArray *given, const char *const *names, u64 count);
 
 // the energy budget's options (deb/energy_budget.h, deb/reproduction.h)
 #define DEB_MODEL_VALUES(X) X(DebModel, none) X(DebModel, std) X(DebModel, romoli) // the setting deb

@@ -238,7 +238,7 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
     }
     else if (column)
     {
-        const Numbers copy = copy_numbers(&call->arena, values, count);
+        const F64Array copy = copy_numbers(&call->arena, values, count);
         column->list.values = (f64 *)copy.values;
         column->list.count = column->list.capacity = copy.count;
     }
@@ -487,7 +487,7 @@ extern "C" int ectophys_body_geometry(EctophysCall *call, const double *standard
         return 1;
     }
     clear_result(call);
-    const Numbers masses = copy_numbers(&call->arena, standard_masses_g, count);
+    const F64Array masses = copy_numbers(&call->arena, standard_masses_g, count);
     const SimulationResult result = given_what_it_takes("geometry", false, true, call->is_life_cycle)
                                         ? run_body_geometry(&call->animal, &masses, &call->arena)
                                         : SimulationResult{};
@@ -516,7 +516,7 @@ extern "C" int ectophys_period_hours_file(EctophysCall *call, const char *path)
     clear_result(call);
     NamedColumns columns = {};
     NamedColumn *hours = named_column(&columns, "hours");
-    const Numbers given = read_period_hours(path, &call->arena);
+    const F64Array given = read_period_hours(path, &call->arena);
     hours->list = {(f64 *)given.values, given.count, given.count};
     const SimulationResult result = failed() ? SimulationResult{} : columns_result(&columns, &call->arena);
     return leave_with_result(call, &result);
@@ -613,7 +613,7 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     clear_result(call);
     Arena *arena = &call->arena;
     const Parameters defaults = default_parameters();
-    const TextList lines = split_text(arena, parameter_table(&defaults, arena), '\n');
+    const TextArray lines = split_text(arena, parameter_table(&defaults, arena), '\n');
     const u64 rows = lines.count - 1; // after the header
     const char *const names[] = {"name", "kind", "type", "group", "hourly", "default", "description"};
     const char **fields[array_count(names)];
@@ -624,7 +624,7 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     for (u64 i = 0; i < rows; ++i)
     {
         // the fields between tabs, the description last (it has no tab)
-        const TextList field = split_text(arena, lines.texts[i + 1], '\t');
+        const TextArray field = split_text(arena, lines.texts[i + 1], '\t');
         assert(field.count == array_count(names));
         for (u64 j = 0; j < array_count(names); ++j)
         {

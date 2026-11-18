@@ -94,7 +94,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
 static SimulationResult run_energy_budget(const Parameters *pars, const NamedColumns *columns, Arena *arena);
 // The body geometry (areas, lengths, volume, internal conductances) for each standard mass (none:
 // the parameters').
-static SimulationResult run_body_geometry(const Parameters *pars, const Numbers *standard_masses_g, Arena *arena);
+static SimulationResult run_body_geometry(const Parameters *pars, const F64Array *standard_masses_g, Arena *arena);
 // T_c from Eq. 7 at steady state with the measured temperature_skin_C, as Tracy's Table 3.
 static SimulationResult run_core_from_skin(const Parameters *pars, const NamedColumns *columns, Arena *arena);
 

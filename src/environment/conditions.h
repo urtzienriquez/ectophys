@@ -127,7 +127,7 @@ struct TimeInterval
     u64 upper;
     bool between;
 };
-static TimeInterval find_time_interval(const Numbers *times, f64 time_s, u64 *hint);
+static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *hint);
 
 // Every value of the conditions of a moment within its range (NaN, not given, passes): the
 // humidity 0-100, the fractions 0-1, the zenith 0-180, what cannot be negative, the pressure
@@ -158,7 +158,7 @@ struct EnvironmentTable
 {
     Conditions *rows;
     u64 row_count;
-    Numbers times_s;
+    F64Array times_s;
 };
 // from named columns (of a CSV file, read_csv_columns(), or given to the library); unknown
 // columns are skipped; needs_weather = false: the air temperature, humidity and wind are not
@@ -168,7 +168,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *time_hint);
 // A column of the table, in the arena; none if every_row and a row lacks it, or if no row
 // gives it.
-static Numbers table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,
-                            Arena *arena);
+static F64Array table_column(const EnvironmentTable *table, f64 Conditions::*conditions_member, bool every_row,
+                             Arena *arena);
 
 #endif

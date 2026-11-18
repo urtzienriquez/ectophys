@@ -152,14 +152,14 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
 // ---- the microclimate, from its values ----
 
 // the values of a name, every one (none when it was not given)
-static Numbers climate_numbers(const ClimateValues *given, const char *name)
+static F64Array climate_numbers(const ClimateValues *given, const char *name)
 {
     const ClimateValue *value = climate_value(given, name);
     if (!value)
     {
         return {};
     }
-    Numbers numbers = {value->values, value->rows * value->columns};
+    F64Array numbers = {value->values, value->rows * value->columns};
     return numbers;
 }
 
@@ -197,7 +197,7 @@ static const char *microclimate_element_name(char *text, u64 size, const char *s
 }
 
 // a vector of the microclimate with one value per hour (or none, when it may be absent)
-static bool check_hourly(const Numbers *values, const char *name, u64 hours, bool needed)
+static bool check_hourly(const F64Array *values, const char *name, u64 hours, bool needed)
 {
     if (values->count == hours || (!needed && values->count == 0))
     {
@@ -289,10 +289,10 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
         return {};
     }
     // the soil's hydraulics (optional): one value per depth
-    Numbers *const hydraulics[] = {&climate.campbell_soil.air_entry_J_kg, &climate.campbell_soil.campbell_b,
-                                   &climate.campbell_soil.saturated_conductivity_kg_s_per_m3,
-                                   &climate.campbell_soil.bulk_density_Mg_m3,
-                                   &climate.campbell_soil.mineral_density_Mg_m3};
+    F64Array *const hydraulics[] = {&climate.campbell_soil.air_entry_J_kg, &climate.campbell_soil.campbell_b,
+                                    &climate.campbell_soil.saturated_conductivity_kg_s_per_m3,
+                                    &climate.campbell_soil.bulk_density_Mg_m3,
+                                    &climate.campbell_soil.mineral_density_Mg_m3};
     for (u64 i = 0; i < array_count(hydraulics); ++i)
     {
         *hydraulics[i] = climate_numbers(given, campbell_soil_names[i]);
@@ -327,8 +327,8 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
         SurfaceWeather *weather = &(side_index == 0 ? climate.open : climate.shaded);
         SoilProfile *soil = &(side_index == 0 ? climate.open_soil : climate.shaded_soil);
         char name[64]; // the element of the side, as open_temperature_air_C
-        Numbers *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
-                                            &weather->wind_speed_m_s, &weather->temperature_sky_C};
+        F64Array *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
+                                             &weather->wind_speed_m_s, &weather->temperature_sky_C};
         DepthTable *const soil_tables[] = {&soil->temperature_C, &soil->humidity_air_percent,
                                            &soil->water_potential_J_kg, &soil->thermal_conductivity_W_m_K};
         // the open side is needed, the shaded one optional; of the soil, only the temperature

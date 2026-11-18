@@ -45,7 +45,7 @@ struct MassBalance
     f64 enthalpy_nitrogen_waste;
 };
 // h_N of ammonia, urea or uric acid (DEBtool get_N_waste; J/C-mol), 0 for another waste.
-static f64 nitrogen_waste_enthalpy(const Numbers *n_N);
+static f64 nitrogen_waste_enthalpy(const F64Array *n_N);
 static MassBalance make_mass_balance(const Parameters *pars);
 // Fluxes over an interval (or rates, with all inputs per unit time).
 static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64 reserve_change_J,

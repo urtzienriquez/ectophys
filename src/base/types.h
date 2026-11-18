@@ -106,14 +106,14 @@ inline void sort_increasing(f64 *values, u64 count)
     }
 }
 
-// A list of numbers, and one of texts, held elsewhere (in an arena, or in static memory): what
-// a parameter of several values holds.
-struct Numbers
+// An array of numbers, and one of texts, held elsewhere (in an arena, or in static memory), of a
+// fixed count, read only (a list grows: F64List): what a parameter of several values holds.
+struct F64Array
 {
     const f64 *values;
     u64 count;
 };
-struct TextList
+struct TextArray
 {
     const char **texts;
     u64 count;

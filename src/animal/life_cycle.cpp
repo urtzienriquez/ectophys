@@ -26,7 +26,7 @@ static bool compare_every_value(const char *)
 // A period's selection of when it holds, as text (a life cycle file, R, Julia): "80-150, 200",
 // the whole numbers of its ranges and lists, from lowest to highest (days 1-366, hours of the day
 // 0-23), in the arena (none for NULL or ""); `what` names the value in an error.
-static Numbers parse_number_ranges(const char *text, const char *what, f64 lowest, f64 highest, Arena *arena)
+static F64Array parse_number_ranges(const char *text, const char *what, f64 lowest, f64 highest, Arena *arena)
 {
     F64List numbers = {};
     if (!text || !text[0])
@@ -34,7 +34,7 @@ static Numbers parse_number_ranges(const char *text, const char *what, f64 lowes
         return {};
     }
     const char *whole = trimmed(arena, text);
-    const TextList parts = split_text(arena, whole, ',');
+    const TextArray parts = split_text(arena, whole, ',');
     // every part a number or a range (spaces around the dash allowed); none empty, nor a comma at the end
     if (whole[0] && whole[strlen(whole) - 1] == ',')
     {
@@ -50,14 +50,14 @@ static Numbers parse_number_ranges(const char *text, const char *what, f64 lowes
         bool ok = part[0] && parse_number(part, &first, &used);
         last = first;
         const char *after = part + (ok ? used : 0);
-        while (*after == ' ')
+        while (is_space(*after))
         {
             ++after;
         }
         if (ok && *after == '-')
         {
             const char *rest = after + 1;
-            while (*rest == ' ')
+            while (is_space(*rest))
             {
                 ++rest;
             }
@@ -78,7 +78,7 @@ static Numbers parse_number_ranges(const char *text, const char *what, f64 lowes
             append(arena, &numbers, value);
         }
     }
-    return Numbers{numbers.values, numbers.count};
+    return F64Array{numbers.values, numbers.count};
 }
 
 static Stage parse_stage(const char *name)
@@ -225,7 +225,7 @@ static bool is_period_selection(const char *key)
            same_text(key, "hours");
 }
 
-static Numbers read_period_hours(const char *path, Arena *arena)
+static F64Array read_period_hours(const char *path, Arena *arena)
 {
     const NamedColumns columns = read_csv_numbers(path, "period hours", arena);
     if (failed())
@@ -237,12 +237,12 @@ static Numbers read_period_hours(const char *path, Arena *arena)
         fail("period hours %s: no column", path);
         return {};
     }
-    return Numbers{columns.columns[0].list.values, columns.columns[0].list.count};
+    return F64Array{columns.columns[0].list.values, columns.columns[0].list.count};
 }
 
 static LifeCycleSection parse_section_header(const char *header, const char *path, s32 line_number, Arena *arena)
 {
-    const TextList words = line_words(header, arena);
+    const TextArray words = line_words(header, arena);
     LifeCycleSection section = {};
     section.line_number = line_number;
     if (words.count == 2 && same_text(words.texts[0], "stage"))
@@ -269,7 +269,7 @@ static void set_period_selection(Period *period, const char *key, const char *va
     append_format(&what, "%s: %s", where, key);
     if (same_text(key, "stages"))
     {
-        const TextList stages = split_text(arena, value, ',');
+        const TextArray stages = split_text(arena, value, ',');
         for (u64 i = 0; i < stages.count && !failed(); ++i)
         {
             add_period_stage(period, trimmed(arena, stages.texts[i]));
@@ -398,7 +398,7 @@ static Stage life_stage(const EnergyBudget *budget, const DebState *state)
     return metamorphosis > 0.0 && stage_maturity(state) < metamorphosis ? Stage_larva : Stage_juvenile;
 }
 
-static bool contains_number(const Numbers *values, f64 value)
+static bool contains_number(const F64Array *values, f64 value)
 {
     for (u64 i = 0; i < values->count; ++i)
     {
@@ -410,7 +410,7 @@ static bool contains_number(const Numbers *values, f64 value)
     return false;
 }
 
-static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const Numbers *hour,
+static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const F64Array *hour,
                             u64 environment_hour_count, Arena *arena)
 {
     for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)

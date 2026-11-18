@@ -59,7 +59,7 @@ animal and its surroundings.
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/numerics/linear_algebra.h` | LU decomposition of small matrices (`lu_factorise`, `lu_solve`): the Rosenbrock stages and the minerals of the mass balance |
-| `src/base/types.h` | the sized types, with short names (`f64`, `u64`, `s32`, ...), `array_count`, `Numbers`, `TextList`, and `minimum`, `maximum`, `swap`, `first_not_below`, `sort_increasing` |
+| `src/base/types.h` | the sized types, with short names (`f64`, `u64`, `s32`, ...), `array_count`, `F64Array`, `TextArray`, and `minimum`, `maximum`, `swap`, `first_not_below`, `sort_increasing` |
 | `src/base/errors.h` | errors as values: `fail()`, `failed()`, `add_to_error()`, `take_error()` |
 | `src/base/arena.h` | arenas: blocks from `malloc` given out in pieces and freed together, temporary memory, `F64List`, `copy_numbers` |
 | `src/base/text.h` | text in arenas and by value: copies (`copy_text`, `copy_part`, `trimmed`, `copy_name`), comparison (`same_text`, `name_in_list`, `is_missing_text`), items and words (`split_text`, `line_words`), `TextBuilder`, `LongText` (`append_long_text`), the lists of names in messages (`names_text`) |

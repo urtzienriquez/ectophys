@@ -60,22 +60,22 @@ static bool to_bool(const char *key, const char *value)
 }
 
 // a list of numbers, comma-separated, in the arena
-static Numbers to_numbers(const char *key, const char *value, Arena *arena)
+static F64Array to_numbers(const char *key, const char *value, Arena *arena)
 {
-    const TextList items = split_text(arena, value, ',');
+    const TextArray items = split_text(arena, value, ',');
     f64 *values = push_array(arena, f64, items.count);
     for (u64 item_index = 0; item_index < items.count; ++item_index)
     {
         values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), false, false);
     }
-    Numbers numbers = {values, items.count};
+    F64Array numbers = {values, items.count};
     return numbers;
 }
 
 // comma-separated names, each trimmed, in the arena; empty items dropped ("" is no names)
-static TextList to_texts(const char *value, Arena *arena)
+static TextArray to_texts(const char *value, Arena *arena)
 {
-    const TextList items = split_text(arena, value, ',');
+    const TextArray items = split_text(arena, value, ',');
     const char **texts = push_array(arena, const char *, items.count);
     u64 count = 0;
     for (u64 item_index = 0; item_index < items.count; ++item_index)
@@ -86,12 +86,12 @@ static TextList to_texts(const char *value, Arena *arena)
             texts[count++] = name;
         }
     }
-    TextList list = {texts, count};
+    TextArray list = {texts, count};
     return list;
 }
 
 // a list written as in a parameter file, "a, b"
-static void append_texts(TextBuilder *out, const TextList *list)
+static void append_texts(TextBuilder *out, const TextArray *list)
 {
     for (u64 i = 0; i < list->count; ++i)
     {
@@ -102,7 +102,7 @@ static void append_texts(TextBuilder *out, const TextList *list)
         append_text(out, list->texts[i]);
     }
 }
-static void append_numbers(TextBuilder *out, const Numbers *list)
+static void append_numbers(TextBuilder *out, const F64Array *list)
 {
     for (u64 i = 0; i < list->count; ++i)
     {
@@ -119,7 +119,7 @@ typedef void GetFunction(const Parameters *pars, TextBuilder *out);  // writes t
 typedef bool SameFunction(const Parameters *a, const Parameters *b); // the values are equal
 
 // equal lists of numbers (exactly, not as their text)
-static bool same_numbers(const Numbers *a, const Numbers *b)
+static bool same_numbers(const F64Array *a, const F64Array *b)
 {
     return a->count == b->count && (a->count == 0 || memcmp(a->values, b->values, a->count * sizeof(f64)) == 0);
 }
@@ -207,7 +207,7 @@ struct ParameterEntry
 static void set_regulation(Parameters *pars, const char *key, const char *value, Arena *arena)
 {
     pars->thermoregulation = pars->hydroregulation = false;
-    const TextList needs = to_texts(value, arena);
+    const TextArray needs = to_texts(value, arena);
     for (u64 need_index = 0; need_index < needs.count; ++need_index)
     {
         const char *need = needs.texts[need_index];
@@ -576,7 +576,7 @@ inline const char *exact_value_text(const char *key, const char *value, Arena *a
     {
         return value;
     }
-    const TextList parts = split_text(arena, value, ',');
+    const TextArray parts = split_text(arena, value, ',');
     TextBuilder text = make_text_builder(arena);
     for (u64 i = 0; i < parts.count; ++i)
     {
@@ -635,8 +635,8 @@ static void check_parameter_values(const Parameters *pars)
         }
     }
     // the compositions: the indices of C, H, O and N
-    const Numbers *const compositions[] = {&pars->deb_n_X, &pars->deb_n_V, &pars->deb_n_E, &pars->deb_n_P,
-                                           &pars->deb_n_N};
+    const F64Array *const compositions[] = {&pars->deb_n_X, &pars->deb_n_V, &pars->deb_n_E, &pars->deb_n_P,
+                                            &pars->deb_n_N};
     const char *const composition_names[] = {"deb_n_X", "deb_n_V", "deb_n_E", "deb_n_P", "deb_n_N"};
     for (u64 i = 0; i < array_count(compositions); ++i)
     {
@@ -661,7 +661,7 @@ static void check_parameter_values(const Parameters *pars)
             return;
         }
     }
-    const Numbers *range = &pars->water_depth_range;
+    const F64Array *range = &pars->water_depth_range;
     if (range->count != 2 ||
         !(0.0 <= range->values[0] && range->values[0] <= range->values[1] && range->values[1] <= 1.0))
     {

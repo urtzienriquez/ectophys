@@ -12,10 +12,10 @@
 struct Parameters
 {
 #define NUMBER(name, kind, group, text, ...) f64 name;
-#define NUMBERS(name, kind, group, text, ...) Numbers name;
+#define NUMBERS(name, kind, group, text, ...) F64Array name;
 #define FLAG(name, kind, group, text, ...) bool name;
 #define TEXT(name, kind, group, text, ...) const char *name;
-#define TEXTS(name, kind, group, text, ...) TextList name;
+#define TEXTS(name, kind, group, text, ...) TextArray name;
 #define FIELD(type, name, ...) type name;
 #define ENTRY(name, kind, type, group, text, set, get)
 #include "parameter_list.h"

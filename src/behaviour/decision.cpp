@@ -335,7 +335,7 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     }
     if (is_explaining(decision))
     {
-        const TextList *periods = &decision->animal->parameters.active_periods;
+        const TextArray *periods = &decision->animal->parameters.active_periods;
         LongText named = {};
         for (u64 i = 0; i < periods->count; ++i)
         {

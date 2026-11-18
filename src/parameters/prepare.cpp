@@ -142,7 +142,7 @@ static void check_behaviour_choices(const Parameters *pars, const ModelOptions *
         fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
         return;
     }
-    const Numbers *range = &pars->water_depth_range; // two fractions (check_parameter_values)
+    const F64Array *range = &pars->water_depth_range; // two fractions (check_parameter_values)
     if (!(pars->water_depth_fraction >= range->values[0] && pars->water_depth_fraction <= range->values[1]))
     {
         fail("water_depth_fraction must be within water_depth_range");

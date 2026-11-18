@@ -46,7 +46,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     ConditionsCache conditions_cache = {};
     const Parameters *animal_pars = current_parameters(&life);
     s64 animal_changes = 0;
-    const Numbers *times = habitat ? &habitat->times_s : &table->times_s; // increasing (environment_table)
+    const F64Array *times = habitat ? &habitat->times_s : &table->times_s; // increasing (environment_table)
     DebFlows deb_step = {};
     f64 deb_interval_s = 0.0;
     bool foraging = false; // over the interval that ended at the row

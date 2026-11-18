@@ -39,7 +39,7 @@ struct Period
     Parameters parameters;
     // when it holds (every one given must): its days of the year, its hours of the day, and
     // per hour of the environment not 0 in it
-    Numbers days, hours_of_day, given_hours;
+    F64Array days, hours_of_day, given_hours;
     const u8 *hours; // per hour of the environment: 1 in the period (resolve_periods)
     u64 hour_count;
     Stage stages[Stage_count]; // the stages it applies to; none = all
@@ -90,7 +90,7 @@ static void add_period_stage(Period *period, const char *stage);
 
 // A period's hours file: a CSV file whose first column is a 0 or 1 per hour of the environment
 // (checked with the periods: resolve_periods), in the arena; the same for every front end.
-static Numbers read_period_hours(const char *path, Arena *arena);
+static F64Array read_period_hours(const char *path, Arena *arena);
 // A section of a life cycle file, from its header: [stage <stage>] or [period <name>] (a name in
 // double quotes may hold spaces); path and line_number name the line in an error.
 struct LifeCycleSection
@@ -131,7 +131,7 @@ static Stage life_stage(const EnergyBudget *budget, const DebState *state);
 // The hours of every period, from the calendar of the environment (day_of_year and hour of the
 // day of each of its hours, empty when not given), in the arena. A period's given hours are 0 or
 // 1 (another value, NaN too, is an error).
-static void resolve_periods(LifeCycle *cycle, const Numbers *day_of_year, const Numbers *hour,
+static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const F64Array *hour,
                             u64 environment_hour_count, Arena *arena);
 
 // The animals of a life cycle, built once: one per distinct parameter set. BodyInputs and

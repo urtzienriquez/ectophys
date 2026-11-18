@@ -97,9 +97,9 @@ static void clean_csv_field(char *text)
 
 // the fields of a line, cleaned, in the arena (a line that ends with a comma ends with an empty
 // field)
-static TextList split_csv_line(const char *line, Arena *arena)
+static TextArray split_csv_line(const char *line, Arena *arena)
 {
-    TextList items = split_text(arena, line, ',');
+    TextArray items = split_text(arena, line, ',');
     const u64 length = strlen(line);
     if (length > 0 && line[length - 1] == ',')
     {
@@ -180,7 +180,7 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
     }
     const char *at = text, *const text_end = text + size;
     const char *header_end = end_of_line(at, text_end, &at);
-    const TextList header = split_csv_line(copy_part(text_arena, text, (u64)(header_end - text)), text_arena);
+    const TextArray header = split_csv_line(copy_part(text_arena, text, (u64)(header_end - text)), text_arena);
     NamedColumns data = {};
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
@@ -215,8 +215,8 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
         {
             --end;
         }
-        const char *visible = field; // the first character that is not a space or a tab
-        while (visible < end && (*visible == ' ' || *visible == '\t'))
+        const char *visible = field; // the first character that is not whitespace
+        while (visible < end && is_space(*visible))
         {
             ++visible;
         }

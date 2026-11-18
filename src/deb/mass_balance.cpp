@@ -9,7 +9,7 @@ struct Composition
 {
     f64 n[4];
 };
-static Composition composition(const Numbers *indices) // 4 values (prepare_parameters)
+static Composition composition(const F64Array *indices) // 4 values (prepare_parameters)
 {
     Composition result = {};
     memcpy(result.n, indices->values, sizeof(result.n));
@@ -45,7 +45,7 @@ static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
 }
 
 // (enthalpies as NicheMapR; another waste needs deb_h_N: prepare_parameters)
-static f64 nitrogen_waste_enthalpy(const Numbers *n_N)
+static f64 nitrogen_waste_enthalpy(const F64Array *n_N)
 {
     const Composition waste = composition(n_N);
     if (is_waste(&waste, 0.0, 3.0, 0.0, 1.0))

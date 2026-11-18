@@ -118,8 +118,8 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
     {
         return {};
     }
-    const Numbers day_of_year = table_column(&table, &Conditions::day_of_year, true, arena);
-    const Numbers hour = table_column(&table, &Conditions::hour, true, arena);
+    const F64Array day_of_year = table_column(&table, &Conditions::day_of_year, true, arena);
+    const F64Array hour = table_column(&table, &Conditions::hour, true, arena);
     resolve_periods(&resolved, &day_of_year, &hour, table.row_count, arena);
     if (failed())
     {
@@ -356,10 +356,10 @@ static void body_geometry_row(const Parameters *pars, const ModelOptions *opts, 
                      substrate_to_core_conductance(pars, opts, &geometry, pars->substrate_conductivity_W_m_K), out);
 }
 
-static SimulationResult run_body_geometry(const Parameters *pars, const Numbers *given_masses_g, Arena *arena)
+static SimulationResult run_body_geometry(const Parameters *pars, const F64Array *given_masses_g, Arena *arena)
 {
-    const Numbers standard_masses = given_masses_g->count > 0 ? *given_masses_g : Numbers{&pars->standard_mass_g, 1};
-    const Numbers *standard_masses_g = &standard_masses;
+    const F64Array standard_masses = given_masses_g->count > 0 ? *given_masses_g : F64Array{&pars->standard_mass_g, 1};
+    const F64Array *standard_masses_g = &standard_masses;
     SimulationResult result = {};
     result.arena = arena;
     const ModelOptions opts = prepare_parameters(pars);

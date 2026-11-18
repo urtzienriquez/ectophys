@@ -69,16 +69,23 @@ static const char *copy_part(Arena *arena, const char *text, u64 count)
     return copy;
 }
 
+// a space, tab or line end (the whitespace of every text read)
+static bool is_space(char character)
+{
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\v' ||
+           character == '\f';
+}
+
 // the items of text between the separators, in the arena; a last item that is empty is
 // dropped, so that "a,b," is a and b, and "" is no item
-static TextList split_text(Arena *arena, const char *text, char separator)
+static TextArray split_text(Arena *arena, const char *text, char separator)
 {
     u64 most = 1;
     for (const char *c = text; *c; ++c)
     {
         most += *c == separator;
     }
-    TextList items = {push_array(arena, const char *, most), 0};
+    TextArray items = {push_array(arena, const char *, most), 0};
     const char *start = text;
     for (const char *c = text;; ++c)
     {
@@ -100,14 +107,14 @@ static TextList split_text(Arena *arena, const char *text, char separator)
 
 // the words of a line (of a batch file, or a section header; a word in double quotes may hold
 // spaces), in the arena
-static TextList line_words(const char *line, Arena *arena)
+static TextArray line_words(const char *line, Arena *arena)
 {
     const char **words = push_array(arena, const char *, strlen(line) / 2 + 1);
     u64 count = 0;
     const char *at = line;
     while (*at)
     {
-        while (*at == ' ' || *at == '\t')
+        while (is_space(*at))
         {
             ++at;
         }
@@ -118,14 +125,14 @@ static TextList line_words(const char *line, Arena *arena)
         const bool quoted = *at == '"';
         const char *start = quoted ? at + 1 : at;
         const char *end = start;
-        while (*end && (quoted ? *end != '"' : (*end != ' ' && *end != '\t')))
+        while (*end && (quoted ? *end != '"' : !is_space(*end)))
         {
             ++end;
         }
         words[count++] = copy_part(arena, start, (u64)(end - start));
         at = quoted && *end ? end + 1 : end;
     }
-    return TextList{words, count};
+    return TextArray{words, count};
 }
 
 // Text written piece by piece into an arena, always ended by its 0; it grows by doubling (as
@@ -189,13 +196,6 @@ static TextBuilder make_text_builder(Arena *arena)
     TextBuilder builder = {arena, 0, 0, 0};
     append_part(&builder, "", 0);
     return builder;
-}
-
-// a space, tab or line end (the whitespace of every text read)
-static bool is_space(char character)
-{
-    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\v' ||
-           character == '\f';
 }
 
 // text without its leading and trailing whitespace, copied into the arena

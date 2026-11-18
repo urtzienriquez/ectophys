@@ -41,7 +41,7 @@ static u64 near_index(const f64 *times, u64 count, f64 time_tolerance_s, f64 tim
     return next < count && fabs(times[next] - time_s) < time_tolerance_s ? next : count;
 }
 
-static IntegrationTargets integration_targets(const f64 *output_times, u64 output_count, const Numbers *breakpoints,
+static IntegrationTargets integration_targets(const f64 *output_times, u64 output_count, const F64Array *breakpoints,
                                               f64 start_time_s, Arena *arena)
 {
     IntegrationTargets targets = {};
@@ -107,7 +107,7 @@ struct TransientRun
     const BehaviourRules *behaviour_rules; // or null
     const Parameters *parameters;
     s64 animal_change_count;
-    Numbers environment_times; // the times of the environment (not a copy)
+    F64Array environment_times; // the times of the environment (not a copy)
     f64 start_time_s;
     IntegrationTargets targets;
     Choice choice;

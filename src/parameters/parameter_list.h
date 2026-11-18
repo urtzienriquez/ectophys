@@ -4,10 +4,10 @@
 //
 // An X-macro list, included once per use (parameters/parameters.h, parameters/parameters.cpp):
 //   NUMBER(name, kind, group, text, default)    f64           key = 1.5
-//   NUMBERS(name, kind, group, text, default)   Numbers       key = 1, 2, 3
+//   NUMBERS(name, kind, group, text, default)   F64Array      key = 1, 2, 3
 //   FLAG(name, kind, group, text, default)      bool          key = true
 //   TEXT(name, kind, group, text, default)      const char *  key = word
-//   TEXTS(name, kind, group, text, default)     TextList      key = word, word
+//   TEXTS(name, kind, group, text, default)     TextArray     key = word, word
 //   FIELD(type, name, default)                  a member set by an ENTRY, not a key of its own
 //   ENTRY(name, kind, type, group, text, set, get)  a key whose value is not one member
 // The kind is who sets the value: "parameters" (the modelled animal, as in a preset),
