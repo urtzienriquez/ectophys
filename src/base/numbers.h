@@ -13,32 +13,18 @@
 
 #include "text.h"
 
-// the number at the start of text, and in *used the characters it took; false if there is
-// none, or if it is out of the range of f64 (overflow, or underflow to a denormal or zero)
-static bool parse_number(const char *text, f64 *value, u64 *used)
-{
-    errno = 0;
-    char *end = 0;
-    const f64 number = strtod(text, &end);
-    if (end == text || errno == ERANGE)
-    {
-        return false;
-    }
-    *value = number;
-    *used = (u64)(end - text);
-    return true;
-}
-
-// A decimal number that fills the text (whitespace may follow): no hexadecimal, no NaN, and
-// inf only when infinite_allowed (a value read from text, style.md).
+// A decimal number that fills the text (whitespace around it allowed), as strtod reads it: no
+// hexadecimal, no NaN, inf only when infinite_allowed, and none out of the range of f64 (overflow,
+// or underflow to a denormal or zero). Every value read from text (style.md).
 static bool parse_decimal(const char *text, bool infinite_allowed, f64 *number)
 {
-    u64 used = 0;
-    if (!parse_number(text, number, &used))
+    errno = 0;
+    char *rest = 0;
+    *number = strtod(text, &rest);
+    if (rest == text || errno == ERANGE)
     {
         return false;
     }
-    const char *rest = text + used;
     while (is_space(*rest))
     {
         ++rest;

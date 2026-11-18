@@ -45,28 +45,11 @@ static F64Array parse_number_ranges(const char *text, const char *what, f64 lowe
     for (u64 i = 0; i < parts.count; ++i)
     {
         const char *part = trimmed(arena, parts.texts[i]);
+        const char *dash = strchr(part, '-'); // a range (no number is below 0)
         f64 first = 0.0, last = 0.0;
-        u64 used = 0;
-        bool ok = part[0] && parse_number(part, &first, &used);
+        bool ok = parse_decimal(dash ? copy_part(arena, part, (u64)(dash - part)) : part, false, &first);
         last = first;
-        const char *after = part + (ok ? used : 0);
-        while (is_space(*after))
-        {
-            ++after;
-        }
-        if (ok && *after == '-')
-        {
-            const char *rest = after + 1;
-            while (is_space(*rest))
-            {
-                ++rest;
-            }
-            ok = parse_number(rest, &last, &used) && rest[used] == 0;
-        }
-        else
-        {
-            ok = ok && *after == 0;
-        }
+        ok = ok && (!dash || parse_decimal(dash + 1, false, &last));
         if (!ok || !(first >= lowest && last <= highest) || last < first || first != floor(first) ||
             last != floor(last))
         {

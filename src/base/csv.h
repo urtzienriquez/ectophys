@@ -154,8 +154,7 @@ static f64 read_csv_field(const char *begin, const char *end, const char *what, 
     {
         return same_text(text, "TRUE") ? 1.0 : 0.0;
     }
-    u64 used = 0;
-    if (parse_number(text, &value, &used) && used == strlen(text))
+    if (parse_decimal(text, true, &value))
     {
         return value;
     }

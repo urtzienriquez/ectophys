@@ -75,7 +75,6 @@ static bool parse_retreat_name(const char *name, f64 *depth, bool *shaded)
     const bool is_shade = strncmp(name, shade, strlen(shade)) == 0;
     const u64 length = strlen(name);
     const u64 start = is_open ? strlen(open) : strlen(shade);
-    u64 used = 0;
     char depth_text[64] = {};
     if ((is_open || is_shade) && length > 2 + start && length - 2 - start < sizeof(depth_text))
     {
@@ -83,7 +82,7 @@ static bool parse_retreat_name(const char *name, f64 *depth, bool *shaded)
     }
     *shaded = is_shade;
     return (is_open || is_shade) && length > 2 && same_text(name + length - 2, "cm") &&
-           parse_number(depth_text, depth, &used) && used == strlen(depth_text);
+           parse_decimal(depth_text, false, depth);
 }
 
 // the name of a retreat, as parse_retreat_name reads it: retreat_open_<depth>cm or retreat_shade_<depth>cm

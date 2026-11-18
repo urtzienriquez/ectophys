@@ -247,10 +247,8 @@ int main(s32 argc, char **argv)
         }
         else if (argc == 4)
         {
-            const char *value = argv[3] + 8;
-            u64 used = 0;
-            if (!(strncmp(argv[3], "threads=", 8) == 0 && parse_number(value, &threads, &used) && value[used] == 0 &&
-                  isfinite(threads) && threads >= 1.0 && threads == floor(threads)))
+            if (!(strncmp(argv[3], "threads=", 8) == 0 && parse_decimal(argv[3] + 8, false, &threads) &&
+                  threads >= 1.0 && threads == floor(threads)))
             {
                 fail("batch takes threads=N (a whole number from 1; at most %d are used): %s", (s32)max_worker_count,
                      argv[3]);
