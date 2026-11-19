@@ -18,7 +18,7 @@ run_model(
 \item{settings}{the run, model_settings().}
 }
 \value{
-a data frame with columns day_of_year, hour (and date when micro has calendar dates), the
+a data frame with columns date (NA without calendar dates), day_of_year, hour, the
   temperatures, every heat flux (W) and water flux (g/min), the water exchanged since the
   start (g), and with the energy budget its state and fluxes; attribute "info": how the run
   ended and the solver's steps.

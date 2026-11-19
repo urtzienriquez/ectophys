@@ -22,16 +22,6 @@ struct NumberRange
 
 // ---- a keyword's words ----
 
-// A family X(Type, name) makes both its enum and its names (Type_names), so they stay in step.
-#define KEYWORD_VALUE(Type, name) Type##_##name,
-#define KEYWORD_NAME(Type, name) #name,
-#define KEYWORD_FAMILY(Type, VALUES)                                                                                   \
-    enum Type : u32                                                                                                    \
-    {                                                                                                                  \
-        VALUES(KEYWORD_VALUE) Type##_count                                                                             \
-    };                                                                                                                 \
-    const char *const Type##_names[] = {VALUES(KEYWORD_NAME)};
-
 static bool has_keyword(const KeywordArray *list, u32 keyword)
 {
     for (u64 i = 0; i < list->count; ++i)
@@ -43,6 +33,16 @@ static bool has_keyword(const KeywordArray *list, u32 keyword)
     }
     return false;
 }
+
+// A family X(Type, name) makes both its enum and its names (Type_names), so they stay in step.
+#define KEYWORD_VALUE(Type, name) Type##_##name,
+#define KEYWORD_NAME(Type, name) #name,
+#define KEYWORD_FAMILY(Type, VALUES)                                                                                   \
+    enum Type : u32                                                                                                    \
+    {                                                                                                                  \
+        VALUES(KEYWORD_VALUE) Type##_count                                                                             \
+    };                                                                                                                 \
+    const char *const Type##_names[] = {VALUES(KEYWORD_NAME)};
 
 #define SHAPE_VALUES(X) X(Shape, allometric) X(Shape, cylinder) X(Shape, ellipsoid)
 KEYWORD_FAMILY(Shape, SHAPE_VALUES)

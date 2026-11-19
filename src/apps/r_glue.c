@@ -469,6 +469,18 @@ SEXP r_ectophys_value_file(SEXP path)
     return columns;
 }
 
+/* the columns of an environment table: numbers, or texts (missing) */
+SEXP r_ectophys_table_file(SEXP path)
+{
+    SEXP holder;
+    EctophysCall *call = begin_call(&holder);
+    check(holder, ectophys_table_file(call, text_argument(holder, path)));
+    SEXP columns = PROTECT(result_columns(call));
+    end_call(holder);
+    UNPROTECT(2);
+    return columns;
+}
+
 /* list(section, key, value, selection), texts */
 SEXP r_ectophys_life_cycle_rows(SEXP path)
 {

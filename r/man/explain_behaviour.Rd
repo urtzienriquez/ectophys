@@ -17,7 +17,9 @@ explain_behaviour(environment, parameters, settings, day_of_year, hour, now)
 
 \item{now}{the state of the animal: list(temperature_core_C (needed), hydration = 1,
 microhabitat = "surface", shade_percent = 0 (at the surface), water_depth_fraction = 0
-(in water), time_since_contact_s = 3600).}
+(in water), time_since_contact_s = 3600, orientation and body_state (those of the parameters),
+recovering = 0 (1: drinking back to hydration_resume), thirsty = 0 (1: thirsty in the hour
+before)). Without an energy budget (deb = "none").}
 }
 \value{
 a list of class ectophys_explanation, printed as a report: steps, every step of

@@ -125,6 +125,7 @@ load_ectophys <- function(force = FALSE) {
   model_run_deb <- entry("model_run_deb")
   model_runs <- entry("model_runs")
   value_file <- entry("value_file")
+  table_file <- entry("table_file")
   life_cycle_rows <- entry("life_cycle_rows")
   check_values <- entry("check_values")
   period_hours_file <- entry("period_hours_file")
@@ -138,6 +139,7 @@ load_ectophys <- function(force = FALSE) {
   .ectophys$model_run_deb_cpp <- function(run) .Call(model_run_deb, run)
   .ectophys$model_runs_cpp <- function(runs, threads) .Call(model_runs, runs, as.integer(threads))
   .ectophys$value_file_cpp <- function(path) .Call(value_file, path)
+  .ectophys$table_file_cpp <- function(path) .Call(table_file, path)
   .ectophys$life_cycle_rows_cpp <- function(path) .Call(life_cycle_rows, path)
   .ectophys$check_values_cpp <- function(group, names, caller) .Call(check_values, group, names, caller)
   .ectophys$period_hours_file_cpp <- function(path) .Call(period_hours_file, path)
@@ -258,8 +260,8 @@ model_settings <- function(...) {
 #'
 #' The first argument is what to start from: a microclimate (a NicheMapR micro output, or a
 #' folder written by write_model_input()), with which the animal has its places, behaviour and
-#' pond (the habitat route); an environment data frame (the columns of
-#' src/environment/conditions.h), one place (the table route); or another model_environment()
+#' pond (the habitat route); an environment table, a data frame or the path of a CSV file (the
+#' columns of src/environment/conditions.h), one place (the table route); or another model_environment()
 #' object; nothing = only the conditions, for run_deb(). The other arguments are the
 #' conditions it does not give (model_values("environment_conditions")), name = value or lists of them;
 #' each one value or, where it changes in time, one per hour (food deb_X..., water to drink
@@ -287,6 +289,8 @@ model_environment <- function(...) {
   base <- NULL
   folder <- is.character(first) && length(first) == 1 && dir.exists(first)
   if (folder && !file.exists(file.path(first, "climate.csv"))) stop("model_environment: ", first, " is not a microclimate folder (no climate.csv)", call. = FALSE)
+  # any other path is a table (CSV), read as the command line reads it
+  if (is.character(first) && length(first) == 1 && !folder) first <- as.data.frame(.ectophys$table_file_cpp(first), check.names = FALSE)
   if (inherits(first, "ectophys_environment") || is.data.frame(first) || (is.list(first) && !is.null(first$metout)) || folder) {
     base <- first
     arguments <- arguments[-1]

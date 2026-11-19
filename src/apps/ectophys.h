@@ -56,6 +56,8 @@ ECTOPHYS_API int ectophys_microclimate_folder(EctophysCall *call, const char *fo
 ECTOPHYS_API int ectophys_value_file(EctophysCall *call, const char *path);
 /* a life cycle file read into text columns section, key, value, selection (hours: a file path) */
 ECTOPHYS_API int ectophys_life_cycle_rows(EctophysCall *call, const char *path);
+/* an environment table (CSV) read as the command line reads it; a text column comes back missing */
+ECTOPHYS_API int ectophys_table_file(EctophysCall *call, const char *path);
 /* a period's hours file (CSV, 0 or 1 in its first column) read into one number column */
 ECTOPHYS_API int ectophys_period_hours_file(EctophysCall *call, const char *path);
 /* ---- the calculations; each one replaces the result of the one before ---- */

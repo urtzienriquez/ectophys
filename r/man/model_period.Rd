@@ -22,7 +22,8 @@ file ("80-150, 200").}
 
 \item{hours_of_day}{the hours of the day (0-23) of the period, the same way.}
 
-\item{hours}{TRUE or FALSE for every hour of the environment (any schedule).
+\item{hours}{TRUE or FALSE (or 1 or 0) for every hour of the environment (any schedule); the
+model checks them.
 Every one given must hold; the days and hours of the day are those of the environment
 (its day_of_year and hour).}
 }

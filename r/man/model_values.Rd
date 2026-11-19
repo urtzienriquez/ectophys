@@ -14,7 +14,7 @@ a data frame, one row per value.
 }
 \description{
 Table of every parameter of a run: name, group (animal_parameters, run_settings or
-environment_conditions), type (number, numbers, flag, text, texts (a list of names), keyword (a word
-of a fixed list) or keywords), topic, hourly, default (as text), allowed (a number's range, a
-keyword's words) and description; of one group only if `group` is given.
+environment_conditions), type (number, numbers, flag, text, texts (a list of names), keyword (a
+word of a fixed list) or keywords), topic, hourly, default (as text), allowed (a number's range,
+a keyword's words) and description; of one group only if `group` is given.
 }

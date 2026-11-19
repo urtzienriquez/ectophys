@@ -241,6 +241,17 @@ function period_hours(path)
         result(call).hours
     end
 end
+# an environment table, read as the command line reads it (a text column comes back missing)
+function table_file(path)
+    with_call() do call
+        check(call, ccall(c(:ectophys_table_file), Cint, (Ptr{Cvoid}, Cstring), call, path))
+        table = result(call)
+        for name in names(table) # a text column stays text, so give_environment sends it as one
+            eltype(table[!, name]) == Missing && (table[!, name] = Vector{Union{Missing,String}}(missing, nrow(table)))
+        end
+        table
+    end
+end
 function read_value_file(path)
     lines = value_lines(path)
     return [String(k) => String(v) for (k, v) in zip(lines.key, lines.value)]
@@ -249,8 +260,8 @@ end
 """
     model_environment(data; conditions...)
 
-The site: a table (a DataFrame with the columns of an environment, one row per hour: time_s,
-temperature_air_C, humidity_air_percent, ...; one place), the path of a microclimate folder
+The site: a table (a DataFrame, or the path of a CSV file, with the columns of an environment, one
+row per hour: time_s, temperature_air_C, humidity_air_percent, ...; one place), the path of a microclimate folder
 written by write_model_input() (in R or Julia), or the values of a microclimate (a Dict of name =>
 number, hourly vector or hours x nodes matrix, the names of struct Microclimate in
 src/environment/microhabitats.h: solar_global_W_m2, open_temperature_air_C,
@@ -270,6 +281,7 @@ model_environment(data::Union{DataFrame,AbstractDict}; conditions...) =
 model_environment(; conditions...) = Environment(with_hourly(DataFrame(), conditions)...)
 only_conditions(e::Environment) = e.data isa DataFrame && all(in(hourly_names()), names(e.data))
 function model_environment(folder::AbstractString; conditions...)
+    isdir(folder) || return model_environment(table_file(folder); conditions...) # a table (CSV)
     isfile(joinpath(folder, "climate.csv")) || error("model_environment: $folder is not a microclimate folder (no climate.csv)")
     values = Values("environment_conditions", Pair{String,String}[])
     file = joinpath(folder, "environment.txt")

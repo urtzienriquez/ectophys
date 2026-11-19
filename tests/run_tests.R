@@ -114,6 +114,11 @@ checks_ok <- refused(run_model(model_environment(week), model_parameters(skin_we
                          model_parameters(appendages = "limbs", appendage_area_fraction = 0.3, appendage_mass_fraction = 0.2,
                                           appendage_diameter_m = 0.01), model_settings()))
 if (!checks_ok) failures["checks"] <- "an impossible value was not refused"
+# a table given as the path of its CSV file, read as the command line reads it
+from_path <- model_environment(file.path(test_dir, "data", "madison_year_open.csv"))$data
+csv_ok <- isTRUE(all.equal(from_path, read_environment("madison_year_open.csv"), tolerance = 1e-14,
+                           check.attributes = FALSE))
+if (!csv_ok) failures["csv_path"] <- "an environment table from its CSV path differs from the file"
 table_ok <- identical(model_values(), readRDS(file.path(test_dir, "reference", "parameter_table.rds")))
 if (!table_ok) failures["parameter_table"] <- "parameter table differs"
 if (compare_references) {
@@ -122,7 +127,7 @@ if (compare_references) {
     min(replicate(3, system.time(run_case(case))[["elapsed"]]))
   })
   reference_timing <- readRDS(file.path(test_dir, "reference", "timing.rds"))
-  cat(sprintf("%d cases compared, %d failed\n", length(reference), length(setdiff(names(failures), c("parameter_table", "never_moves", "male", "hourly_food", "missing_value", "checks")))))
+  cat(sprintf("%d cases compared, %d failed\n", length(reference), length(setdiff(names(failures), c("parameter_table", "never_moves", "male", "hourly_food", "missing_value", "checks", "csv_path")))))
 } else {
   cat("regression references: not compared (ECTOPHYS_REFERENCES = skip)\n")
 }
@@ -130,6 +135,7 @@ cat("behaviour that never moves:", if (is.na(failures["never_moves"])) "identica
 cat("parameter table:", if (table_ok) "identical" else "DIFFERENT", "\n")
 cat("male from an entry:", if (male_ok) "as expected" else "WRONG", "\n")
 cat("food given hourly:", if (food_ok) "that of the kind of place, before deb_X" else "WRONG", "\n")
+cat("environment table from its CSV path:", if (csv_ok) "as the file" else "DIFFERENT", "\n")
 cat("missing value in a microclimate:", if (holed_ok) "refused" else "NOT REFUSED", "\n")
 cat("impossible values:", if (checks_ok) "refused" else "NOT REFUSED", "\n")
 if (compare_references) {

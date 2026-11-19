@@ -403,6 +403,36 @@ extern "C" int ectophys_life_cycle_rows(EctophysCall *call, const char *path)
     return file_rows(call, path, true);
 }
 
+extern "C" int ectophys_table_file(EctophysCall *call, const char *path)
+{
+    if (!enter_call(call))
+    {
+        return 1;
+    }
+    clear_result(call);
+    const NamedColumns columns = read_csv_columns(path, "environment", &call->arena);
+    const u64 rows = columns.count > 0 ? columns.columns[0].list.count : 0;
+    for (u64 j = 0; j < columns.count; ++j)
+    {
+        const NamedColumn *given = &columns.columns[j];
+        ResultColumn *column = &call->columns[j];
+        *column = {};
+        column->name = given->name;
+        if (given->text)
+        {
+            // every value missing: a run refuses a text column it needs, as on the command line
+            column->texts = push_array(&call->arena, const char *, rows);
+            memset(column->texts, 0, rows * sizeof(const char *));
+            continue;
+        }
+        column->numbers = given->list.numbers;
+        column->stride = 1;
+    }
+    call->column_count = columns.count;
+    call->row_count = rows;
+    return leave_call(call);
+}
+
 extern "C" int ectophys_run(EctophysCall *call)
 {
     if (!enter_call(call))

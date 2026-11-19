@@ -31,11 +31,12 @@ while the state is taken.}
 (none: only as the usual state, body_state).}
 }
 \value{
-the text of the state, e.g. "water_conserving exposed=0.764 when=dry".
+the text of the state, its numbers with every digit, e.g.
+  "water_conserving exposed=0.76400000000000001 when=dry".
 }
 \description{
 One body state of the parameter body_states, as its text. The fields
-(parameters/options.h, BodyState): exposed, contact and silhouette are factors on the
+(animal/body_states.h, BodyState): exposed, contact and silhouette are factors on the
 usual body; solar_absorptivity, skin_resistance_s_m and skin_wet_fraction replace the
 parameter while the state is taken.
 }

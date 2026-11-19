@@ -243,7 +243,7 @@ int main(s32 argc, char **argv)
         fputs("usage: ectophys [CALCULATION] PARAMETER_FILE ENVIRONMENT OUTPUT_CSV [SETTINGS_FILE] [key=value ...]\n"
               "       ectophys batch BATCH_FILE [threads=N]   (a call per line, on N threads)\n"
               "       ectophys --defaults   (table of all parameters, settings and environment\n"
-              "                              conditions, with their kind and default)\n"
+              "                              conditions, with their group and default)\n"
               "  CALCULATION: none for a run, or geometry, core_from_skin, deb (the energy budget alone,\n"
               "    from a table of body temperatures), place (the table of the\n"
               "    animal's usual place), explain (one decision of behaviour, at now.day_of_year,\n"

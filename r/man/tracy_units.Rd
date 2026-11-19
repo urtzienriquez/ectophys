@@ -33,6 +33,6 @@ the value in SI units.
 \description{
 Conversions of the units of Tracy (1976) to SI: radiation (cal cm-2 min-1 to W m-2),
 speed (cm/s to m/s), water potential (mbar to J/kg), soil hydraulic conductivity
-(g cm-1 min-1 mbar-1 to kg s-1 m-3) and diffusivity (cm2/min to m2/s); and the radiation of
+(g cm-1 min-1 mbar-1 to kg s m-3) and diffusivity (cm2/min to m2/s); and the radiation of
 a black body at a temperature (W m-2).
 }

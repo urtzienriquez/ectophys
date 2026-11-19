@@ -11,7 +11,8 @@ run_deb(
   environment = model_environment(),
   foraging = TRUE,
   step_s = 3600,
-  time_s = NULL
+  time_s = NULL,
+  day_of_year = NULL
 )
 }
 \arguments{
@@ -28,10 +29,13 @@ run_deb(
 \item{step_s}{the time between temperatures (s), when time_s is not given.}
 
 \item{time_s}{the times of the temperatures (s).}
+
+\item{day_of_year}{the day of the year of each temperature (1-366), for a breeding season on
+a day, a solstice or an equinox; NULL: not given.}
 }
 \value{
-a data frame: row i is the state at time_s[i] and what happened over the interval
-  that ended there.
+a data frame: row i is the state at time_s[i] and what happens from it to
+  time_s[i + 1] (the last row: foraging 0, flows NA).
 }
 \description{
 Runs the energy budget (the DEB model, src/deb/) alone from a series of body temperatures

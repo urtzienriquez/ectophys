@@ -15,8 +15,8 @@ an object of class ectophys_environment: list(data, conditions).
 \description{
 The first argument is what to start from: a microclimate (a NicheMapR micro output, or a
 folder written by write_model_input()), with which the animal has its places, behaviour and
-pond (the habitat route); an environment data frame (the columns of
-src/environment/conditions.h), one place (the table route); or another model_environment()
+pond (the habitat route); an environment table, a data frame or the path of a CSV file (the
+columns of src/environment/conditions.h), one place (the table route); or another model_environment()
 object; nothing = only the conditions, for run_deb(). The other arguments are the
 conditions it does not give (model_values("environment_conditions")), name = value or lists of them;
 each one value or, where it changes in time, one per hour (food deb_X..., water to drink
@@ -28,7 +28,8 @@ depth).
 }
 \examples{
 \dontrun{
-site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(), aqua_settings()),
+site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3),
+                                          aqua_settings()),
                           deb_X_water = 20)
 }
 }

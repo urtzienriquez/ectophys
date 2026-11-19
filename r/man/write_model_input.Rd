@@ -17,8 +17,8 @@ write_model_input(environment, dir)
 \description{
 Writes to the folder `dir` the microclimate of a NicheMapR micro output as the model
 reads it (with the pond and the hourly food and water to drink of the environment) as CSV
-files, and the environment conditions of the site (its soil and latitude from the micro
-output, and those given) in `environment.txt`. The command-line program takes the folder
+files (its soil by depth in depths_cm.csv), and the environment conditions of the site (its
+latitude from the micro output, and those given) in `environment.txt`. The command-line program takes the folder
 as its environment, with any parameters and settings:
 `bin/ectophys PARAMETER_FILE DIR OUTPUT.csv [SETTINGS_FILE] [key=value ...]` (a run from a
 microclimate: the animal has its places, behaviour and pond).

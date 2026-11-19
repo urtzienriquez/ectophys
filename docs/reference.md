@@ -159,7 +159,7 @@ leopard frog).
 |---|---|
 | `model_parameters()` | a preset name, a file of `key = value` lines, or another animal |
 | `model_settings()` | a file or other settings |
-| `model_environment()` | a NicheMapR `micro` output, an environment data frame, or another environment (nothing: only conditions, for `run_deb()`) |
+| `model_environment()` | a NicheMapR `micro` output, a microclimate folder, an environment table (a data frame or the path of a CSV file, read as the command line reads it), or another environment (nothing: only conditions, for `run_deb()`) |
 
     model_values()                          # every parameter: group, type, topic, hourly, default, allowed, description
     site <- model_environment(micro)
@@ -623,7 +623,8 @@ row, its `foraging` the fraction of that time spent foraging (0 or 1 with hourly
   names are those of `src/environment/microclimate_input.h`, and a name it does not know is an
   error, in a folder as in R's and Julia's values (`depths_cm.csv` also holds the soil's
   hydraulic parameters at each depth; `climate.csv` the calendar, `day_of_year`, `hour` and, with
-  real dates, `date_s`). R and Julia take a folder as an environment too, `model_environment(dir)`.
+  real dates, `date_s`). R and Julia take a folder as an environment too, `model_environment(dir)`, and a table
+  as its CSV file, `model_environment("table.csv")`.
 - OUTPUT_CSV gets the same columns as `run_model()` in R and Julia (made by the model for all
   three): first `date` (with real dates: `micro$dates`, or a table's `date_s`; on the clock of
   the site without summer time, as NicheMapR's hours), `day_of_year` and

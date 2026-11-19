@@ -19,9 +19,9 @@ an entry as a named list (names such as "p.Am" or "p_Am").}
 \item{base}{as for model_parameters() (a preset name, a file or a model_parameters()
 object; nothing = the built-in defaults).}
 
-\item{sex}{"male" gives the male of an entry with a male zoom factor z_m (deb_z_m), as
+\item{sex}{"male" gives the male of an entry with a male zoom factor z_m, as
 Add-my-Pet estimates males: the surface-specific rates times z_m / z (\{p_Am\}, so [E_m]
-= \{p_Am\} / v too, and the gut's \{p_Xm\}), the puberty threshold of the males E_Hpm when
+= \{p_Am\} / v and the stomach's meal rate when computed, 10 \{p_Am\} / kap_X, too), the puberty threshold of the males E_Hpm when
 the entry has it, and the reproduction buffer released continuously (deb_reproduction =
 continuous), not as clutches. When and where he releases it (the breeding season) is set
 by spawning_places, in a period of model_life_cycle().}

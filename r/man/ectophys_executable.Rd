@@ -10,5 +10,5 @@ ectophys_executable()
 the path.
 }
 \description{
-The path of the command-line program (bin/ectophys), for use outside R.
+The path of the command-line program (bin/ectophys, ectophys.exe on Windows), for use outside R.
 }
