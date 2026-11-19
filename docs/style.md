@@ -206,7 +206,7 @@ Performance gives the rules that keep the model fast.
   which `parameter_kind()` reads) and the defaults are made from it; no other list of names
   keeps a fact about the parameters.
 - Arrays that go together by position (values and their names) are made from one X list, never
-  written side by side by hand (`parameter_ranges` in `parameters/parameters.cpp`: each member
+  written side by side by hand (`parameter_ranges` in `parameters/prepare.cpp`: each member
   and the name its error gives, from one macro, `POSITIVE(name)`).
 - A struct and a table with a line for each of its members are made from one X list
   (`CONDITIONS_COLUMNS(X)` in `environment/conditions.h`: the members of `Conditions` and

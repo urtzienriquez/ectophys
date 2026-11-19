@@ -13,6 +13,12 @@
 #include "options.h"
 #include "parameters.h"
 
+// Fails (base/errors.h) on a value out of its range, each value alone, whatever the options: those
+// that must be positive or fractions, the initial and lethal hydration, the shade, the food
+// density of each kind of place, the values that belong to a microclimate, whole numbers
+// (substrate_soil_node, drinking_hours) and lists of their own shape (water_depth_range,
+// retreat_depths_cm). The values that must go together are checked by prepare_parameters.
+static void check_parameter_values(const Parameters *pars);
 // The options of a parameter set, chosen and checked (a zero stub on an error).
 static ModelOptions prepare_parameters(const Parameters *pars);
 

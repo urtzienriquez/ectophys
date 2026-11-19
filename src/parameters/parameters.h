@@ -84,11 +84,4 @@ static const char *parameter_table(const Parameters *pars, Arena *arena); // in 
 // neither, as they are; in the arena. Inline: only the library uses it.
 inline const char *exact_value_text(const char *key, const char *value, Arena *arena);
 
-// Fails (base/errors.h) on a value out of its range, each value alone, whatever the options: those
-// that must be positive or fractions, the initial and lethal hydration, the shade, the food
-// density of each kind of place, the values that belong to a microclimate, whole numbers
-// (substrate_soil_node, drinking_hours) and lists of their own shape (water_depth_range,
-// retreat_depths_cm). The values that must go together are checked by prepare_parameters.
-static void check_parameter_values(const Parameters *pars);
-
 #endif

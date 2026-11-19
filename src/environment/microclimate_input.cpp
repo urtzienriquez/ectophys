@@ -11,6 +11,7 @@
 #include "../base/numbers.h"
 #include "../base/text.h"
 #include "../parameters/options.h"
+#include "../parameters/prepare.h"
 #include "../physics/air_properties.h"
 
 // The names of the values (struct Microclimate): the food density of each kind of place
