@@ -23,7 +23,7 @@
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // What a run reports besides its rows, as name and text.
@@ -156,7 +156,7 @@ struct NodeColumns
 // once, where the run of every mode ends (simulation.cpp).
 static void hour_rows(SimulationResult *result);
 // the other body nodes of the parameters, added to `columns`
-static void add_node_columns(const Parameters *pars, const ModelOptions *opts, NodeColumns *columns);
+static void add_node_columns(const Parameters *pars, NodeColumns *columns);
 // the other body nodes of any stage of the cycle
 static NodeColumns node_columns(const LifeCycle *cycle);
 // room for row_count rows of the result's columns (its header made), in one request

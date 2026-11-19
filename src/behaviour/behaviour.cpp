@@ -8,7 +8,7 @@
 #include "decision.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 static LongText describe_choice(const Choice *choice, const Microclimate *climate, const Animal *animal)
@@ -66,8 +66,8 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
     const char *state = "";
     if (choice->posture.body_state != 0)
     {
-        assert(choice->posture.body_state < animal->options.body_states.count);
-        state = animal->options.body_states.states[choice->posture.body_state].name;
+        assert(choice->posture.body_state < animal->body_states.count);
+        state = animal->body_states.states[choice->posture.body_state].name;
     }
     append_long_text(&text, "%s%s%s", orientation, state[0] ? ", " : "", state);
     return text;
@@ -82,9 +82,8 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
 {
     BehaviourRules rules = {};
     const Microclimate *climate = habitat->microclimate;
-    const ModelOptions *opts = &animal->options;
-    // the usual place (its ground at the surface the soil surface, as behaviour needs: prepare_parameters)
-    rules.usual_choice.place = usual_place(pars, opts, climate);
+    // the usual place (its ground at the surface the soil surface, as behaviour needs: check_parameters)
+    rules.usual_choice.place = usual_place(pars, climate);
     rules.usual_choice.posture = animal->usual_posture;
     if (rules.usual_choice.place.microhabitat.kind == MicrohabitatKind_surface)
     {
@@ -95,20 +94,22 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         return {};
     }
 
-    rules.water_depth_fraction_min = pars->water_depth_range.values[0]; // two (check_parameter_values)
+    rules.water_depth_fraction_min = pars->water_depth_range.values[0]; // two (check_each_value)
     rules.water_depth_fraction_max = pars->water_depth_range.values[1];
-    rules.active_at_surface = has_option(&opts->active_places, ActivePlace_surface);
-    rules.active_in_water = has_option(&opts->active_places, ActivePlace_water);
+    rules.active_at_surface = has_keyword(&pars->active_places, ActivePlace_surface);
+    rules.active_in_water = has_keyword(&pars->active_places, ActivePlace_water);
+    rules.thermoregulation = has_keyword(&pars->regulation, Regulation_temperature);
+    rules.hydroregulation = has_keyword(&pars->regulation, Regulation_water);
     if (rules.active_in_water && !require_water(climate, "active_places: water"))
     {
         return {};
     }
 
-    const OptionList *refuges = &opts->refuges;
+    const KeywordList *refuges = &pars->refuges;
     // retreat_depths_cm empty: every soil depth below the surface
     f64 depths[max_retreat_depths];
     u64 depth_count = 0;
-    if (has_option(refuges, Refuge_soil))
+    if (has_keyword(refuges, Refuge_soil))
     {
         if (pars->retreat_depths_cm.count == 0)
         {
@@ -121,17 +122,17 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         }
     }
     sort_increasing(depths, depth_count);
-    if (depth_count > 0 && has_option(&opts->retreat_ground, RetreatGround_shaded) && !require_shaded_ground(climate))
+    if (depth_count > 0 && has_keyword(&pars->retreat_ground, RetreatGround_shaded) && !require_shaded_ground(climate))
     {
         return {};
     }
     for (u64 i = 0; i < depth_count; ++i) // each depth under each ground of retreat_ground, in its order
     {
         const u64 soil_depth_index = find_soil_depth_index(climate, depths[i], "retreat_depths_cm");
-        for (u64 ground_index = 0; ground_index < opts->retreat_ground.count; ++ground_index)
+        for (u64 ground_index = 0; ground_index < pars->retreat_ground.count; ++ground_index)
         {
             rules.retreats[rules.retreat_count++] = {MicrohabitatKind_retreat, soil_depth_index,
-                                                     opts->retreat_ground.values[ground_index] == RetreatGround_shaded};
+                                                     pars->retreat_ground.values[ground_index] == RetreatGround_shaded};
         }
     }
 
@@ -148,7 +149,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         }
     }
 
-    // T_pref is between the voluntary limits (prepare_parameters)
+    // T_pref is between the voluntary limits (check_parameters)
     const f64 precision = pars->temperature_precision;
     const f64 t_pref = pars->temperature_preferred_C;
     rules.target_low_C = t_pref - (1.0 - precision) * (t_pref - pars->temperature_voluntary_min_C);
@@ -168,14 +169,14 @@ static InputsByKind inputs_everywhere(const BodyInputs *inputs)
 
 // Whether the animal forages in the coming hour: born, in a place of foraging_places, not
 // satiated, and within the same limits as is_active (hydration: m / W).
-static bool forages(const Parameters *pars, const ModelOptions *opts, bool born, MicrohabitatKind kind,
-                    f64 temperature_core_C, f64 hydration, bool satiated)
+static bool forages(const Parameters *pars, bool born, MicrohabitatKind kind, f64 temperature_core_C, f64 hydration,
+                    bool satiated)
 {
-    const bool can = has_option(&opts->foraging_places, kind);
+    const bool can = has_keyword(&pars->foraging_places, kind);
     return born && can && !satiated && within_voluntary_limits(pars, temperature_core_C, hydration);
 }
 
-static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *opts, const Parameters *shared_settings,
+static IntervalPlans plan_interval(const Parameters *pars, const Parameters *shared_settings,
                                    const EnergyBudget *budget, const DebState *state, const Conditions *conditions,
                                    f64 temperature_core_C, f64 hydration, bool satiated, const BodyInputs *inputs)
 {
@@ -190,8 +191,7 @@ static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *o
     const bool born = feeds(budget_phase(budget, state), &rule);
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
-        plans.foraging[kind] =
-            forages(pars, opts, born, (MicrohabitatKind)kind, temperature_core_C, hydration, satiated);
+        plans.foraging[kind] = forages(pars, born, (MicrohabitatKind)kind, temperature_core_C, hydration, satiated);
         // f = deb_f X / (X + K)
         plans.food_f[kind] = functional_response(pars, food_density(pars, conditions, (MicrohabitatKind)kind));
         const DebFlows rates =
@@ -213,9 +213,9 @@ static bool within_voluntary_limits(const Parameters *pars, f64 temperature_core
     return within_voluntary_temperatures(pars, temperature_core_C) && hydration >= pars->hydration_voluntary_min;
 }
 
-static bool can_spawn(const Parameters *pars, const ModelOptions *opts, f64 temperature_core_C, MicrohabitatKind kind)
+static bool can_spawn(const Parameters *pars, f64 temperature_core_C, MicrohabitatKind kind)
 {
-    return within_voluntary_temperatures(pars, temperature_core_C) && has_option(&opts->spawning_places, kind);
+    return within_voluntary_temperatures(pars, temperature_core_C) && has_keyword(&pars->spawning_places, kind);
 }
 
 static bool is_active(const BehaviourRules *rules, const Animal *animal, const Choice *choice, f64 temperature_core_C,
@@ -305,7 +305,7 @@ static bool settle_choice(const BehaviourRules *rules, const Animal *animal, con
     place_at_hour(&bed.place, climate, hour);
     if (next->place.microhabitat.kind == MicrohabitatKind_water && dry)
     {
-        if (animal->options.on_dry_pond == OnDryPond_stop)
+        if (animal->parameters.on_dry_pond == OnDryPond_stop)
         {
             return false;
         }

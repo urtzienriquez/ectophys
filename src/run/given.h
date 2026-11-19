@@ -9,7 +9,7 @@
 #include "../parameters/parameters.h"
 #include "output.h"
 
-static void run_given(const Parameters *pars, const ModelOptions *opts, const EnvironmentTable *environment,
-                      SimulationResult *result); // opts: prepared
+static void run_given(const Parameters *pars, const EnvironmentTable *environment,
+                      SimulationResult *result); // pars: checked (check_parameters)
 
 #endif

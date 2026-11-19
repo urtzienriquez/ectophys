@@ -197,7 +197,8 @@ build_ectophys <- function() {
 #' Every value of the model
 #'
 #' Table of every value of the model: name, kind (parameters, settings or environment),
-#' type (number, numbers, flag, text or texts, a list of names), group, default (as text)
+#' type (number, numbers, flag, text, texts (a list of names), keyword (a word of a fixed list) or
+#' keywords), group, default (as text)
 #' and description; of one kind only if `kind` is given.
 #' @param kind "parameters", "settings" or "environment"; NULL: all.
 #' @return a data frame, one row per value.
@@ -358,7 +359,7 @@ model_environment <- function(...) {
   switch(type,
          flag = if (text == "true") TRUE else if (text == "false") FALSE else NA, # the library writes true or false
          number = , numbers = suppressWarnings(as.numeric(parts)),
-         texts = parts,
+         texts = , keywords = parts,
          text)
 }
 

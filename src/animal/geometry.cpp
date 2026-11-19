@@ -34,8 +34,7 @@ static void split_halves(BodyGeometry *geometry, f64 visible_m2)
     geometry->upper_half_area_m2 = minimum(0.5 * visible_m2, visible_m2 - geometry->contact_area_m2);
 }
 
-static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,
-                                          const BodyState *state)
+static BodyGeometry compute_body_geometry(const Parameters *pars, f64 standard_mass_g, const BodyState *state)
 {
     if (!(standard_mass_g > 0.0 && isfinite(standard_mass_g)))
     {
@@ -50,7 +49,7 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
     const f64 cube_root_volume = cbrt(geometry.volume_m3);
     const f64 sphere_radius = cbrt(0.75 * geometry.volume_m3 / pi); // V = 4/3 pi R^3
 
-    switch (opts->shape)
+    switch (pars->shape)
     {
         case Shape_allometric:
         {
@@ -62,10 +61,10 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
             geometry.contact_area_m2 = pars->area_contact_coefficient_cm2 * pow(w, pars->area_contact_exponent) * cm2;
             // the length each convection correlation was fitted with
             geometry.characteristic_length_m =
-                opts->convection == Convection_tracy_frog
+                pars->convection == Convection_tracy_frog
                     ? pars->snout_vent_coefficient_cm * pow(w, pars->snout_vent_exponent) * metres_per_centimetre
                     : cube_root_volume;
-            switch (opts->silhouette)
+            switch (pars->silhouette)
             {
                 case Silhouette_zenith:
                 case Silhouette_normal_parallel:
@@ -93,7 +92,7 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
             }
             // sphere, V = 4/3 pi R^3, or cylinder of length 4 R, V = 4 pi R^3 (NicheMapR's lizard)
             geometry.conduction_radius_m =
-                opts->shape_solid == ShapeSolid_sphere ? sphere_radius : cbrt(geometry.volume_m3 / (4.0 * pi));
+                pars->shape_solid == ShapeSolid_sphere ? sphere_radius : cbrt(geometry.volume_m3 / (4.0 * pi));
             break;
         }
         case Shape_cylinder:
@@ -183,7 +182,7 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
         }
         geometry.silhouette_scale = isnan(state->silhouette) ? visible / normal_visible : state->silhouette;
         split_halves(&geometry, visible);
-        const f64 largest = (orientation_matters(opts) ? geometry.silhouette_normal_m2
+        const f64 largest = (orientation_matters(pars) ? geometry.silhouette_normal_m2
                                                        : tracy_silhouette_m2(pars, 0.0, geometry.total_area_m2)) *
                             geometry.silhouette_scale;
         if (largest > 0.5 * visible * (1.0 + 1e-12))
@@ -195,17 +194,16 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOpt
         }
     }
 
-    geometry.core_to_skin_conductance_W_K = core_to_skin_conductance(pars, opts, &geometry);
-    geometry.substrate_to_core_hemisphere_conductance_W_K =
-        substrate_to_core_hemisphere_conductance(pars, opts, &geometry);
+    geometry.core_to_skin_conductance_W_K = core_to_skin_conductance(pars, &geometry);
+    geometry.substrate_to_core_hemisphere_conductance_W_K = substrate_to_core_hemisphere_conductance(pars, &geometry);
     return geometry;
 }
 
-static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
-                           Orientation orientation, f64 zenith_deg)
+static f64 silhouette_area(const Parameters *pars, const BodyGeometry *geometry, Orientation orientation,
+                           f64 zenith_deg)
 {
     f64 area = 0.0;
-    if (!orientation_matters(opts))
+    if (!orientation_matters(pars))
     { // silhouette = zenith
         area = tracy_silhouette_m2(pars, zenith_deg, geometry->total_area_m2);
     }

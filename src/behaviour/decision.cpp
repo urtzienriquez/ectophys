@@ -13,7 +13,7 @@
 #include "../base/profiler.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../physiology/drinking.h"
 
 static Choice surface_choice(f64 shade_percent, const Posture *posture)
@@ -110,11 +110,11 @@ static PredictedChoice predict_option(Decision *decision, const HourState *hour_
     // at most full: the run holds the body at m = W (urination)
     option.hydration_predicted = minimum((body_mass_kg + mean.storage_kg_s * dt) / standard_mass_kg, 1.0);
     // zero when the regulation is off
-    option.temperature_shortfall_C = decision->animal->parameters.thermoregulation
+    option.temperature_shortfall_C = decision->rules->thermoregulation
                                          ? maximum(maximum(decision->rules->target_low_C - end_temperature, 0.0),
                                                    end_temperature - decision->rules->target_high_C)
                                          : 0.0;
-    option.hydration_shortfall = decision->animal->parameters.hydroregulation
+    option.hydration_shortfall = decision->rules->hydroregulation
                                      ? maximum(hour_state->hydration_target - option.hydration_predicted, 0.0)
                                      : 0.0;
     record_option(decision, &option);
@@ -176,7 +176,7 @@ static LongText option_verdict(Decision *decision, const PredictedChoice *option
 static LongText describe_period(Decision *decision, u64 hour)
 {
     const Microclimate *climate = decision->habitat->microclimate;
-    const char *period = active_period_names[period_of_hour(climate, hour)];
+    const char *period = ActivePeriod_names[period_of_hour(climate, hour)];
     LongText text = {};
     snprintf(text.chars, sizeof(text.chars), "%s (global radiation %.0f W/m2, zenith angle %.1f deg)", period,
              climate->solar_global_W_m2.values[hour], climate->zenith_deg.values[hour]);
@@ -185,7 +185,7 @@ static LongText describe_period(Decision *decision, u64 hour)
 
 static bool is_better(Decision *decision, const PredictedChoice *a, const PredictedChoice *b)
 {
-    const bool hydration_first = decision->animal->options.regulation_priority == RegulationPriority_hydration;
+    const bool hydration_first = decision->animal->parameters.regulation_priority == RegulationPriority_hydration;
     // the shortfall of the need with priority, then of the other
     const f64 first_tie = hydration_first ? hydric_tie : thermal_tie_C;
     const f64 second_tie = hydration_first ? thermal_tie_C : hydric_tie;
@@ -261,7 +261,7 @@ static Choice best_or_current(Decision *decision, const OptionSearch *search, co
         }
         return hour_state->current;
     }
-    const char *first = regulation_priority_names[decision->animal->options.regulation_priority];
+    const char *first = RegulationPriority_names[decision->animal->parameters.regulation_priority];
     if (search->have_current && !is_better(decision, &search->best, &search->current))
     {
         if (is_explaining(decision))
@@ -316,15 +316,14 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
              decimal_text(body_mass_kg * 1000.0, 3).chars,
              decimal_text(decision->animal->parameters.standard_mass_g, 3).chars, choice_words(decision, current).chars,
              decimal_text(time_since_contact_s / 60.0, 0).chars);
-        note(decision, "regulated: %s%s%s%s", decision->animal->parameters.thermoregulation ? "temperature" : "",
-             decision->animal->parameters.thermoregulation && decision->animal->parameters.hydroregulation ? " and "
-                                                                                                           : "",
-             decision->animal->parameters.hydroregulation ? "water" : "",
-             !decision->animal->parameters.thermoregulation && !decision->animal->parameters.hydroregulation
+        note(decision, "regulated: %s%s%s%s", decision->rules->thermoregulation ? "temperature" : "",
+             decision->rules->thermoregulation && decision->rules->hydroregulation ? " and " : "",
+             decision->rules->hydroregulation ? "water" : "",
+             !decision->rules->thermoregulation && !decision->rules->hydroregulation
                  ? "nothing (the setting regulation is empty)"
                  : "");
     }
-    if (!decision->animal->parameters.thermoregulation && !decision->animal->parameters.hydroregulation)
+    if (!decision->rules->thermoregulation && !decision->rules->hydroregulation)
     {
         if (is_explaining(decision))
         {
@@ -335,16 +334,16 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     }
     if (is_explaining(decision))
     {
-        const TextArray *periods = &decision->animal->parameters.active_periods;
+        const KeywordList *periods = &decision->animal->parameters.active_periods;
         LongText named = {};
         for (u64 i = 0; i < periods->count; ++i)
         {
-            append_long_text(&named, "%s%s", i ? ", " : "", periods->texts[i]);
+            append_long_text(&named, "%s%s", i ? ", " : "", ActivePeriod_names[periods->values[i]]);
         }
         note(decision, "the period of the hour: %s; active_periods: %s", describe_period(decision, hour).chars,
              periods->count ? named.chars : "none");
     }
-    if (decision->animal->options.behaviour_active == BehaviourActive_thresholds)
+    if (decision->animal->parameters.behaviour_active == BehaviourActive_thresholds)
     {
         hour_state.conditions_time_s = time_s;
         return choose_by_thresholds(decision, &hour_state);
@@ -354,5 +353,6 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
 
 static bool in_active_period(Decision *decision, u64 hour)
 {
-    return has_option(&decision->animal->options.active_periods, period_of_hour(decision->habitat->microclimate, hour));
+    return has_keyword(&decision->animal->parameters.active_periods,
+                       period_of_hour(decision->habitat->microclimate, hour));
 }

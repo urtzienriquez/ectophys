@@ -180,10 +180,10 @@ static void give_life_cycle(SEXP holder, EctophysCall *call, SEXP list)
 {
     ectophys_life_cycle(call);
     SEXP stages = list_element(list, "stages"); /* named by stage (the model reads the names) */
-    SEXP stage_names = Rf_getAttrib(stages, R_NamesSymbol);
+    SEXP Stage_names = Rf_getAttrib(stages, R_NamesSymbol);
     for (R_xlen_t i = 0; i < XLENGTH(stages); ++i)
     {
-        give_parameters(holder, call, VECTOR_ELT(stages, i), CHAR(STRING_ELT(stage_names, i)));
+        give_parameters(holder, call, VECTOR_ELT(stages, i), CHAR(STRING_ELT(Stage_names, i)));
     }
     SEXP periods = list_element(list, "periods");
     for (R_xlen_t i = 0; i < XLENGTH(periods); ++i)

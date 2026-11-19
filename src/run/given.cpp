@@ -13,14 +13,13 @@
 #include "../deb/energy_budget.h"
 #include "../deb/reproduction.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/prepare.h"
+#include "../parameters/checks.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"
 #include "output.h"
 #include "simulation.h"
 
-static void run_given(const Parameters *pars, const ModelOptions *opts, const EnvironmentTable *environment,
-                      SimulationResult *result)
+static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *result)
 {
     const u64 rows = environment->row_count;
     u64 with_weather = 0;
@@ -45,7 +44,7 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
         return;
     }
     const bool with_fluxes = with_weather == rows;
-    if (!with_fluxes && opts->deb == DebModel_none)
+    if (!with_fluxes && pars->deb == DebModel_none)
     {
         fail("mode given computes the heat and water fluxes at the given body temperature "
              "(needs the weather columns) or the energy budget (deb = std or romoli)");
@@ -53,7 +52,7 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
     }
     EnergyBudget energy_budget = {};
     DebState state = {};
-    EnergyBudget *budget = set_up_budget(pars, opts, &energy_budget, &state); // &energy_budget with the DEB model
+    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &state); // &energy_budget with the DEB model
     if (failed())
     {
         return;
@@ -69,8 +68,7 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
                  "without them it also runs eggs");
             return;
         }
-        given_animal =
-            make_animal(pars, opts, budget ? body_standard_mass_g(pars, budget, &state) : pars->standard_mass_g);
+        given_animal = make_animal(pars, budget ? body_standard_mass_g(pars, budget, &state) : pars->standard_mass_g);
         animal = &given_animal;
         inputs.budget = budget;
     }
@@ -80,13 +78,13 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
     // and its step to the next row; a row's DebOutput is of the hour that ended (moved by hour_rows)
     bool foraging = false;
     f64 food_f = 0.0;
-    const MicrohabitatKind given_place = opts->microhabitat.kind;
+    const MicrohabitatKind given_place = parse_place_name(pars->microhabitat).kind;
     MicrohabitatKind kind = given_place; // of the row before (its hour's spawning place)
     const DebOutput deb_output = {budget, &state, &deb_step, 0.0, false};
-    const bool drinking = with_fluxes && opts->drinking != Drinking_none;
+    const bool drinking = with_fluxes && pars->drinking != Drinking_none;
     const DrinkingOutput drank = {NAN};
     NodeColumns nodes = {}; // the columns of the body's nodes, with the fluxes
-    add_node_columns(pars, opts, &nodes);
+    add_node_columns(pars, &nodes);
     if (with_fluxes)
     {
         result_column_names(result, false, budget ? &deb_output : 0, 0, drinking, &nodes);
@@ -115,7 +113,7 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
                 deb_step = advance_budget_step(budget, &state, previous->day_of_year, previous->temperature_core_C,
                                                interval_s / seconds_per_hour, correction * interval_s / seconds_per_day,
                                                foraging, correction, food_f,
-                                               can_spawn(pars, opts, previous->temperature_core_C, kind));
+                                               can_spawn(pars, previous->temperature_core_C, kind));
             }
         }
         const bool foraging_now = conditions->foraging == 1.0;
@@ -141,7 +139,7 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
                 conditions->time_s - row_or_default(conditions->soil_contact_start_s, environment->rows[0].time_s);
             if (drinking)
             {
-                set_drinking_inputs(&inputs, animal->options.drinking,
+                set_drinking_inputs(&inputs, animal->parameters.drinking,
                                     is_thirsty(pars, false, hydration, conditions->temperature_core_C), false);
             }
             const ConditionsTerms terms = conditions_terms(animal, conditions, &animal->usual_posture);
@@ -174,7 +172,7 @@ static void run_given(const Parameters *pars, const ModelOptions *opts, const En
             break;
         }
     }
-    add_info(result, "mode", run_mode_names[RunMode_given]);
+    add_info(result, "mode", RunMode_names[RunMode_given]);
     add_stop_info(result);
     add_budget_info(result, budget, &state);
 }

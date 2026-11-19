@@ -9,7 +9,7 @@
 
 #include "../animal/geometry.h"
 #include "../environment/conditions.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 #include "../physics/air_properties.h"
 #include "../physics/convection.h"
@@ -100,10 +100,9 @@ struct ConditionsTerms
     AbsorbedRadiation radiation;
     ConvectionInputs convection, limb_convection;
 };
-static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const ModelOptions *opts,
-                                            const BodyGeometry *geometry, const Conditions *conditions,
-                                            const ConditionsTerms *terms, f64 temperature_core_C,
-                                            f64 water_potential_body_J_kg);
+static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const BodyGeometry *geometry,
+                                            const Conditions *conditions, const ConditionsTerms *terms,
+                                            f64 temperature_core_C, f64 water_potential_body_J_kg);
 // h_w A_w, the conductance between the submerged skin at T_s and the water (W/K; in water).
 static f64 water_conductance_W_K(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
 static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);

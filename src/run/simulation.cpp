@@ -10,7 +10,7 @@
 #include "../balance/heat_water_balance.h"
 #include "../base/text.h"
 #include "../behaviour/behaviour.h"
-#include "../parameters/prepare.h"
+#include "../parameters/checks.h"
 #include "../physics/conduction.h"
 #include "../physiology/drinking.h"
 #include "given.h"
@@ -35,14 +35,14 @@ static bool given_what_it_takes(const char *calculation, bool takes_microclimate
 
 static SimulationResult run_place_environment(const Parameters *pars, const Microclimate *climate, Arena *arena)
 {
-    const ModelOptions opts = prepare_parameters(pars);
-    const Place place = usual_place(pars, &opts, climate);
+    check_parameters(pars);
+    const Place place = usual_place(pars, climate);
     if (failed())
     {
         return {};
     }
-    const NamedColumns table = place_environment(climate, &place, opts.on_dry_pond, pars->enters_water_under_ice,
-                                                 opts.water_properties, arena);
+    const NamedColumns table = place_environment(climate, &place, pars->on_dry_pond, pars->enters_water_under_ice,
+                                                 pars->water_properties, arena);
     if (failed())
     {
         return {};
@@ -71,7 +71,7 @@ static SimulationResult run_in_mode(RunMode mode, const LifeCycle *cycle, RunEnv
         case RunMode_given:
         {
             assert(environment.table && "mode given runs from a table (refused from a microclimate)");
-            run_given(&cycle->stages[0], &cycle->stage_options[0], environment.table, &result);
+            run_given(&cycle->stages[0], environment.table, &result);
             break;
         }
         case RunMode_count:
@@ -92,7 +92,7 @@ static SimulationResult run_in_mode(RunMode mode, const LifeCycle *cycle, RunEnv
 static SimulationResult run_simulation(const LifeCycle *given_cycle, const NamedColumns *columns, Arena *arena)
 {
     const Parameters *pars = &given_cycle->stages[0];
-    if (pars->thermoregulation || pars->hydroregulation)
+    if (pars->regulation.count > 0)
     {
         fail("behaviour (regulation) chooses among the places of a microclimate; a table is one place");
         return {};
@@ -100,19 +100,18 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
     // every parameter set prepared, once; the hours of the periods, from the calendar of the table, below
     LifeCycle resolved = *given_cycle;
     const LifeCycle *cycle = &resolved;
-    prepare_life_cycle(&resolved);
+    check_life_cycle(&resolved);
     if (failed())
     {
         return {};
     }
-    const ModelOptions *opts = &cycle->stage_options[0]; // the settings, shared by every set
-    const RunMode mode = opts->mode;
-    const bool water_available = needs_surface_water(drinks_at_all(cycle), opts);
+    const RunMode mode = pars->mode;
+    const bool water_available = needs_surface_water(drinks_at_all(cycle), pars);
     // time is needed by a transient run, mode given, the energy budget (its rows are a time series) and
     // water after rain or dew (for its hours); the weather is optional in mode given
-    const bool needs_time = mode != RunMode_steady_state || opts->deb != DebModel_none ||
-                            (water_available && (has_option(&opts->drinking_water, DrinkingWater_rain) ||
-                                                 has_option(&opts->drinking_water, DrinkingWater_dew)));
+    const bool needs_time = mode != RunMode_steady_state || pars->deb != DebModel_none ||
+                            (water_available && (has_keyword(&pars->drinking_water, DrinkingWater_rain) ||
+                                                 has_keyword(&pars->drinking_water, DrinkingWater_dew)));
     const EnvironmentTable table = environment_table(columns, needs_time, mode != RunMode_given, arena);
     if (failed())
     {
@@ -126,7 +125,7 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
         return {};
     }
     const EnvironmentTable environment =
-        water_available ? table_with_drinking_water(&cycle->stages[0], opts, &table, arena) : table;
+        water_available ? table_with_drinking_water(&cycle->stages[0], &table, arena) : table;
     if (failed())
     {
         return {};
@@ -137,13 +136,12 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
 }
 
 // The habitat of a microclimate as a run sees it: with the water at the surface when it needs it.
-static Habitat habitat_of_run(const Microclimate *microclimate, const Parameters *pars, const ModelOptions *opts,
-                              bool drinks, Arena *arena)
+static Habitat habitat_of_run(const Microclimate *microclimate, const Parameters *pars, bool drinks, Arena *arena)
 {
-    Habitat habitat = make_habitat(microclimate, opts->water_properties, arena);
-    if (needs_surface_water(drinks, opts))
+    Habitat habitat = make_habitat(microclimate, pars->water_properties, arena);
+    if (needs_surface_water(drinks, pars))
     {
-        habitat.drinking_surface = surface_drinking_water(pars, opts, &habitat, arena);
+        habitat.drinking_surface = surface_drinking_water(pars, &habitat, arena);
     }
     return habitat;
 }
@@ -154,13 +152,12 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Micro
     // every parameter set prepared, once; the hours of the periods, from the calendar of the microclimate
     LifeCycle resolved = *given_cycle;
     const LifeCycle *cycle = &resolved;
-    prepare_life_cycle(&resolved);
+    check_life_cycle(&resolved);
     if (failed())
     {
         return {};
     }
-    const ModelOptions *opts = &cycle->stage_options[0]; // the settings, shared by every set
-    const RunMode mode = opts->mode;
+    const RunMode mode = pars->mode;
     if (mode == RunMode_given)
     {
         fail("a run from a microclimate must be in mode transient or steady_state");
@@ -172,7 +169,7 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Micro
     {
         return {};
     }
-    Habitat habitat = habitat_of_run(microclimate, pars, opts, drinks_at_all(cycle), arena);
+    Habitat habitat = habitat_of_run(microclimate, pars, drinks_at_all(cycle), arena);
     if (failed())
     {
         return {};
@@ -229,18 +226,18 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
         return {};
     }
     const u64 hour = hour_at(climate, now->day_of_year, now->hour);
-    const ModelOptions opts = prepare_parameters(pars);
+    check_parameters(pars);
     if (failed())
     {
         return {};
     }
-    if (opts.deb != DebModel_none)
+    if (pars->deb != DebModel_none)
     {
         fail("explain has no energy budget (its state over the run): deb = none");
         return {};
     }
-    const Habitat habitat = habitat_of_run(climate, pars, &opts, opts.drinking != Drinking_none, arena);
-    const Animal animal = make_animal(pars, &opts, pars->standard_mass_g);
+    const Habitat habitat = habitat_of_run(climate, pars, pars->drinking != Drinking_none, arena);
+    const Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
     {
         return {};
@@ -255,12 +252,12 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     if (now->orientation)
     {
         current.posture.orientation =
-            (Orientation)option_of_text("now.orientation", now->orientation, orientation_names, Orientation_count, "");
+            (Orientation)keyword_of_text("now.orientation", now->orientation, Orientation_names, Orientation_count);
     }
     if (now->body_state)
     {
-        current.posture.body_state = find_body_state(&animal.options.body_states, now->body_state);
-        if (current.posture.body_state == animal.options.body_states.count)
+        current.posture.body_state = find_body_state(&animal.body_states, now->body_state);
+        if (current.posture.body_state == animal.body_states.count)
         {
             fail("now.body_state: %s is not one of the body states", now->body_state);
         }
@@ -287,7 +284,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     // thirst as a run plans it at the hour, from the thirst of the hour before (now.thirsty)
     BodyInputs inputs = default_body_inputs();
     const bool thirsty = is_thirsty(pars, now->thirsty == 1.0, now->hydration, now->temperature_core_C);
-    set_drinking_inputs(&inputs, opts.drinking, thirsty, true);
+    set_drinking_inputs(&inputs, pars->drinking, thirsty, true);
     const InputsByKind inputs_everywhere_now = inputs_everywhere(&inputs); // no energy budget
     const Choice chosen =
         choose_place(&rules, &memory, &animal, &inputs_everywhere_now, &habitat, &cache, (s32)hour,
@@ -339,7 +336,7 @@ static SimulationResult run_energy_budget(const Parameters *pars, const NamedCol
 {
     Parameters budget_alone = *pars;
     set_parameter(&budget_alone, "mode", "given", arena);
-    if (same_text(pars->deb, "none"))
+    if (pars->deb == DebModel_none)
     {
         set_parameter(&budget_alone, "deb", "std", arena);
     }
@@ -348,12 +345,11 @@ static SimulationResult run_energy_budget(const Parameters *pars, const NamedCol
 }
 
 // the geometry of one standard mass, as columns
-static void body_geometry_row(const Parameters *pars, const ModelOptions *opts, const BodyState *body_state,
-                              f64 standard_mass_g, ColumnSink *out)
+static void body_geometry_row(const Parameters *pars, const BodyState *body_state, f64 standard_mass_g, ColumnSink *out)
 {
-    const BodyGeometry geometry = compute_body_geometry(pars, opts, standard_mass_g, body_state);
-    geometry_columns(standard_mass_g, &geometry, silhouette_area(pars, opts, &geometry, opts->orientation, 0.0),
-                     substrate_to_core_conductance(pars, opts, &geometry, pars->substrate_conductivity_W_m_K), out);
+    const BodyGeometry geometry = compute_body_geometry(pars, standard_mass_g, body_state);
+    geometry_columns(standard_mass_g, &geometry, silhouette_area(pars, &geometry, pars->orientation, 0.0),
+                     substrate_to_core_conductance(pars, &geometry, pars->substrate_conductivity_W_m_K), out);
 }
 
 static SimulationResult run_body_geometry(const Parameters *pars, const F64Array *given_masses_g, Arena *arena)
@@ -362,19 +358,20 @@ static SimulationResult run_body_geometry(const Parameters *pars, const F64Array
     const F64Array *standard_masses_g = &standard_masses;
     SimulationResult result = {};
     result.arena = arena;
-    const ModelOptions opts = prepare_parameters(pars);
+    check_parameters(pars);
     if (failed())
     {
         return {};
     }
-    const BodyState *body_state = &opts.body_states.states[opts.body_states.usual_index];
+    const BodyStates body_states = read_body_states(pars);
+    const BodyState *body_state = &body_states.states[body_states.usual_index];
     ColumnSink header = {&result, 0}; // the names, from the first mass
-    body_geometry_row(pars, &opts, body_state, standard_masses_g->values[0], &header);
+    body_geometry_row(pars, body_state, standard_masses_g->values[0], &header);
     reserve_rows(&result, standard_masses_g->count);
     ColumnSink row = {0, &result};
     for (u64 mass_index = 0; mass_index < standard_masses_g->count; ++mass_index)
     {
-        body_geometry_row(pars, &opts, body_state, standard_masses_g->values[mass_index], &row);
+        body_geometry_row(pars, body_state, standard_masses_g->values[mass_index], &row);
     }
     if (failed())
     {
@@ -397,13 +394,13 @@ static void core_from_skin_row(Animal *animal, const Conditions *conditions, Col
 
 static SimulationResult run_core_from_skin(const Parameters *pars, const NamedColumns *columns, Arena *arena)
 {
-    const ModelOptions opts = prepare_parameters(pars);
-    if (opts.deb != DebModel_none)
+    check_parameters(pars);
+    if (pars->deb != DebModel_none)
     {
         fail("core_from_skin has no energy budget: deb = none");
         return {};
     }
-    if (opts.appendages == Appendages_limbs)
+    if (pars->appendages == Appendages_limbs)
     {
         fail("core_from_skin has no limbs (appendages = none): they exchange with the environment on their own");
         return {};
@@ -420,7 +417,7 @@ static SimulationResult run_core_from_skin(const Parameters *pars, const NamedCo
     const EnvironmentTable *environment = &table;
     SimulationResult result = {};
     result.arena = arena;
-    Animal animal = make_animal(pars, &opts, pars->standard_mass_g);
+    Animal animal = make_animal(pars, pars->standard_mass_g);
     if (failed())
     {
         return {};

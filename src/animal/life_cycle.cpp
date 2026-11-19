@@ -8,7 +8,7 @@
 #include "../base/csv.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
-#include "../parameters/prepare.h"
+#include "../parameters/checks.h"
 
 // the values every set must share; deb_K only shapes the functional response of the animal of the hour
 static bool must_be_shared(const char *name)
@@ -66,7 +66,7 @@ static F64Array parse_number_ranges(const char *text, const char *what, f64 lowe
 
 static Stage parse_stage(const char *name)
 {
-    return (Stage)option_of_text("stage", name, stage_names, Stage_count, "");
+    return (Stage)keyword_of_text("stage", name, Stage_names, Stage_count);
 }
 
 static LifeCycle single_set_cycle(const Parameters *pars)
@@ -98,7 +98,7 @@ static bool cycle_changes(const LifeCycle *cycle)
     return cycle->period_count > 0 || stages_differ(cycle);
 }
 
-static void prepare_life_cycle(LifeCycle *cycle)
+static void check_life_cycle(const LifeCycle *cycle)
 {
     // the shared values first: a set that changes one is told so, not what its value would need
     const Parameters *first = &cycle->stages[0];
@@ -110,17 +110,17 @@ static void prepare_life_cycle(LifeCycle *cycle)
             fail("%s %s: %s differs; the stages and periods share the settings, the environment conditions and the "
                  "parameters of the energy budget",
                  i < Stage_count ? "stage" : "period",
-                 i < Stage_count ? stage_names[i] : cycle->periods[i - Stage_count].name, different);
+                 i < Stage_count ? Stage_names[i] : cycle->periods[i - Stage_count].name, different);
             return;
         }
     }
     for (u64 i = 0; i < Stage_count && !failed(); ++i)
     {
-        cycle->stage_options[i] = prepare_parameters(&cycle->stages[i]);
+        check_parameters(&cycle->stages[i]);
     }
     for (u64 i = 0; i < cycle->period_count && !failed(); ++i)
     {
-        cycle->periods[i].options = prepare_parameters(&cycle->periods[i].parameters);
+        check_parameters(&cycle->periods[i].parameters);
         if (failed())
         {
             add_to_error(" (period %s)", cycle->periods[i].name);
@@ -131,13 +131,13 @@ static void prepare_life_cycle(LifeCycle *cycle)
         return;
     }
     // what stages and periods need
-    const bool deb = cycle->stage_options[0].deb != DebModel_none;
+    const bool deb = cycle->stages[0].deb != DebModel_none;
     if (stages_differ(cycle) && !deb)
     {
         fail("stages with different parameters need the energy budget (deb = std or romoli), which sets the stage");
         return;
     }
-    if (cycle->stage_options[0].mode == RunMode_given && cycle_changes(cycle))
+    if (cycle->stages[0].mode == RunMode_given && cycle_changes(cycle))
     {
         fail("mode given runs one animal: no stages or periods");
         return;
@@ -525,8 +525,7 @@ static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habi
         LifeAnimal *one = &life.animals[life.animal_count];
         *one = {};
         ++life.animal_count;
-        one->animal = make_animal(pars, parameter_set_options(cycle, i),
-                                  budget ? body_standard_mass_g(pars, budget, state) : pars->standard_mass_g);
+        one->animal = make_animal(pars, budget ? body_standard_mass_g(pars, budget, state) : pars->standard_mass_g);
         if (failed())
         {
             return {};
@@ -545,7 +544,7 @@ static bool drinks_as(const LifeCycle *cycle, Drinking how)
 {
     for (u64 i = 0; i < parameter_set_count(cycle); ++i)
     {
-        const Drinking drinking = parameter_set_options(cycle, i)->drinking;
+        const Drinking drinking = parameter_set(cycle, i)->drinking;
         if (how == Drinking_count ? drinking != Drinking_none : drinking == how)
         {
             return true;

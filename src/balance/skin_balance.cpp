@@ -12,7 +12,7 @@ static f64 submerged_share(const Parameters *pars, const Conditions *conditions)
     {
         return 0.0;
     }
-    return fully_under_water(conditions) ? 1.0 : pars->submerged_fraction; // a fraction (check_parameter_values)
+    return fully_under_water(conditions) ? 1.0 : pars->submerged_fraction; // a fraction (check_each_value)
 }
 
 static void scale_air_side(SkinBalanceInputs *in, f64 share)
@@ -23,10 +23,9 @@ static void scale_air_side(SkinBalanceInputs *in, f64 share)
     in->evaporation.wet_area_m2 *= share;
 }
 
-static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const ModelOptions *opts,
-                                            const BodyGeometry *geometry, const Conditions *conditions,
-                                            const ConditionsTerms *terms, f64 temperature_core_C,
-                                            f64 water_potential_body_J_kg)
+static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const BodyGeometry *geometry,
+                                            const Conditions *conditions, const ConditionsTerms *terms,
+                                            f64 temperature_core_C, f64 water_potential_body_J_kg)
 {
     SkinBalanceInputs in = {};
     in.radiation = terms->radiation;
@@ -39,8 +38,7 @@ static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const ModelO
     in.emission_factor_W_K4 =
         pars->longwave_emissivity * stefan_boltzmann_constant * geometry->exposed_area_m2 * pars->view_factor;
     in.exposed_area_m2 = geometry->exposed_area_m2;
-    in.evaporation =
-        evaporation_terms(pars, opts, geometry, &terms->air, temperature_core_C, water_potential_body_J_kg);
+    in.evaporation = evaporation_terms(pars, geometry, &terms->air, temperature_core_C, water_potential_body_J_kg);
     if (!isnan(conditions->temperature_water_C))
     {
         // in water: A_w = f_sub (A_s + A_v); radiation, convection and evaporation act on 1 - f_sub.
@@ -51,11 +49,11 @@ static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const ModelO
         in.submerged_area_m2 = submerged * geometry->total_area_m2;
         in.water_length_m = geometry->characteristic_length_m;
         in.water_speed_m_s = pars->water_speed_m_s;
-        in.water_properties = opts->water_properties;
+        in.water_properties = pars->water_properties;
         const AbsorbedRadiation above = in.radiation; // as above the water
         scale_air_side(&in, in_air);
         in.evaporation.eyes_area_m2 *= in_air;
-        if (opts->water_light == WaterLight_attenuated && submerged > 0.0)
+        if (pars->water_light == WaterLight_attenuated && submerged > 0.0)
         {
             const f64 depth = fully_under_water(conditions) ? conditions->submersion_depth_m : 0.0;
             if (isnan(depth))

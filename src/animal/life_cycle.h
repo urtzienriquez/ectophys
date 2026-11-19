@@ -22,16 +22,12 @@
 #include "../behaviour/behaviour.h"
 #include "../deb/energy_budget.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
-// in the order of the energy budget (an option family, parameters/options.h)
+// in the order of the energy budget (a keyword family, parameters/keywords.h)
 #define STAGE_VALUES(X) X(Stage, embryo) X(Stage, larva) X(Stage, juvenile) X(Stage, adult)
-enum Stage : u32
-{
-    STAGE_VALUES(OPTION_VALUE) Stage_count
-};
-const char *const stage_names[] = {STAGE_VALUES(OPTION_NAME)};
+KEYWORD_FAMILY(Stage, STAGE_VALUES)
 static Stage parse_stage(const char *name);
 struct Period
 {
@@ -44,15 +40,13 @@ struct Period
     u64 hour_count;
     Stage stages[Stage_count]; // the stages it applies to; none = all
     u64 stage_count;
-    ModelOptions options; // of its parameters (prepare_life_cycle)
 };
 
 const u64 max_periods = 16;
 struct LifeCycle
 {
-    Parameters stages[Stage_count];          // indexed by Stage
-    ModelOptions stage_options[Stage_count]; // of each stage's parameters (prepare_life_cycle)
-    Period periods[max_periods];             // in order of priority
+    Parameters stages[Stage_count]; // indexed by Stage
+    Period periods[max_periods];    // in order of priority
     u64 period_count;
 };
 
@@ -65,10 +59,6 @@ static const Parameters *parameter_set(const LifeCycle *cycle, u64 index)
 {
     return &(index < Stage_count ? cycle->stages[index] : cycle->periods[index - Stage_count].parameters);
 }
-static const ModelOptions *parameter_set_options(const LifeCycle *cycle, u64 index)
-{
-    return &(index < Stage_count ? cycle->stage_options[index] : cycle->periods[index - Stage_count].options);
-}
 
 // The same parameters at every stage, no periods.
 static LifeCycle single_set_cycle(const Parameters *pars);
@@ -76,11 +66,11 @@ static LifeCycle single_set_cycle(const Parameters *pars);
 // Whether stages differ or there are periods.
 static bool cycle_changes(const LifeCycle *cycle);
 
-// Every parameter set of the cycle prepared, once (prepare_parameters): where every run starts.
+// Every parameter set of the cycle checked, once (check_parameters): where every run starts.
 // Fails when a set changes a value the sets share, when stages differ or periods name stages
 // without the energy budget, when a period's name would break the output or it says not when it
 // holds, or when mode given has stages or periods.
-static void prepare_life_cycle(LifeCycle *cycle);
+static void check_life_cycle(const LifeCycle *cycle);
 
 // A new period of the cycle, named name, with the parameters base (its days and hours none yet); 0
 // (an error) when one has that name, the cycle holds all it can, or the name is too long.

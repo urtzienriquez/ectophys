@@ -14,7 +14,7 @@
 #include "../base/types.h"
 
 #include "../animal/geometry.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 #include "air_properties.h"
 
@@ -31,9 +31,8 @@ struct EvaporationInputs
     f64 wet_area_m2;              // evaporating skin, f_wet (A_s - eyes), m2
     f64 skin_resistance_s_m;      // r_skin
 };
-static EvaporationInputs evaporation_terms(const Parameters *pars, const ModelOptions *opts,
-                                           const BodyGeometry *geometry, const AirState *air, f64 temperature_core_C,
-                                           f64 water_potential_body_J_kg);
+static EvaporationInputs evaporation_terms(const Parameters *pars, const BodyGeometry *geometry, const AirState *air,
+                                           f64 temperature_core_C, f64 water_potential_body_J_kg);
 
 struct Evaporation
 {

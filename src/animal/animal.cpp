@@ -11,32 +11,35 @@
 
 static void compute_geometries(Animal *animal, f64 standard_mass_g)
 {
-    for (u64 state_index = 0; state_index < animal->options.body_states.count; ++state_index)
+    for (u64 state_index = 0; state_index < animal->body_states.count; ++state_index)
     {
-        const BodyGeometry geometry =
-            compute_body_geometry(&animal->state_parameters[state_index], &animal->options, standard_mass_g,
-                                  &animal->options.body_states.states[state_index]);
+        const BodyGeometry geometry = compute_body_geometry(&animal->state_parameters[state_index], standard_mass_g,
+                                                            &animal->body_states.states[state_index]);
         // the limbs take their area from the exposed skin
         if (animal->has_limbs &&
             !(animal->parameters.appendage_area_fraction * geometry.total_area_m2 < geometry.exposed_area_m2))
         {
             fail("appendage_area_fraction leaves no exposed skin to the torso in body state %s",
-                 animal->options.body_states.states[state_index].name);
+                 animal->body_states.states[state_index].name);
             return;
         }
         animal->geometries[state_index] = geometry;
     }
 }
 
-static Animal make_animal(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g)
+static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
 {
     Animal animal = {};
     animal.parameters = *pars;
-    animal.options = *opts;
-    animal.usual_posture = {opts->orientation, opts->body_states.usual_index};
-    for (u64 state_index = 0; state_index < animal.options.body_states.count; ++state_index)
+    animal.body_states = read_body_states(pars);
+    animal.microhabitat = parse_place_name(pars->microhabitat);
+    animal.metabolism = pars->metabolism != Metabolism_auto ? pars->metabolism
+                        : pars->deb != DebModel_none        ? Metabolism_deb
+                                                            : Metabolism_allometric;
+    animal.usual_posture = {pars->orientation, animal.body_states.usual_index};
+    for (u64 state_index = 0; state_index < animal.body_states.count; ++state_index)
     {
-        const BodyState *state = &animal.options.body_states.states[state_index];
+        const BodyState *state = &animal.body_states.states[state_index];
         Parameters state_parameters = *pars;
         if (!isnan(state->solar_absorptivity))
         {
@@ -52,8 +55,8 @@ static Animal make_animal(const Parameters *pars, const ModelOptions *opts, f64 
         }
         animal.state_parameters[state_index] = state_parameters;
     }
-    animal.has_shell = animal.options.thermal_layers == ThermalLayers_core_shell;
-    animal.has_limbs = animal.options.appendages == Appendages_limbs;
+    animal.has_shell = pars->thermal_layers == ThermalLayers_core_shell;
+    animal.has_limbs = pars->appendages == Appendages_limbs;
     set_standard_mass(&animal, standard_mass_g);
     return animal;
 }
@@ -66,13 +69,13 @@ static void set_standard_mass(Animal *animal, f64 standard_mass_g)
 
 static const BodyGeometry *geometry(const Animal *animal, const Posture *posture)
 {
-    assert(posture->body_state < animal->options.body_states.count);
+    assert(posture->body_state < animal->body_states.count);
     return &animal->geometries[posture->body_state];
 }
 
 static const Parameters *parameters_in(const Animal *animal, const Posture *posture)
 {
-    assert(posture->body_state < animal->options.body_states.count);
+    assert(posture->body_state < animal->body_states.count);
     return &animal->state_parameters[posture->body_state];
 }
 
@@ -86,10 +89,9 @@ static Posture posture_after(const Animal *animal, const Animal *other, const Po
     }
     Posture like = animal->usual_posture;
     like.orientation = posture->orientation;
-    assert(posture->body_state < other->options.body_states.count);
-    const u64 same_state =
-        find_body_state(&animal->options.body_states, other->options.body_states.states[posture->body_state].name);
-    *forced = same_state == animal->options.body_states.count; // this animal has no state of that name
+    assert(posture->body_state < other->body_states.count);
+    const u64 same_state = find_body_state(&animal->body_states, other->body_states.states[posture->body_state].name);
+    *forced = same_state == animal->body_states.count; // this animal has no state of that name
     like.body_state = *forced ? like.body_state : same_state;
     return like;
 }

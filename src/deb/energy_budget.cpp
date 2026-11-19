@@ -647,20 +647,20 @@ static f64 egg_excess(void *data, f64 egg_reserve_J)
     return reserve_density_at_birth(search->budget, egg_reserve_J) - search->target;
 }
 
-static EnergyBudget make_energy_budget(const Parameters *unzoomed, const ModelOptions *opts) // opts: prepared
+static EnergyBudget make_energy_budget(const Parameters *unzoomed) // pars: checked (check_parameters)
 {
     EnergyBudget budget = {};
     budget.parameters = zoomed(unzoomed);
     budget.mass_balance = make_mass_balance(&budget.parameters);
     const Parameters *pars = &budget.parameters;
-    // the parameters are prepared (prepare_parameters: ranges, choices, what goes together)
+    // the parameters are checked (check_parameters: ranges, keywords, what goes together)
     budget.constant_food_f = functional_response(pars, pars->deb_X);
-    budget.tempcorr_old = opts->temperature_correction == TemperatureCorrection_tempcorr_old;
-    budget.ageing_death = opts->ageing_death;
-    budget.start = opts->deb_start;
-    budget.reproduction = make_reproduction_rules(pars, opts);
-    budget.model = opts->deb;
-    budget.feeding = opts->feeding;
+    budget.tempcorr_old = pars->deb_c_T == TemperatureCorrection_tempcorr_old;
+    budget.ageing_death = pars->deb_ageing_death;
+    budget.start = pars->deb_start;
+    budget.reproduction = make_reproduction_rules(pars);
+    budget.model = pars->deb;
+    budget.feeding = pars->feeding;
     budget.reserve_density_max = pars->deb_p_Am / pars->deb_v;
     budget.length_heating_cm = pars->deb_p_T / pars->deb_p_M;
     budget.standard = allocation_of_kappa(pars, budget.reserve_density_max, pars->deb_kap, false);
@@ -960,15 +960,14 @@ static DebState initial_deb_state(const EnergyBudget *budget)
     return state;
 }
 
-static EnergyBudget *set_up_budget(const Parameters *pars, const ModelOptions *opts, EnergyBudget *energy_budget,
-                                   DebState *state)
+static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state)
 {
     *state = default_deb_state();
-    if (opts->deb == DebModel_none)
+    if (pars->deb == DebModel_none)
     {
         return 0;
     }
-    *energy_budget = make_energy_budget(pars, opts);
+    *energy_budget = make_energy_budget(pars);
     if (failed())
     {
         return 0;

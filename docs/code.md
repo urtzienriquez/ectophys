@@ -22,9 +22,9 @@ animal and its surroundings.
 | `src/environment/microhabitats.*` | the environment of the surface at any shade, the water at any depth (with its profile) and retreats at soil depths, from a microclimate model output; the usual place named once (`parse_place_name`) and found in the microclimate (`place_microhabitat`, `usual_place`); a table's row as the place sees it (`table_place`); the food of each kind of place; the hour of a day and hour of the day (`hour_at`), and its light (`period_of_hour`: day, twilight, night) |
 | `src/environment/microclimate_input.*` | the microclimate as named values (from the C library, or from a folder), made into a `Microclimate` and checked by one function; the folder: read (`read_microclimate_folder`, `is_microclimate_folder`) and written with its `environment.txt` (`write_microclimate_folder`, for `write_model_input()` in R and Julia) |
 | `src/animal/geometry.*` | body shapes: allometric (power functions of the mass; defaults Tracy's frog, Eqs. 8-11; presets for other species), cylinder, ellipsoid; areas, lengths, silhouettes, for an orientation and a body state |
-| `src/animal/animal.*` | the animal as data (`Animal`): its parameters, options and body states, the parameters and geometry of each state, recomputed when the standard mass changes, and at a table row's mass (`take_row_mass`); postures (`Posture`: an orientation and one of its body states) |
+| `src/animal/animal.*` | the animal as data (`Animal`): its parameters, its body states, usual place and metabolism (`auto` resolved), the parameters and geometry of each state, recomputed when the standard mass changes, and at a table row's mass (`take_row_mass`); postures (`Posture`: an orientation and one of its body states) |
 | `src/animal/body_states.*` | body states (`BodyState`, the parameter `body_states`): what a body state changes, its text read, and the animal's list (usual, those given, pressed) with the usual one (`body_state`) |
-| `src/animal/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal; the life cycle file, read once for every front end (`read_life_cycle_file`, `life_cycle_of_file`) and the periods' selections (`set_period_selection`); each set prepared (`prepare_life_cycle`) and the periods' hours (`resolve_periods`); the parameters of each hour, and the animals of a cycle (`LifeAnimals`); whether any set drinks; values given to every set (`read_everywhere`, `set_everywhere`) |
+| `src/animal/life_cycle.*` | life cycles: the stages (from the energy budget) and periods of the animal; the life cycle file, read once for every front end (`read_life_cycle_file`, `life_cycle_of_file`) and the periods' selections (`set_period_selection`); each set checked (`check_life_cycle`) and the periods' hours (`resolve_periods`); the parameters of each hour, and the animals of a cycle (`LifeAnimals`); whether any set drinks; values given to every set (`read_everywhere`, `set_everywhere`) |
 | `src/physics/radiation.*` | absorbed radiation Eq. 5, sky radiation; light under water (`radiation_under_water`, Beer-Lambert) and the skin's share in water |
 | `src/physics/conduction.*` | core to skin and substrate to core: Tracy's hemispheres (Eqs. 6, 7) and uniform heat generation |
 | `src/physics/convection.*` | convection Eqs. 14-15 (Tracy) and mixed free and forced convection by shape; convection in water |
@@ -54,8 +54,8 @@ animal and its surroundings.
 | `src/run/output.*` | the results in memory (`SimulationResult`: numbers, texts and dates by column, and the run information) and every column of every calculation, their names and their values (one writer per group: the place and posture, the energy budget, the geometry, ...); the result as the command line's files (`write_result_files`: the CSV and its `.info`) |
 | `src/parameters/parameter_list.h` | every parameter once: its kind, name, group, description and default |
 | `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files and the parameters written as them (`describe_parameters`, `exact_value_text`) |
-| `src/parameters/options.*` | the formulation options (shape, convection, the energy budget's, ...) as enums, and the choice of a text among their names |
-| `src/parameters/prepare.*` | a parameter set made ready once, before the run, where every route starts (`prepare_parameters`, for each set of a life cycle by `prepare_life_cycle`): the ranges (`check_parameter_values`: each value alone, whatever the options; also the conditions of a microclimate folder), every option chosen, the body states and the usual place read, and the values that must go together checked (the shape's, the energy budget's, the behaviour's) |
+| `src/parameters/keywords.h` | the keyword families (shape, convection, the energy budget's, ...): each an enum and its names, the words a value of type keyword may take |
+| `src/parameters/checks.*` | whether a parameter set can run, checked once before the run, where every route starts (`check_parameters`, for each set of a life cycle by `check_life_cycle`): each value alone (`check_each_value`, whatever the keywords; also the conditions of a microclimate folder), then the values that must go together (the body's, the metabolism's, the energy budget's, the behaviour's) and the body states and usual place read |
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/numerics/linear_algebra.h` | LU decomposition of small matrices (`lu_factorise`, `lu_solve`): the Rosenbrock stages and the minerals of the mass balance |
@@ -91,23 +91,22 @@ object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll
 
 ### Adding a formulation
 
-1. Add a value to the option's list in `src/parameters/options.h` (`X(Shape, name)`): it makes the
-   enum's value and the name of the parameter's text, and the error message lists it. A new
-   option is a list there, a field in `ModelOptions` and its choice in
-   `src/parameters/prepare.cpp`, with the checks of what it needs.
-2. Add its branch where the option is used, in the file of its topic (for example a new
+1. Add a value to its keyword family in `src/parameters/keywords.h` (`X(Shape, name)`): it makes
+   the enum's value and its name, and the error message lists it. What it needs from other values
+   is checked in `src/parameters/checks.cpp`.
+2. Add its branch where the keyword is used, in the file of its topic (for example a new
    shape in `src/animal/geometry.cpp`, a new convection correlation in
    `src/physics/convection.cpp`, a new skin humidity in `src/physics/evaporation.cpp`). The
    compiler names every `switch` that has no case for it; a test of one value
-   (`if (opts->conduction == Conduction_tracy_hemisphere)`) is found by searching for the enum.
-3. Add the new name to the option's description in `src/parameters/parameter_list.h`. If the
+   (`if (pars->conduction == Conduction_tracy_hemisphere)`) is found by searching for the enum.
+3. Add the new name to the keyword's description in `src/parameters/parameter_list.h`. If the
    formulation needs new parameters, add each one there, one line with its kind, name,
    group, description and default: the struct, its defaults and the table are made from
    it, and R picks them up automatically.
 4. Run `Rscript tests/run_tests.R`: the existing cases must still pass.
 
-A new option family follows the same steps, with a new enum and a field in
-`ModelOptions`. A new kind of place (`MicrohabitatKind`) also needs its food density: a line
+A new keyword family follows the same steps: a family in `keywords.h` and its value in
+`parameter_list.h` (`KEYWORD(name, Type, ...)`). A new kind of place (`MicrohabitatKind`) also needs its food density: a line
 `NUMBER(deb_X_<kind>, ...)` in `parameter_list.h` and a column `X(deb_X_<kind>, NAN, false)` in
 `conditions.h` (its food of the hour). The compiler asks for both, and the microclimate's hourly
 food and R take their names from the kinds.
@@ -165,8 +164,8 @@ the whole step, which is retried shorter. The run information reports
 
 The code follows a few rules so that it stays fast; keep them when changing it:
 
-- Nothing is computed twice in an evaluation. The text options are resolved once into
-  enums (`parameters/options`); the air properties of the moment are computed once
+- Nothing is computed twice in an evaluation. The keywords are read once into enums, when
+  they are set (`parameters/keywords.h`); the air properties of the moment are computed once
   (`AirState`, `physics/air_properties.h`) and shared by convection, evaporation,
   radiation and respiration; the parts of Eq. 6 that do not depend on T_s are prepared
   once per solution (`skin_balance_terms`).
@@ -271,7 +270,7 @@ sample; the R runs of `tests/speed.R`):
 
     Rscript tests/run_tests.R
 
-runs 133 reference cases (every preset, mode and calculation, every value of every option, a retreat,
+runs 133 reference cases (every preset, mode and calculation, every value of every keyword, a retreat,
 body states (postures, a colour change, a cocoon), behaviour transient and at steady state, the energy
 budget alone and coupled, ponds with a water column (the pond of a run of aquaclim,
 `tests/data/madison_pond.csv`, made by `tests/make_pond.R`), a drying pond, and life cycles with

@@ -44,9 +44,9 @@ static f64 forced_convection_nusselt(Shape shape, f64 reynolds, f64 prandtl)
 }
 
 // Natural turbulence factor on forced convection (1 for none).
-static f64 turbulence_factor(const Parameters *pars, const ModelOptions *opts, f64 length_m)
+static f64 turbulence_factor(const Parameters *pars, f64 length_m)
 {
-    if (opts->turbulence != Turbulence_kowalski_mitchell)
+    if (pars->turbulence != Turbulence_kowalski_mitchell)
     {
         return 1.0;
     }
@@ -77,13 +77,13 @@ static void set_air_flow_groups(ConvectionInputs *in, f64 length, const Conditio
     in->water_vapour_diffusivity_m2_s = air->water_vapour_diffusivity_m2_s;
 }
 
-static ConvectionInputs convection_terms(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
+static ConvectionInputs convection_terms(const Parameters *pars, const BodyGeometry *geometry,
                                          const Conditions *conditions, const AirState *air)
 {
     ConvectionInputs in = {};
     set_air_flow_groups(&in, geometry->characteristic_length_m, conditions, air);
 
-    if (opts->convection == Convection_tracy_frog)
+    if (pars->convection == Convection_tracy_frog)
     {
         // Tracy Eqs. 14-15 (pp. 302-303; wet plaster models), Fig. 10: Sh = a Re^b, Nu = c Re^d,
         // a, b, c, d = 0.760, 0.500, 0.880, 0.500 (Re < 2000), 0.216, 0.667, 0.258, 0.667 (above);
@@ -100,7 +100,7 @@ static ConvectionInputs convection_terms(const Parameters *pars, const ModelOpti
         }
         in.forced_nusselt *= pars->convection_enhancement;
         in.forced_sherwood *= pars->convection_enhancement;
-        const f64 turbulence = turbulence_factor(pars, opts, in.length_m);
+        const f64 turbulence = turbulence_factor(pars, in.length_m);
         in.forced_nusselt *= turbulence;
         in.forced_sherwood *= turbulence;
         in.convection_floor = pars->convection_floor; // a sphere's free convection (convection_coefficients)
@@ -110,17 +110,17 @@ static ConvectionInputs convection_terms(const Parameters *pars, const ModelOpti
         // Bird, Stewart and Lightfoot (2002) p. 445
         in.mixed = true;
         in.forced_nusselt = pars->convection_enhancement *
-                            forced_convection_nusselt(opts->shape, in.reynolds, in.prandtl) *
-                            turbulence_factor(pars, opts, in.length_m);
+                            forced_convection_nusselt(pars->shape, in.reynolds, in.prandtl) *
+                            turbulence_factor(pars, in.length_m);
         // forced_sherwood 0: Sh from the mixed Nusselt number
-        in.free_convection_sphere = opts->shape == Shape_ellipsoid || allometric_sphere(opts);
+        in.free_convection_sphere = pars->shape == Shape_ellipsoid || allometric_sphere(pars);
         in.churchill_chu_prandtl = in.free_convection_sphere ? NAN : churchill_chu_prandtl(in.prandtl);
     }
     return in;
 }
 
-static ConvectionInputs limb_convection_terms(const Parameters *pars, const ModelOptions *opts, f64 diameter_m,
-                                              const Conditions *conditions, const AirState *air)
+static ConvectionInputs limb_convection_terms(const Parameters *pars, f64 diameter_m, const Conditions *conditions,
+                                              const AirState *air)
 {
     // a limb: a horizontal cylinder in cross flow (McAdams 1954), mixed, whatever the body's convection
     ConvectionInputs in = {};
@@ -128,7 +128,7 @@ static ConvectionInputs limb_convection_terms(const Parameters *pars, const Mode
     in.mixed = true;
     in.forced_nusselt = pars->convection_enhancement *
                         forced_convection_nusselt(Shape_cylinder, in.reynolds, in.prandtl) *
-                        turbulence_factor(pars, opts, in.length_m);
+                        turbulence_factor(pars, in.length_m);
     // forced_sherwood 0: Sh from the mixed Nusselt number; a cylinder's free convection
     in.churchill_chu_prandtl = churchill_chu_prandtl(in.prandtl);
     return in;

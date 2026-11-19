@@ -29,9 +29,8 @@ static f64 brutsaert_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa
     return emitted_longwave_W_m2(sky_emissivity, temperature_air_C);
 }
 
-static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
-                                            const BodyGeometry *geometry, Orientation orientation,
-                                            const Conditions *conditions, const AirState *air)
+static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const BodyGeometry *geometry,
+                                            Orientation orientation, const Conditions *conditions, const AirState *air)
 {
     AbsorbedRadiation result = {};
     if (!isnan(conditions->radiation_absorbed_W_m2))
@@ -50,8 +49,8 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
     const f64 cos_zenith = cos(minimum(zenith, 90.0) * pi / 180.0);
 
     // Eq. 5, direct: printed a1 A1 S; here a A_sil S f_sun (silhouette, Eq. 11)
-    result.solar_direct_W = pars->solar_absorptivity * silhouette_area(pars, opts, geometry, orientation, zenith) *
-                            direct * sun_up * sun_reaching;
+    result.solar_direct_W = pars->solar_absorptivity * silhouette_area(pars, geometry, orientation, zenith) * direct *
+                            sun_up * sun_reaching;
     // scattered: printed a2 A2 s; here a F A_upper s f_sun
     result.solar_scattered_W =
         pars->solar_absorptivity * pars->view_factor * geometry->upper_half_area_m2 * scattered * sun_reaching;
@@ -63,7 +62,7 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelO
     // R_sky: given, or sky_radiation; the cover radiates sigma T_a^4. R_g: given, or
     // epsilon_g sigma T_g^4 (Tracy 1982, Eq. D7, prints (1 - r) sigma (t_g + T_0)^4)
     const f64 sky = !isnan(conditions->longwave_sky_W_m2) ? conditions->longwave_sky_W_m2
-                    : opts->sky_radiation == SkyRadiation_brutsaert
+                    : pars->sky_radiation == SkyRadiation_brutsaert
                         ? brutsaert_sky_radiation(conditions->temperature_air_C, air->vapour_pressure_Pa)
                         : brunt_sky_radiation(conditions->temperature_air_C, air->vapour_pressure_Pa);
     const f64 cover_radiation = emitted_longwave_W_m2(1.0, conditions->temperature_air_C);

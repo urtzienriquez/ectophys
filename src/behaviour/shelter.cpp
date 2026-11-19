@@ -76,7 +76,7 @@ static Choice retreat_by_soil_temperature(Decision *decision, u64 hour)
 
 static bool can_shelter(Decision *decision)
 {
-    return decision->animal->options.behaviour_shelter == BehaviourShelter_thresholds
+    return decision->animal->parameters.behaviour_shelter == BehaviourShelter_thresholds
                ? decision->rules->retreat_count > 0
                : decision->rules->refuge_count > 0;
 }
@@ -148,16 +148,16 @@ static Choice conserve_water(Decision *decision, OptionSearch *search, const Hou
                              const Choice *chosen)
 {
     const Animal *animal = decision->animal;
-    if (chosen->place.microhabitat.kind != MicrohabitatKind_retreat || !animal->parameters.hydroregulation)
+    if (chosen->place.microhabitat.kind != MicrohabitatKind_retreat || !decision->rules->hydroregulation)
     {
         return *chosen;
     }
-    u64 dry_state = animal->options.body_states.count;
-    for (u64 i = 0; i < animal->options.body_states.count && dry_state == animal->options.body_states.count; ++i)
+    u64 dry_state = animal->body_states.count;
+    for (u64 i = 0; i < animal->body_states.count && dry_state == animal->body_states.count; ++i)
     {
-        dry_state = animal->options.body_states.states[i].when_dry ? i : dry_state;
+        dry_state = animal->body_states.states[i].when_dry ? i : dry_state;
     }
-    if (dry_state == animal->options.body_states.count || chosen->posture.body_state == dry_state)
+    if (dry_state == animal->body_states.count || chosen->posture.body_state == dry_state)
     {
         return *chosen;
     }
@@ -176,7 +176,7 @@ static Choice conserve_water(Decision *decision, OptionSearch *search, const Hou
     if (is_explaining(decision))
     {
         note(decision, "still short of water in the retreat: in its body state %s %s",
-             animal->options.body_states.states[dry_state].name,
+             animal->body_states.states[dry_state].name,
              better ? "it does better, and takes it" : "it does no better, and keeps its body state");
     }
     return better ? conserving : *chosen;
@@ -193,7 +193,7 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
     // its usual place first, when that is a shelter
     const bool usual_shelter_first =
         usual_first && decision->rules->usual_choice.place.microhabitat.kind != MicrohabitatKind_surface;
-    switch (decision->animal->options.behaviour_shelter)
+    switch (decision->animal->parameters.behaviour_shelter)
     {
         case BehaviourShelter_first_in_range:
         {

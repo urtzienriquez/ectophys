@@ -13,7 +13,7 @@
 #include <assert.h>
 
 #include "body_states.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 struct BodyGeometry
@@ -37,18 +37,22 @@ struct BodyGeometry
 };
 
 // The allometric shape as a sphere (shape = allometric, shape_solid = sphere).
-static bool allometric_sphere(const ModelOptions *opts)
+static bool allometric_sphere(const Parameters *pars)
 {
-    return opts->shape == Shape_allometric && opts->shape_solid == ShapeSolid_sphere;
+    return pars->shape == Shape_allometric && pars->shape_solid == ShapeSolid_sphere;
+}
+// Whether the orientation to the sun changes the silhouette.
+static bool orientation_matters(const Parameters *pars)
+{
+    return pars->shape != Shape_allometric || pars->silhouette != Silhouette_zenith;
 }
 // Fails when a body state does not fit the body: exposed area > 0, exposed + contact <= total,
 // silhouette <= half the visible area (a line of sight crosses the surface at least twice).
-static BodyGeometry compute_body_geometry(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g,
-                                          const BodyState *state);
+static BodyGeometry compute_body_geometry(const Parameters *pars, f64 standard_mass_g, const BodyState *state);
 
 // Silhouette receiving the direct beam in an orientation, m2 (Tracy Eq. 11 at the zenith for
 // silhouette = zenith).
-static f64 silhouette_area(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
-                           Orientation orientation, f64 zenith_deg);
+static f64 silhouette_area(const Parameters *pars, const BodyGeometry *geometry, Orientation orientation,
+                           f64 zenith_deg);
 
 #endif

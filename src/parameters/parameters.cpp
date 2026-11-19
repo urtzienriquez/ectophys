@@ -2,6 +2,7 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
+#include <assert.h>
 #include <string.h>
 
 #include "../base/files.h"
@@ -86,6 +87,30 @@ static TextArray to_texts(const char *value, Arena *arena)
     return list;
 }
 
+// comma-separated keywords of a family (names, count of them), each once, in the order given
+static KeywordList to_keywords(const char *key, const char *value, const char *const *names, u64 count, Arena *arena)
+{
+    assert(count <= max_keywords);
+    const TextArray texts = to_texts(value, arena);
+    KeywordList list = {};
+    for (u64 i = 0; i < texts.count; ++i)
+    {
+        const u32 keyword = (u32)index_of_name(texts.texts[i], names, count);
+        if (keyword == count)
+        {
+            fail("%s: %s is not one of %s", key, texts.texts[i], names_text(names, count, "and/or").chars);
+            return {};
+        }
+        if (has_keyword(&list, keyword))
+        {
+            fail("%s: %s given more than once", key, texts.texts[i]);
+            return {};
+        }
+        list.values[list.count++] = keyword; // each once: room for the whole family
+    }
+    return list;
+}
+
 // a list written as in a parameter file, "a, b"
 static void append_texts(TextBuilder *out, const TextArray *list)
 {
@@ -96,6 +121,17 @@ static void append_texts(TextBuilder *out, const TextArray *list)
             append_text(out, ", ");
         }
         append_text(out, list->texts[i]);
+    }
+}
+static void append_keywords(TextBuilder *out, const KeywordList *list, const char *const *names)
+{
+    for (u64 i = 0; i < list->count; ++i)
+    {
+        if (i)
+        {
+            append_text(out, ", ");
+        }
+        append_text(out, names[list->values[i]]);
     }
 }
 static void append_numbers(TextBuilder *out, const F64Array *list)
@@ -123,7 +159,7 @@ static bool same_numbers(const F64Array *a, const F64Array *b)
 struct ParameterEntry
 {
     const char *name;
-    const char *type; // number, numbers, flag, text or texts (a list of names)
+    const char *type; // number, numbers, flag, text, texts, keyword or keywords
     const char *kind; // parameters, settings or environment (parameter_list.h)
     const char *group;
     const char *description;
@@ -188,48 +224,32 @@ struct ParameterEntry
     {                                                                                                                  \
         append_texts(out, &pars->name);                                                                                \
     }
-#define FIELD(type, name, ...)
-#define ENTRY(name, kind, type, group, text, set, get)
+#define KEYWORD(name, Type, ...)                                                                                       \
+    static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
+    {                                                                                                                  \
+        pars->name = (Type)keyword_of_text(key, value, Type##_names, Type##_count);                                    \
+    }                                                                                                                  \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
+    {                                                                                                                  \
+        append_text(out, Type##_names[pars->name]);                                                                    \
+    }
+#define KEYWORDS(name, Type, ...)                                                                                      \
+    static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *arena)                   \
+    {                                                                                                                  \
+        pars->name = to_keywords(key, value, Type##_names, Type##_count, arena);                                       \
+    }                                                                                                                  \
+    static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
+    {                                                                                                                  \
+        append_keywords(out, &pars->name, Type##_names);                                                               \
+    }
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
 #undef TEXT
 #undef NUMBERS
 #undef TEXTS
-#undef FIELD
-#undef ENTRY
-
-// the keys whose value is not one member (ENTRY in parameter_list.h)
-static void set_regulation(Parameters *pars, const char *key, const char *value, Arena *arena)
-{
-    pars->thermoregulation = pars->hydroregulation = false;
-    const TextArray needs = to_texts(value, arena);
-    for (u64 need_index = 0; need_index < needs.count; ++need_index)
-    {
-        const char *need = needs.texts[need_index];
-        if (same_text(need, "temperature"))
-        {
-            pars->thermoregulation = true;
-        }
-        else if (same_text(need, "water"))
-        {
-            pars->hydroregulation = true;
-        }
-        else
-        {
-            fail("%s: %s is not one of temperature and/or water", key, need);
-            return;
-        }
-    }
-}
-
-static void get_regulation(const Parameters *pars, TextBuilder *out)
-{
-    append_text(out, pars->thermoregulation && pars->hydroregulation ? "temperature, water"
-                     : pars->thermoregulation                        ? "temperature"
-                     : pars->hydroregulation                         ? "water"
-                                                                     : "");
-}
+#undef KEYWORD
+#undef KEYWORDS
 
 // every parameter, in the order of parameter_list.h
 const ParameterEntry entry_table[] = {
@@ -240,22 +260,24 @@ const ParameterEntry entry_table[] = {
 #define NUMBERS(name, kind, group, text, ...)                                                                          \
     {#name, "numbers", kind, group, text, entry_set_##name, entry_get_##name, entry_same_##name},
 #define TEXTS(name, kind, group, text, ...) {#name, "texts", kind, group, text, entry_set_##name, entry_get_##name, 0},
-#define FIELD(type, name, ...)
-#define ENTRY(name, kind, type, group, text, set, get) {#name, type, kind, group, text, set, get, 0},
+#define KEYWORD(name, Type, kind, group, text, ...)                                                                    \
+    {#name, "keyword", kind, group, text, entry_set_##name, entry_get_##name, 0},
+#define KEYWORDS(name, Type, kind, group, text, ...)                                                                   \
+    {#name, "keywords", kind, group, text, entry_set_##name, entry_get_##name, 0},
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
 #undef TEXT
 #undef NUMBERS
 #undef TEXTS
-#undef FIELD
-#undef ENTRY
+#undef KEYWORD
+#undef KEYWORDS
 };
 
 // never freed: the texts and lists of the defaults
 Arena permanent_arena = {};
 
-// NUMBERS and TEXTS read from their text
+// NUMBERS, TEXTS and KEYWORDS read from their text
 static Parameters make_default_parameters()
 {
     Parameters pars = {};
@@ -264,16 +286,17 @@ static Parameters make_default_parameters()
 #define FLAG(name, kind, group, text, ...) pars.name = __VA_ARGS__;
 #define TEXT(name, kind, group, text, ...) pars.name = __VA_ARGS__;
 #define TEXTS(name, kind, group, text, ...) pars.name = to_texts(__VA_ARGS__, &permanent_arena);
-#define FIELD(type, name, ...) pars.name = __VA_ARGS__;
-#define ENTRY(name, kind, type, group, text, set, get)
+#define KEYWORD(name, Type, kind, group, text, keyword) pars.name = Type##_##keyword;
+#define KEYWORDS(name, Type, kind, group, text, ...)                                                                   \
+    pars.name = to_keywords(#name, __VA_ARGS__, Type##_names, Type##_count, &permanent_arena);
 #include "parameter_list.h"
 #undef NUMBER
 #undef NUMBERS
 #undef FLAG
 #undef TEXT
 #undef TEXTS
-#undef FIELD
-#undef ENTRY
+#undef KEYWORD
+#undef KEYWORDS
     return pars;
 }
 const Parameters parameter_defaults = make_default_parameters();
@@ -420,12 +443,14 @@ static ValueLines read_plain_value_lines(const char *path, Arena *arena)
 static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
                                Arena *arena)
 {
-    if (!check_value_name(line->key, kind, ""))
+    if (check_value_name(line->key, kind, ""))
+    {
+        find_entry(line->key)->set(pars, line->key, line->value, arena);
+    }
+    if (failed())
     {
         add_to_error(" (%s:%d)", path, line->number);
-        return;
     }
-    find_entry(line->key)->set(pars, line->key, line->value, arena);
 }
 
 // whether a value differs between a and b: numbers exactly (entry->same), other values as text

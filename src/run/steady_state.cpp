@@ -14,7 +14,7 @@
 #include "../deb/reproduction.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"
@@ -27,7 +27,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     const EnvironmentTable *table = environment.table;
     EnergyBudget energy_budget = {};
     DebState deb_state = {};
-    EnergyBudget *budget = set_up_budget(pars, &cycle->stage_options[0], &energy_budget, &deb_state); // with DEB
+    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &deb_state); // with DEB
     if (failed())
     {
         return;
@@ -101,15 +101,15 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
                                         : row_or_default(table->rows[time_index].hydration, pars->hydration_initial);
         if (drinking)
         {
-            set_drinking_inputs(&inputs, animal->options.drinking,
+            set_drinking_inputs(&inputs, animal->parameters.drinking,
                                 is_thirsty(animal_pars, false, hydration, last_core_C), false);
         }
         if (budget)
         {
             inputs.carrying_embryo = carried_by_mother(budget, &deb_state);
         }
-        const IntervalPlans plans = plan_interval(animal_pars, &animal->options, pars, budget, &deb_state, &at_row,
-                                                  last_core_C, hydration, satiated, &inputs);
+        const IntervalPlans plans =
+            plan_interval(animal_pars, pars, budget, &deb_state, &at_row, last_core_C, hydration, satiated, &inputs);
         Conditions conditions = {};
         f64 contact = contact_at_equilibrium_s;
         f64 standard_mass_g = budget ? animal->standard_mass_kg / kilograms_per_gram : animal_pars->standard_mass_g;
@@ -141,7 +141,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
         else
         {
             conditions = table->rows[time_index];
-            choice.place.microhabitat.kind = table_place(animal->options.microhabitat.kind, &conditions);
+            choice.place.microhabitat.kind = table_place(animal->microhabitat.kind, &conditions);
             if (!budget)
             {
                 standard_mass_g = take_row_mass(animal, conditions.standard_mass_g, animal_pars->standard_mass_g);
@@ -159,7 +159,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
                                                temperature_core_C);
         // the hour's foraging is decided at its own steady state (the plan above, from the last one, is
         // the choice's); when that changes it, the hour's balance with the inputs of the new plan
-        const IntervalPlans own = plan_interval(animal_pars, &animal->options, pars, budget, &deb_state, &conditions,
+        const IntervalPlans own = plan_interval(animal_pars, pars, budget, &deb_state, &conditions,
                                                 fluxes.temperature_core_C, hydration, satiated, &inputs);
         if (own.foraging[kind] != plans.foraging[kind])
         {
@@ -192,7 +192,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
         {
             foraging = own.foraging[kind];
             deb_interval_s = next - time_s;
-            const bool spawns = can_spawn(animal_pars, &animal->options, temperature_core_C, kind);
+            const bool spawns = can_spawn(animal_pars, temperature_core_C, kind);
             deb_step = advance_budget_step(budget, &deb_state, conditions.day_of_year, temperature_core_C,
                                            deb_interval_s / seconds_per_hour,
                                            fluxes.temperature_correction * deb_interval_s / seconds_per_day, foraging,
@@ -212,7 +212,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     result->stopped_early = !same_text(stop_reason, "none");
     result->stop_time_s = stop_time_s;
     result->stop_reason = stop_reason;
-    add_info(result, "mode", run_mode_names[RunMode_steady_state]);
+    add_info(result, "mode", RunMode_names[RunMode_steady_state]);
     if (behaviour)
     {
         add_behaviour_info(result, &counts, memory.prediction_count, habitat->microclimate);

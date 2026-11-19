@@ -11,7 +11,7 @@
 #include "../base/profiler.h"
 #include "../base/text.h"
 #include "../deb/mass_balance.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../physics/constants.h"
 #include "../physics/radiation.h"
 
@@ -114,7 +114,7 @@ static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate
                                  : NAN;
     where.active = active;
     where.microhabitat = microhabitat_name(&choice->place.microhabitat, climate);
-    where.body_state = animal->options.body_states.states[choice->posture.body_state].name;
+    where.body_state = animal->body_states.states[choice->posture.body_state].name;
     return where;
 }
 
@@ -187,7 +187,7 @@ static void place_columns(const Choice *choice, const char *microhabitat, f64 re
     add_column(out, "shade_percent", retreat || in_water ? NAN : choice->place.shade_percent);
     add_column(out, "retreat_depth_cm", retreat ? retreat_depth_cm : NAN);
     add_column(out, "retreat_shaded", retreat ? (choice->place.microhabitat.shaded_ground ? 1.0 : 0.0) : NAN);
-    add_text_column(out, "orientation", orientation_names[choice->posture.orientation]);
+    add_text_column(out, "orientation", Orientation_names[choice->posture.orientation]);
     add_text_column(out, "body_state", body_state);
 }
 
@@ -266,11 +266,11 @@ static void deb_columns(const DebOutput *deb, ColumnSink *out)
     add_interval_column(out, "nitrogen_waste_g_min", amounts.nitrogen_waste_dry_g * per_min, NAN);
 }
 
-static void add_node_columns(const Parameters *pars, const ModelOptions *opts, NodeColumns *columns)
+static void add_node_columns(const Parameters *pars, NodeColumns *columns)
 {
-    columns->shell = columns->shell || opts->thermal_layers == ThermalLayers_core_shell;
+    columns->shell = columns->shell || pars->thermal_layers == ThermalLayers_core_shell;
     columns->blood = columns->blood || pars->blood_flow_heating_g_kg_s > 0.0 || pars->blood_flow_cooling_g_kg_s > 0.0;
-    columns->limbs = columns->limbs || opts->appendages == Appendages_limbs;
+    columns->limbs = columns->limbs || pars->appendages == Appendages_limbs;
 }
 
 static NodeColumns node_columns(const LifeCycle *cycle)
@@ -278,7 +278,7 @@ static NodeColumns node_columns(const LifeCycle *cycle)
     NodeColumns columns = {};
     for (u64 i = 0; i < parameter_set_count(cycle); ++i)
     {
-        add_node_columns(parameter_set(cycle, i), parameter_set_options(cycle, i), &columns);
+        add_node_columns(parameter_set(cycle, i), &columns);
     }
     return columns;
 }
@@ -437,7 +437,7 @@ static void append_result_row(SimulationResult *result, f64 time_s, f64 standard
 static LifeOutput life_output(const LifeAnimals *life, const EnergyBudget *budget, const DebState *state)
 {
     const bool stages = budget != 0 && life->cycle_changes;
-    return LifeOutput{stages, life->cycle->period_count > 0, stages ? stage_names[life_stage(budget, state)] : "",
+    return LifeOutput{stages, life->cycle->period_count > 0, stages ? Stage_names[life_stage(budget, state)] : "",
                       life->current_set >= Stage_count ? life->cycle->periods[life->current_set - Stage_count].name
                                                        : ""};
 }
@@ -457,7 +457,7 @@ static void option_columns(const BehaviourExplanation::Predicted *option, const 
     add_column(out, "temperature_steady_C", predicted->temperature_steady_C);
     add_column(out, "hydration_predicted", predicted->hydration_predicted);
     // the threshold rules have no targets, so no shortfalls
-    const bool targets = animal->options.behaviour_active != BehaviourActive_thresholds;
+    const bool targets = animal->parameters.behaviour_active != BehaviourActive_thresholds;
     add_column(out, "temperature_shortfall_C", targets ? predicted->temperature_shortfall_C : NAN);
     add_column(out, "hydration_shortfall", targets ? predicted->hydration_shortfall : NAN);
     add_column(out, "chosen", chosen ? 1.0 : 0.0);

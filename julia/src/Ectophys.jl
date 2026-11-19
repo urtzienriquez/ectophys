@@ -158,7 +158,7 @@ function parse_value(text::AbstractString, type::AbstractString)
     type == "flag" && return text == "true" # the library writes a flag true or false
     type == "number" && return parse(Float64, text)
     type == "numbers" && return parse.(Float64, parts)
-    type == "texts" && return String.(parts)
+    type in ("texts", "keywords") && return String.(parts)
     return String(text)
 end
 

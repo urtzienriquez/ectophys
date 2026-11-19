@@ -5,9 +5,9 @@
 
 #include "../physics/constants.h"
 
-static f64 water_potential(const Parameters *pars, const ModelOptions *opts, f64 hydration)
+static f64 water_potential(const Parameters *pars, f64 hydration)
 {
-    if (opts->water_potential == WaterPotential_specific_hydration)
+    if (pars->water_potential == WaterPotential_specific_hydration)
     {
         // NicheMapR: d(Psi) = d(m) / (s m) from theta = 1: Psi = Psi_full + ln(theta) / s
         const f64 potential =

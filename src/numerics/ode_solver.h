@@ -24,9 +24,9 @@
 #include "../base/types.h"
 
 #include "linear_algebra.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 
-// IntegrationMethod is an option family of parameters/options.h (the setting solver)
+// IntegrationMethod is a keyword family of parameters/keywords.h (the setting solver)
 
 // the body has at most 11
 const u64 max_ode_states = 16;

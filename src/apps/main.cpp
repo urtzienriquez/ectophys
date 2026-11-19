@@ -45,18 +45,14 @@ static s32 exit_with_error()
     X(Calculation, run)                                                                                                \
     X(Calculation, geometry)                                                                                           \
     X(Calculation, core_from_skin) X(Calculation, deb) X(Calculation, place) X(Calculation, explain)
-enum Calculation : u32
-{
-    CALCULATION_VALUES(OPTION_VALUE) Calculation_count
-};
-const char *const calculation_names[] = {CALCULATION_VALUES(OPTION_NAME)};
+KEYWORD_FAMILY(Calculation, CALCULATION_VALUES)
 
 // the calculation a call names first (a run when it names none)
 static Calculation named_calculation(const char *name)
 {
     for (u64 i = Calculation_run + 1; i < Calculation_count; ++i)
     {
-        if (same_text(name, calculation_names[i]))
+        if (same_text(name, Calculation_names[i]))
         {
             return (Calculation)i;
         }
@@ -82,7 +78,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     const bool from_microclimate = !same_text(environment_path, "-") && is_microclimate_folder(environment_path, arena);
     const bool needs_microclimate = calculation == Calculation_place || calculation == Calculation_explain;
     if (calculation != Calculation_run &&
-        !given_what_it_takes(calculation_names[calculation], needs_microclimate,
+        !given_what_it_takes(Calculation_names[calculation], needs_microclimate,
                              from_microclimate == needs_microclimate, cycle_changes(&cycle)))
     {
         return false;

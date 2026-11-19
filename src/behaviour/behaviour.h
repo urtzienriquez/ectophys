@@ -40,7 +40,7 @@
 #include "../deb/energy_budget.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // What behaviour chooses for an hour: where the animal is, and how it holds its body there.
@@ -65,6 +65,7 @@ struct BehaviourRules
     f64 target_low_C, target_high_C;
     f64 water_depth_fraction_min, water_depth_fraction_max; // water_depth_range
     bool active_at_surface, active_in_water;                // active_places
+    bool thermoregulation, hydroregulation;                 // regulation: temperature, water
 };
 static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal *animal, const Habitat *habitat);
 
@@ -127,7 +128,7 @@ struct IntervalPlans
     bool foraging[MicrohabitatKind_count];
     f64 food_f[MicrohabitatKind_count];
 };
-static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *opts, const Parameters *shared_settings,
+static IntervalPlans plan_interval(const Parameters *pars, const Parameters *shared_settings,
                                    const EnergyBudget *budget, const DebState *state, const Conditions *conditions,
                                    f64 temperature_core_C, f64 hydration, bool satiated, const BodyInputs *inputs);
 
@@ -136,7 +137,7 @@ static IntervalPlans plan_interval(const Parameters *pars, const ModelOptions *o
 static bool within_voluntary_limits(const Parameters *pars, f64 temperature_core_C, f64 hydration);
 // Whether a clutch can be laid (or a male release his buffer): within the voluntary temperatures,
 // in a kind of place of spawning_places.
-static bool can_spawn(const Parameters *pars, const ModelOptions *opts, f64 temperature_core_C, MicrohabitatKind kind);
+static bool can_spawn(const Parameters *pars, f64 temperature_core_C, MicrohabitatKind kind);
 // In an active place, within the voluntary temperatures and above the voluntary minimum hydration.
 static bool is_active(const BehaviourRules *rules, const Animal *animal, const Choice *choice, f64 temperature_core_C,
                       f64 body_mass_kg);

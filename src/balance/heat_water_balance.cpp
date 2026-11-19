@@ -6,7 +6,7 @@
 #include "../animal/geometry.h"
 #include "../deb/mass_balance.h"
 #include "../numerics/root_finding.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../physics/air_properties.h"
 #include "../physics/conduction.h"
 #include "../physics/constants.h"
@@ -27,7 +27,7 @@ static f64 substrate_conductance_at(const Animal *animal, const Conditions *cond
     // in water the submerged share of the contact area exchanges with the water (A_w = f_sub
     // (A_s + A_v)), so only the rest conducts to the substrate
     return (1.0 - submerged_share(&animal->parameters, conditions)) *
-           substrate_to_core_conductance(&animal->parameters, &animal->options, geometry, conductivity);
+           substrate_to_core_conductance(&animal->parameters, geometry, conductivity);
 }
 
 static void set_body_inputs_from_budget(const Parameters *pars, const EnergyBudget *budget, const DebFlows *rates,
@@ -153,13 +153,11 @@ static ConditionsTerms conditions_terms(const Animal *animal, const Conditions *
     const BodyGeometry *body_geometry = geometry(animal, posture);
     ConditionsTerms terms = {};
     terms.air = air_state(conditions->temperature_air_C, conditions->humidity_air_percent, conditions->pressure_Pa);
-    terms.radiation =
-        absorbed_radiation(pars, &animal->options, body_geometry, posture->orientation, conditions, &terms.air);
-    terms.convection = convection_terms(pars, &animal->options, body_geometry, conditions, &terms.air);
+    terms.radiation = absorbed_radiation(pars, body_geometry, posture->orientation, conditions, &terms.air);
+    terms.convection = convection_terms(pars, body_geometry, conditions, &terms.air);
     if (animal->has_limbs)
     {
-        terms.limb_convection =
-            limb_convection_terms(pars, &animal->options, pars->appendage_diameter_m, conditions, &terms.air);
+        terms.limb_convection = limb_convection_terms(pars, pars->appendage_diameter_m, conditions, &terms.air);
     }
     return terms;
 }
@@ -176,7 +174,7 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     result.body_mass_g = body_mass_kg / kilograms_per_gram;
     result.hydration = body_mass_kg / animal->standard_mass_kg;
     // Psi(theta): Eq. 19 or the specific hydration
-    result.water_potential_J_kg = water_potential(pars, &animal->options, result.hydration);
+    result.water_potential_J_kg = water_potential(pars, result.hydration);
 
     result.temperature_shell_C = NAN;
     result.temperature_limbs_C = NAN;
@@ -207,8 +205,8 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
                          pars->blood_flow_cooling_g_kg_s > 0.0;
 
     // ---- exposed skin: Eq. 6 solved for T_s ----
-    SkinBalanceInputs skin_inputs = skin_balance_terms(pars, &animal->options, body_geometry, conditions, terms,
-                                                       temperature_core_C, result.water_potential_J_kg);
+    SkinBalanceInputs skin_inputs =
+        skin_balance_terms(pars, body_geometry, conditions, terms, temperature_core_C, result.water_potential_J_kg);
     // limbs: A_l = f_l (A_s + A_v) from the exposed skin; torso keeps (A_s - A_l) / A_s of its
     // terms, limbs A_l / A_s (eyes with the torso); limbs are cylinders at T_l
     SkinBalanceInputs limb_inputs; // only with limbs (not = {}: costly per evaluation)
@@ -253,7 +251,7 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     // by_medium, w = A_w / (A_w + A_s,air): submerged skin w (K + K_b) (T_in - T_sw) + h_w A_w (T_w - T_sw) = 0,
     // air skin share 1 - w in Eq. 6; T_s = (1 - w) T_sa + w T_sw
     SkinBalanceInputs water_inputs; // only by_medium (not = {}: costly per evaluation)
-    const bool by_medium = animal->options.skin_regions == SkinRegions_by_medium && skin_inputs.in_water &&
+    const bool by_medium = animal->parameters.skin_regions == SkinRegions_by_medium && skin_inputs.in_water &&
                            skin_inputs.submerged_area_m2 > 0.0 && skin_inputs.exposed_area_m2 > 0.0;
     const f64 water_share =
         by_medium ? skin_inputs.submerged_area_m2 / (skin_inputs.submerged_area_m2 + skin_inputs.exposed_area_m2) : 0.0;
@@ -305,7 +303,7 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     if (inputs->budget && !inputs->carrying_embryo)
     {
         result.food_water_kg_s = inputs->water_reference_kg_s * result.temperature_correction;
-        const bool on = animal->options.metabolism == Metabolism_deb;
+        const bool on = animal->metabolism == Metabolism_deb;
         result.metabolism_W = on ? inputs->heat_reference_W * result.temperature_correction : 0.0;
         oxygen_demand_W = on ? inputs->oxygen_reference_W * result.temperature_correction : 0.0;
         respiratory_quotient = inputs->respiratory_quotient;
@@ -313,7 +311,7 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     else // no budget, or a carried embryo: the metabolism of the parameters (allometric or none)
     {
         result.metabolism_W =
-            metabolism_without_budget(pars, animal->options.metabolism, temperature_core_C, result.body_mass_g);
+            metabolism_without_budget(pars, animal->metabolism, temperature_core_C, result.body_mass_g);
         oxygen_demand_W = result.metabolism_W;
     }
     const Respiration breathing =
@@ -384,7 +382,7 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     result.eyes_kg_s = result.skin.eyes_kg_s;
     result.respiration_kg_s = breathing.water_kg_s; // m_o
     // m_s, Eq. 2 and Appendix I
-    const SoilUptake soil = soil_water_uptake(pars, &animal->options, body_geometry, conditions, time_since_contact_s,
+    const SoilUptake soil = soil_water_uptake(pars, body_geometry, conditions, time_since_contact_s,
                                               result.water_potential_J_kg, temperature_core_C);
     result.uptake_kg_s = soil.uptake_kg_s;
     result.uptake_equilibrium_kg_s = soil.uptake_equilibrium_kg_s;
@@ -623,7 +621,7 @@ static f64 core_balance(void *data, f64 core)
     const CoreBalance *balance_data = (const CoreBalance *)data;
     const Animal *animal = balance_data->animal;
     const Parameters *pars = balance_data->parameters;
-    const f64 metabolism = metabolism_without_budget(pars, animal->options.metabolism, core, balance_data->mass_g);
+    const f64 metabolism = metabolism_without_budget(pars, animal->metabolism, core, balance_data->mass_g);
     const f64 substrate_conductance =
         substrate_conductance_at(animal, balance_data->conditions, balance_data->geometry);
     // from the core to the skin as the forward balance has it at steady state: K_cs, and blood K_b

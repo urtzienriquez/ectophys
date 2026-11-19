@@ -18,8 +18,7 @@ static bool has_hourly_values(const F64Array *values, u64 hours)
 }
 
 // Water available at the surface each hour (0-1), in the arena.
-static F64Array drinking_water_by_hour(const Parameters *pars, const ModelOptions *opts, const DrinkingWeather *weather,
-                                       Arena *arena)
+static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWeather *weather, Arena *arena)
 {
     const u64 hours = weather->time_s.count;
     f64 *available = push_array(arena, f64, hours);
@@ -27,9 +26,9 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const ModelOption
     {
         available[i] = 0.0;
     }
-    for (u64 pattern_index = 0; pattern_index < opts->drinking_water.count; ++pattern_index)
+    for (u64 pattern_index = 0; pattern_index < pars->drinking_water.count; ++pattern_index)
     {
-        u32 pattern = opts->drinking_water.values[pattern_index];
+        u32 pattern = pars->drinking_water.values[pattern_index];
         switch ((DrinkingWater)pattern)
         {
             case DrinkingWater_always:
@@ -98,7 +97,7 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const ModelOption
             case DrinkingWater_hours:
             {
                 // the hour of the day (that of the environment, else floor(t / 3600) mod 24) in
-                // drinking_hours, whole hours 0-23 (check_parameter_values)
+                // drinking_hours, whole hours 0-23 (check_each_value)
                 const bool hour_given = weather->hour.count == hours;
                 for (u64 i = 0; i < hours; ++i)
                 {
@@ -172,13 +171,12 @@ static f64 refill_kg(f64 available, f64 standard_mass_kg, f64 body_mass_kg)
     return available * maximum(standard_mass_kg - body_mass_kg, 0.0);
 }
 
-static bool needs_surface_water(bool drinks, const ModelOptions *opts)
+static bool needs_surface_water(bool drinks, const Parameters *pars)
 {
-    return drinks || opts->wet_ground == WetGround_water_available;
+    return drinks || pars->wet_ground == WetGround_water_available;
 }
 
-static EnvironmentTable table_with_drinking_water(const Parameters *pars, const ModelOptions *opts,
-                                                  const EnvironmentTable *table, Arena *arena)
+static EnvironmentTable table_with_drinking_water(const Parameters *pars, const EnvironmentTable *table, Arena *arena)
 {
     // at the surface: the place of the hour takes its share where a row reaches the animal
     // (drinking_water_in), as in a microclimate
@@ -191,7 +189,7 @@ static EnvironmentTable table_with_drinking_water(const Parameters *pars, const 
     weather.temperature_air_C = table_column(table, &Conditions::temperature_air_C, true, arena);
     weather.humidity_air_percent = table_column(table, &Conditions::humidity_air_percent, true, arena);
     weather.drinking_water_available = table_column(table, &Conditions::drinking_water_available, false, arena);
-    const F64Array available = drinking_water_by_hour(pars, opts, &weather, arena);
+    const F64Array available = drinking_water_by_hour(pars, &weather, arena);
     if (failed())
     {
         return {};
@@ -206,8 +204,7 @@ static EnvironmentTable table_with_drinking_water(const Parameters *pars, const 
     return with_water;
 }
 
-static F64Array surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
-                                       Arena *arena)
+static F64Array surface_drinking_water(const Parameters *pars, const Habitat *habitat, Arena *arena)
 {
     const Microclimate *climate = habitat->microclimate;
     DrinkingWeather weather = {};
@@ -224,5 +221,5 @@ static F64Array surface_drinking_water(const Parameters *pars, const ModelOption
     weather.temperature_air_C = climate->open.temperature_air_C;
     weather.humidity_air_percent = climate->open.humidity_air_percent;
     weather.drinking_water_available = climate->drinking_water_available;
-    return drinking_water_by_hour(pars, opts, &weather, arena);
+    return drinking_water_by_hour(pars, &weather, arena);
 }

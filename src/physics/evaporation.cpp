@@ -13,12 +13,11 @@ static f64 humidity_skin_from_potential(f64 water_potential_body_J_kg, f64 tempe
     return minimum(relative_humidity, 100.0);
 }
 
-static EvaporationInputs evaporation_terms(const Parameters *pars, const ModelOptions *opts,
-                                           const BodyGeometry *geometry, const AirState *air, f64 temperature_core_C,
-                                           f64 water_potential_body_J_kg)
+static EvaporationInputs evaporation_terms(const Parameters *pars, const BodyGeometry *geometry, const AirState *air,
+                                           f64 temperature_core_C, f64 water_potential_body_J_kg)
 {
     EvaporationInputs in = {};
-    in.saturated_skin = opts->skin_humidity == SkinHumidity_saturated;
+    in.saturated_skin = pars->skin_humidity == SkinHumidity_saturated;
     in.water_potential_body_J_kg = water_potential_body_J_kg;
     in.vapour_density_air_kg_m3 = air->vapour_density_kg_m3;
     // eyes open while eyes_open_min_C <= T_c <= eyes_open_max_C; A_eyes = eyes_area_fraction (A_s + A_v)

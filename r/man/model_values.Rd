@@ -14,6 +14,7 @@ a data frame, one row per value.
 }
 \description{
 Table of every value of the model: name, kind (parameters, settings or environment),
-type (number, numbers, flag, text or texts, a list of names), group, default (as text)
+type (number, numbers, flag, text, texts (a list of names), keyword (a word of a fixed list) or
+keywords), group, default (as text)
 and description; of one kind only if `kind` is given.
 }

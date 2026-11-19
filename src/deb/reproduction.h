@@ -15,7 +15,7 @@
 //                                 (internal trigger, Pecquerie et al. 2009; deb_batch = pecquerie)
 // At the start, a calendar season is open between its days, warm is open at its threshold, always
 // is open.
-// New cue: CueKind value (parameters/options.h), start_cues or end_cues, cue_of() and its check
+// New cue: CueKind value (parameters/keywords.h), start_cues or end_cues, cue_of() and its check
 // (parameters/prepare.cpp), its parameter, a case in cue_fires(), and any new input
 // in BreedingContext.
 //
@@ -44,7 +44,7 @@
 
 #include "../base/types.h"
 
-#include "../parameters/options.h" // IWYU pragma: keep (OPTION_VALUE, OPTION_NAME)
+#include "../parameters/keywords.h" // IWYU pragma: keep (its keyword families)
 #include "../parameters/parameters.h"
 
 struct DebState;
@@ -95,7 +95,7 @@ static bool is_calendar(const Cue *cue);
 static s32 calendar_day(const Cue *cue, bool south);
 // A cue of a kind with its value (its day of the year, or its temperature).
 static Cue cue_of(CueKind kind, f64 day, f64 temperature_C);
-static ReproductionRules make_reproduction_rules(const Parameters *pars, const ModelOptions *opts); // opts: prepared
+static ReproductionRules make_reproduction_rules(const Parameters *pars); // pars: checked (check_parameters)
 // Hourly: the mean body temperature, then the season opens or closes (the first update sets
 // the starting season).
 static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year,

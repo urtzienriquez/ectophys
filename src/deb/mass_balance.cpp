@@ -9,7 +9,7 @@ struct Composition
 {
     f64 n[4];
 };
-static Composition composition(const F64Array *indices) // 4 values (prepare_parameters)
+static Composition composition(const F64Array *indices) // 4 values (check_parameters)
 {
     Composition result = {};
     memcpy(result.n, indices->values, sizeof(result.n));
@@ -44,7 +44,7 @@ static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
            fabs(waste->n[3] - n) < 1e-9;
 }
 
-// (enthalpies as NicheMapR; another waste needs deb_h_N: prepare_parameters)
+// (enthalpies as NicheMapR; another waste needs deb_h_N: check_parameters)
 static f64 nitrogen_waste_enthalpy(const F64Array *n_N)
 {
     const Composition waste = composition(n_N);
@@ -92,7 +92,7 @@ static MassBalance make_mass_balance(const Parameters *pars)
     balance.faeces_yield = pars->deb_kap_P * pars->deb_mu_X / pars->deb_mu_P; // y_PX
 
     // Eq. 4.35: -n_M^-1 n_O, solved column by column: n_O columns X, V, E, P; n_M columns CO2, H2O,
-    // O2, N-waste (rows C, H, O, N), not singular (prepare_parameters: its determinant is 4 n_N)
+    // O2, N-waste (rows C, H, O, N), not singular (check_parameters: its determinant is 4 n_N)
     const Composition *organics[4] = {&food, &structure, &reserve, &faeces};
     const f64 minerals[4 * 4] = {1.0, 0.0, 0.0, waste.n[0], //
                                  0.0, 2.0, 0.0, waste.n[1], //

@@ -7,10 +7,10 @@
 
 #include "../base/types.h"
 
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // J/kg, <= 0. polynomial: above 100% the value at 100%.
-static f64 water_potential(const Parameters *pars, const ModelOptions *opts, f64 hydration);
+static f64 water_potential(const Parameters *pars, f64 hydration);
 
 #endif

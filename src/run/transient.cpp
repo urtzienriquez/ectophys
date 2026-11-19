@@ -18,7 +18,7 @@
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
 #include "../numerics/ode_solver.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 #include "../physics/constants.h"
 #include "../physiology/drinking.h"
@@ -284,7 +284,7 @@ static void advance_energy_budget_to(TransientRun *run, f64 time_s)
     const f64 interval_s = time_s - run->deb_start_s;
     // spawning within the voluntary temperatures, at the interval's body temperature as for the
     // season and kappa(T) (and as the steady state and mode given take theirs)
-    const bool spawns = can_spawn(animal_pars, &run->animal->options, run->deb_temperature_C, kind);
+    const bool spawns = can_spawn(animal_pars, run->deb_temperature_C, kind);
     const DebFlows step = advance_budget_step(
         run->budget, &run->deb_state, conditions_now(run, run->deb_start_s).day_of_year, run->deb_temperature_C,
         interval_s / seconds_per_hour, y[layout->deb_time], foraging,
@@ -428,10 +428,9 @@ static void plan_hour_inputs(TransientRun *run)
         run->inputs.carrying_embryo = carried_by_mother(run->budget, &run->deb_state);
     }
     const Conditions now = conditions_now(run, run->integrator.time); // the food of each kind, hourly
-    run->hour_plans =
-        plan_interval(run->parameters, &run->animal->options, run->shared_settings, run->budget, &run->deb_state, &now,
-                      core, y[run->layout.body_mass] / run->animal->standard_mass_kg,
-                      is_satiated(run->budget, &run->deb_state), &run->inputs);
+    run->hour_plans = plan_interval(run->parameters, run->shared_settings, run->budget, &run->deb_state, &now, core,
+                                    y[run->layout.body_mass] / run->animal->standard_mass_kg,
+                                    is_satiated(run->budget, &run->deb_state), &run->inputs);
 }
 
 // After the choice: those of the place chosen, the hour's.
@@ -488,7 +487,7 @@ static void plan_drinking(TransientRun *run)
     }
     const StateLayout *layout = &run->layout;
     const f64 *y = run->integrator.state;
-    const Drinking how = run->animal->options.drinking;
+    const Drinking how = run->animal->parameters.drinking;
     run->thirsty = how != Drinking_none &&
                    is_thirsty(run->parameters, run->thirsty, y[layout->body_mass] / run->animal->standard_mass_kg,
                               y[layout->temperature_core]);
@@ -503,7 +502,7 @@ static void plan_drinking(TransientRun *run)
 // After the choice of place: m -> m + a (W - m), a the water available.
 static void refill(TransientRun *run)
 {
-    if (!run->thirsty || run->animal->options.drinking != Drinking_refill) // thirsty only when it drinks
+    if (!run->thirsty || run->animal->parameters.drinking != Drinking_refill) // thirsty only when it drinks
     {
         return;
     }
@@ -534,7 +533,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     const Parameters *pars = &cycle->stages[0];
     run->shared_settings = pars;
     run->environment = environment;
-    run->budget = set_up_budget(pars, &cycle->stage_options[0], &run->energy_budget, &run->deb_state);
+    run->budget = set_up_budget(pars, &run->energy_budget, &run->deb_state);
     if (failed())
     {
         return;
@@ -596,7 +595,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     }
 
     SolverOptions options = default_solver_options();
-    options.method = run->animal->options.solver;
+    options.method = run->animal->parameters.solver;
     // the states the rates depend on (the others are totals)
     options.coupled_states[options.coupled_state_count++] = (u64)layout->temperature_core;
     options.coupled_states[options.coupled_state_count++] = (u64)layout->body_mass;
@@ -640,7 +639,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     result_column_names(&run->result, run->behaviour_rules != 0, run->budget ? &deb_output : 0, &first_life,
                         run->drinking, &run->node_columns);
     reserve_rows(&run->result, output_times.count + 1);
-    run->rehydrates_at_lethal = cycle->stage_options[0].on_lethal_dehydration == OnLethalDehydration_rehydrate;
+    run->rehydrates_at_lethal = cycle->stages[0].on_lethal_dehydration == OnLethalDehydration_rehydrate;
     if (failed())
     {
         return;
@@ -673,7 +672,7 @@ static void settle_table_place(TransientRun *run, f64 time_s)
         return;
     }
     const Conditions row = conditions_at(run->environment.table, time_s, &run->table_time_hint);
-    run->choice.place.microhabitat.kind = table_place_kind(run->animal->options.microhabitat.kind, &row);
+    run->choice.place.microhabitat.kind = table_place_kind(run->animal->microhabitat.kind, &row);
 }
 
 // After the choice of place: the water to drink in the hour, held to its end (the solver's last
@@ -780,7 +779,7 @@ static void finish_transient(TransientRun *run, SimulationResult *result)
     result->stopped_early = run->stopped;
     result->stop_time_s = run->stopped ? run->stop_time_s : 0.0;
     result->stop_reason = run->stop_reason;
-    add_info(result, "mode", run_mode_names[RunMode_transient]);
+    add_info(result, "mode", RunMode_names[RunMode_transient]);
     add_stop_info(result);
     add_info(result, "rehydration_events", integer_text(run->rehydration_event_count).chars);
     add_info(result, "rehydration_g", number_text(run->rehydration_water_kg * 1000.0).chars);

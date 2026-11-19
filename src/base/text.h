@@ -254,7 +254,7 @@ __attribute__((format(printf, 2, 3))) static void append_long_text(LongText *tex
     va_end(values);
 }
 
-// the names of an option family as its error message lists them: "a, b or c" (last: "or"),
+// the names of a keyword family as its error message lists them: "a, b or c" (last: "or"),
 // "a, b and/or c" (last: "and/or")
 static LongText names_text(const char *const *names, u64 count, const char *last)
 {

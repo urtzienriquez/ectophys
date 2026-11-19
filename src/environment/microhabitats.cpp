@@ -104,7 +104,7 @@ static NamedPlace parse_place_name(const char *name)
     }
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
-        if (kind != MicrohabitatKind_retreat && same_text(name, microhabitat_kind_names[kind]))
+        if (kind != MicrohabitatKind_retreat && same_text(name, MicrohabitatKind_names[kind]))
         {
             place.kind = (MicrohabitatKind)kind;
             return place;
@@ -114,7 +114,7 @@ static NamedPlace parse_place_name(const char *name)
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
         forms[kind] = kind == MicrohabitatKind_retreat ? "retreat_open_<depth>cm, retreat_shade_<depth>cm"
-                                                       : microhabitat_kind_names[kind];
+                                                       : MicrohabitatKind_names[kind];
     }
     fail("microhabitat must be %s, not %s", names_text(forms, MicrohabitatKind_count, "or").chars, name);
     return {};
@@ -205,13 +205,14 @@ static Microhabitat place_microhabitat(const NamedPlace *place, const Microclima
 
 static u64 substrate_depth_index(const Parameters *pars)
 {
-    return (u64)pars->substrate_soil_node - 1; // a whole number from 1 (check_parameter_values)
+    return (u64)pars->substrate_soil_node - 1; // a whole number from 1 (check_each_value)
 }
 
-static Place usual_place(const Parameters *pars, const ModelOptions *opts, const Microclimate *climate)
+static Place usual_place(const Parameters *pars, const Microclimate *climate)
 {
     Place place = {};
-    place.microhabitat = place_microhabitat(&opts->microhabitat, climate, substrate_depth_index(pars));
+    const NamedPlace named = parse_place_name(pars->microhabitat);
+    place.microhabitat = place_microhabitat(&named, climate, substrate_depth_index(pars));
     place.shade_percent = pars->shade_percent;
     place.water_depth_fraction = pars->water_depth_fraction;
     return place;
@@ -225,7 +226,7 @@ static ShortText microhabitat_name(const Microhabitat *microhabitat, const Micro
         case MicrohabitatKind_surface:
         case MicrohabitatKind_water:
         {
-            snprintf(name.chars, sizeof(name.chars), "%s", microhabitat_kind_names[microhabitat->kind]);
+            snprintf(name.chars, sizeof(name.chars), "%s", MicrohabitatKind_names[microhabitat->kind]);
             break;
         }
         case MicrohabitatKind_retreat:

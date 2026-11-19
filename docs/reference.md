@@ -119,7 +119,7 @@ Names say what a value is and group with the part of the model it belongs to:
   `water_potential`, `silhouette`, `thermal_layers`, `appendages`, `skin_regions`, `turbulence`,
   `sky_radiation`, `behaviour_active`, `behaviour_shelter` (names). A choice
   of formulation or rule set is always a name, so that a new one is added without changing
-  the old ones (a value in its list in `parameters/options.h` and a case in its module).
+  the old ones (a value in its family in `parameters/keywords.h` and a case in its module).
 - The unit is the suffix (`_C`, `_s`, `_g`, `_W`, `_g_min`, `_percent`, `_J_kg`, ...);
   fractions and coefficients have none. A rate and its total since the start differ only
   by the unit: `evaporation_g_min` and `evaporation_g`. The water columns are the whole
@@ -177,8 +177,11 @@ values set and where each came from (`[newt]`, `[given]`, ...). `run_model()` ta
 other values, so every run says which site, which animal and which settings it uses.
 
 Every value has a type (column `type`): `number`, `numbers` (a numeric vector), `flag`
-(TRUE or FALSE), `text` (one name) or `texts` (a character vector of names, e.g.
-`refuges = c("water", "soil")`, whose order matters where it is an order of preference).
+(TRUE or FALSE), `text` (any name, e.g. `microhabitat = "retreat_open_10cm"`), `texts` (a
+character vector of names), `keyword` (one word of a fixed list, e.g. `shape = "cylinder"`; the
+words are in its description) or `keywords` (several words of a fixed list, e.g.
+`refuges = c("water", "soil")`, whose order matters where it is an order of preference). A
+word that is not in the list is an error where the value is read.
 An empty vector is none. In a file, list items are separated by commas
 (`refuges = water, soil`). A number that may be not given has NaN, not given, as its default where
 0 is one of its values (`temperature_initial_C`, `latitude_deg`, `deb_X_water`, ...; given as

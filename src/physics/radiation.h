@@ -7,7 +7,7 @@
 
 #include "../animal/geometry.h"
 #include "../environment/conditions.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 #include "air_properties.h"
 
@@ -36,9 +36,8 @@ struct AbsorbedRadiation
 // a surface of emissivity epsilon, the clear sky with its effective emissivity (Brunt,
 // Brutsaert), a black body with epsilon 1.
 static f64 emitted_longwave_W_m2(f64 emissivity, f64 temperature_C);
-static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const ModelOptions *opts,
-                                            const BodyGeometry *geometry, Orientation orientation,
-                                            const Conditions *conditions, const AirState *air);
+static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const BodyGeometry *geometry,
+                                            Orientation orientation, const Conditions *conditions, const AirState *air);
 // Every term times share (the part of the body it reaches).
 static void scale_radiation(AbsorbedRadiation *radiation, f64 share);
 // A body a share `submerged` under water, depth_m deep (water_light = attenuated, Beer-Lambert):

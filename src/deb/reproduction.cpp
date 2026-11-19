@@ -82,15 +82,15 @@ static Cue cue_of(CueKind kind, f64 day, f64 temperature_C)
                                                                  : 0.0};
 }
 
-static ReproductionRules make_reproduction_rules(const Parameters *pars, const ModelOptions *opts)
+static ReproductionRules make_reproduction_rules(const Parameters *pars)
 {
-    // the parameters are prepared (prepare_parameters): the choices made, what goes together checked
+    // the parameters are checked (check_parameters): what goes together
     ReproductionRules rules = {};
-    rules.season_start = cue_of(opts->breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
-    rules.season_end = cue_of(opts->breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
+    rules.season_start = cue_of(pars->deb_breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
+    rules.season_end = cue_of(pars->deb_breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
     rules.temperature_mean_d = pars->deb_breeding_temperature_d;
-    rules.batch = opts->batch;
-    rules.batch_size = opts->batch_size;
+    rules.batch = pars->deb_batch;
+    rules.batch_size = pars->deb_batch_size;
     rules.batch_J_cm3 = pars->deb_batch_J_cm3;
     rules.clutch_size = pars->deb_clutch_size;
     rules.kappa_R = pars->deb_kap_R;
@@ -111,9 +111,9 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars, const M
         const s32 days = (end_day - start_day + year_days) % year_days;
         rules.season_fraction = days / (f64)year_days;
     }
-    rules.lambda_change = opts->lambda_change;
-    rules.mode = opts->reproduction_mode;
-    rules.continuous = opts->deb_reproduction == DebReproduction_continuous;
+    rules.lambda_change = pars->deb_lambda_change;
+    rules.mode = pars->deb_reproduction_mode;
+    rules.continuous = pars->deb_reproduction == DebReproduction_continuous;
     rules.young_birth_maturity_J =
         pars->deb_young_birth_maturity_J > 0.0 ? pars->deb_young_birth_maturity_J : pars->deb_E_Hb;
     return rules;

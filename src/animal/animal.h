@@ -1,4 +1,5 @@
-// The animal as the model holds it: its parameters and options, and the body geometry of each
+// The animal as the model holds it: its parameters, what is read from them with the whole set (its
+// body states, usual place and metabolism), and the body geometry of each
 // body state (animal/geometry.h; the orientation changes only the silhouette), recomputed when the standard mass
 // changes.
 
@@ -9,7 +10,7 @@
 
 #include "body_states.h"
 #include "geometry.h"
-#include "../parameters/options.h"
+#include "../environment/microhabitats.h"
 #include "../parameters/parameters.h"
 
 // How the animal holds its body: its orientation to the sun and one of its body states (an index
@@ -29,8 +30,10 @@ static bool same_posture(const Posture *a, const Posture *b)
 struct Animal
 {
     Parameters parameters;
-    ModelOptions options;
-    Posture usual_posture; // the orientation and body_state of the parameters
+    BodyStates body_states;
+    NamedPlace microhabitat; // the usual place, as its name reads
+    Metabolism metabolism;   // never auto: that of the energy budget with one, else allometric
+    Posture usual_posture;   // the orientation and body_state of the parameters
     // per body state: its physiological values in the parameters, and its geometry (the orientation
     // matters only to the silhouette, silhouette_area)
     Parameters state_parameters[max_body_states]; // [state]
@@ -40,7 +43,7 @@ struct Animal
     bool has_limbs;                               // appendages = limbs
 };
 
-static Animal make_animal(const Parameters *pars, const ModelOptions *opts, f64 standard_mass_g); // opts: prepared
+static Animal make_animal(const Parameters *pars, f64 standard_mass_g); // pars: checked (check_parameters)
 static void set_standard_mass(Animal *animal, f64 standard_mass_g);
 static const BodyGeometry *geometry(const Animal *animal, const Posture *posture);
 static const Parameters *parameters_in(const Animal *animal, const Posture *posture);

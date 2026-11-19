@@ -364,7 +364,7 @@ static int file_rows(EctophysCall *call, const char *path, bool life_cycle)
         const LifeCycleSection *section = &file.sections[s];
         TextBuilder text = make_text_builder(&call->arena);
         append_format(&text, "%s %s", section->is_period ? "period" : "stage",
-                      section->is_period ? section->name : stage_names[section->stage]);
+                      section->is_period ? section->name : Stage_names[section->stage]);
         section_names[s] = text.chars;
     }
     Parameters checked = default_parameters();

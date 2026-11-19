@@ -227,10 +227,9 @@ int main(int argc, char **argv)
     ectophys_end(call);
 
     call = ectophys_begin();
-    expect(ectophys_parameter(call, "shape", "cube") == 0, "a text is only checked when a run resolves it");
-    expect(give_csv(call, argv[1]) && ectophys_run(call) == 1 &&
+    expect(ectophys_parameter(call, "shape", "cube") == 1 &&
                strcmp(ectophys_error(call), "shape must be allometric, cylinder or ellipsoid") == 0,
-           "an unknown shape");
+           "a keyword is checked where it is read");
     ectophys_end(call);
 
     /* the life cycle */

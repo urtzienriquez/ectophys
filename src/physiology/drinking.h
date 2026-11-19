@@ -22,7 +22,7 @@
 #include "../base/arena.h"
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // Hourly weather for the surface water; empty arrays are not given.
@@ -46,15 +46,13 @@ static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f
 static f64 refill_kg(f64 available, f64 standard_mass_kg, f64 body_mass_kg);
 
 // whether a run needs the water at the surface: the animal drinks, or the ground is wet (soil_water_uptake)
-static bool needs_surface_water(bool drinks, const ModelOptions *opts);
+static bool needs_surface_water(bool drinks, const Parameters *pars);
 // The table with the water available at the surface in every row (drinking_water_available, 0-1,
 // by drinking_water), in the arena; the place of each hour takes its share (drinking_water_in).
-static EnvironmentTable table_with_drinking_water(const Parameters *pars, const ModelOptions *opts,
-                                                  const EnvironmentTable *table, Arena *arena);
+static EnvironmentTable table_with_drinking_water(const Parameters *pars, const EnvironmentTable *table, Arena *arena);
 
 // The water to drink at the surface of a microclimate every hour (the ground: the open soil
 // surface).
-static F64Array surface_drinking_water(const Parameters *pars, const ModelOptions *opts, const Habitat *habitat,
-                                       Arena *arena);
+static F64Array surface_drinking_water(const Parameters *pars, const Habitat *habitat, Arena *arena);
 
 #endif

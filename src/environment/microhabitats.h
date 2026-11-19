@@ -30,7 +30,7 @@
 #include "../base/csv.h"
 #include "../base/numbers.h"
 #include "conditions.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // Hourly conditions above the surface at one shade level.
@@ -242,8 +242,17 @@ static f64 retreat_temperature_C(const Microclimate *climate, const Microhabitat
 static bool require_water(const Microclimate *climate, const char *what);
 // Fails when the microclimate has no shaded soil (a run with shade).
 static bool require_shaded_ground(const Microclimate *climate);
-// A place named "surface", "water", or "retreat_open_<d>cm" / "retreat_shade_<d>cm" (read once,
-// by prepare_parameters; the moment of explain); fails on an unknown name.
+// A place as its name reads: its kind, and a retreat's ground and depth (cm); the microclimate's
+// soil node of that depth is found with the habitat (place_microhabitat).
+struct NamedPlace
+{
+    MicrohabitatKind kind;
+    bool shaded_ground;
+    f64 depth_cm;
+};
+// A place named "surface", "water", or "retreat_open_<d>cm" / "retreat_shade_<d>cm" (the usual
+// place, checked by check_parameters and kept by make_animal; the moment of explain); fails on an
+// unknown name.
 static NamedPlace parse_place_name(const char *name);
 // The index of the soil depth depth_cm in depths_cm; fails, naming `what` and the depths, when there is none.
 static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, const char *what);
@@ -257,7 +266,7 @@ static Microhabitat place_microhabitat(const NamedPlace *place, const Microclima
 static u64 substrate_depth_index(const Parameters *pars);
 // The animal's usual place in the microclimate: microhabitat (place_microhabitat), at shade_percent
 // at the surface and water_depth_fraction in water.
-static Place usual_place(const Parameters *pars, const ModelOptions *opts, const Microclimate *climate);
+static Place usual_place(const Parameters *pars, const Microclimate *climate);
 // ... and back: its name, as parse_place_name reads it
 static ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
 

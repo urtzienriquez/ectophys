@@ -86,15 +86,14 @@ static SoilProperties campbell_soil_hydraulics(const Parameters *pars, const Con
     return soil;
 }
 
-static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
-                                    const Conditions *conditions, f64 time_since_contact_s,
-                                    f64 water_potential_body_J_kg, f64 temperature_core_C)
+static SoilUptake soil_water_uptake(const Parameters *pars, const BodyGeometry *geometry, const Conditions *conditions,
+                                    f64 time_since_contact_s, f64 water_potential_body_J_kg, f64 temperature_core_C)
 {
     SoilUptake result = {};
     // free water: in water (its temperature given; a table may interpolate the soil's potential into
     // the hour it reaches the water), and on wet ground (wet_ground = water_available) where water is
     // available to drink
-    const bool free_water = !isnan(conditions->temperature_water_C) || (opts->wet_ground == WetGround_water_available &&
+    const bool free_water = !isnan(conditions->temperature_water_C) || (pars->wet_ground == WetGround_water_available &&
                                                                         conditions->drinking_water_available > 0.0);
     const f64 soil_water_potential_J_kg = free_water ? 0.0 : conditions->soil_water_potential_J_kg;
     if (isnan(soil_water_potential_J_kg))
@@ -106,7 +105,7 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
     f64 diffusivity = conditions->soil_diffusivity_m2_s;
     if (isnan(k_soil) || isnan(diffusivity))
     {
-        if (opts->soil_hydraulics == SoilHydraulics_campbell)
+        if (pars->soil_hydraulics == SoilHydraulics_campbell)
         {
             const SoilProperties soil = campbell_soil_hydraulics(pars, conditions, soil_water_potential_J_kg);
             if (isnan(k_soil))
@@ -135,7 +134,7 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *
 
     // r0, "the effective radius of the frog surface" (App. I); Eq. 2 uses r0 = (A_v / (2 pi))^(1/2);
     // disk (default, reproduces Table 6): pi r0^2 = A_v
-    const f64 r0 = opts->uptake_radius == UptakeRadius_disk ? sqrt(geometry->contact_area_m2 / pi)
+    const f64 r0 = pars->uptake_radius == UptakeRadius_disk ? sqrt(geometry->contact_area_m2 / pi)
                                                             : sqrt(geometry->contact_area_m2 / (2.0 * pi));
     if (!(r0 > 0.0))
     {

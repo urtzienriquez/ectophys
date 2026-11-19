@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "../base/arena.h"
+#include "keywords.h"
 
 struct Parameters
 {
@@ -16,16 +17,16 @@ struct Parameters
 #define FLAG(name, kind, group, text, ...) bool name;
 #define TEXT(name, kind, group, text, ...) const char *name;
 #define TEXTS(name, kind, group, text, ...) TextArray name;
-#define FIELD(type, name, ...) type name;
-#define ENTRY(name, kind, type, group, text, set, get)
+#define KEYWORD(name, Type, ...) Type name;
+#define KEYWORDS(name, Type, ...) KeywordList name;
 #include "parameter_list.h"
 #undef NUMBER
 #undef NUMBERS
 #undef FLAG
 #undef TEXT
 #undef TEXTS
-#undef FIELD
-#undef ENTRY
+#undef KEYWORD
+#undef KEYWORDS
 };
 
 const u64 max_retreat_depths = 64; // of retreat_depths_cm, and retreats (depths times grounds)

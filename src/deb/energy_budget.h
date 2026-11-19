@@ -74,7 +74,7 @@
 
 #include "mass_balance.h"
 #include "reproduction.h"
-#include "../parameters/options.h" // IWYU pragma: keep (OPTION_VALUE, OPTION_NAME)
+#include "../parameters/keywords.h" // IWYU pragma: keep (its keyword families)
 #include "../parameters/parameters.h"
 
 struct DebState
@@ -255,8 +255,7 @@ static bool carried_by_mother(const EnergyBudget *budget, const DebState *state)
 
 // The budget of a run, in *energy_budget: its address, or 0 without the DEB model (or when its
 // parameters fail). The state starts as the budget's (or as the default one, without it).
-static EnergyBudget *set_up_budget(const Parameters *pars, const ModelOptions *opts, EnergyBudget *energy_budget,
-                                   DebState *state);
+static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state);
 // (g) The budget's wet mass, or for a carried embryo the mother's (pars->standard_mass_g).
 static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state);
 // Whether the animal is an egg (an oviparous embryo), which stays at its usual place.

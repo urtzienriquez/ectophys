@@ -56,7 +56,7 @@ struct BodyStates
 
 // the index of the body state of the name (states->count: none)
 static u64 find_body_state(const BodyStates *states, const char *name);
-// The body states of the parameters (read once, by prepare_parameters). Fails on a name defined
+// The body states of the parameters (checked by check_parameters, kept by make_animal). Fails on a name defined
 // twice or unknown.
 static BodyStates read_body_states(const Parameters *pars);
 

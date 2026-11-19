@@ -14,7 +14,7 @@
 #include "../environment/conditions.h"
 #include "../environment/microhabitats.h"
 #include "../numerics/root_finding.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // the hour in an active period, with NicheMapR's crepuscular rule
@@ -22,9 +22,9 @@ static bool in_threshold_active_period(Decision *decision, u64 hour)
 {
     // NicheMapR: an animal active only at twilight may be at the surface at every hour (its
     // checks cover diurnal, nocturnal and none)
-    const OptionList *periods = &decision->animal->options.active_periods;
-    if (has_option(periods, ActivePeriod_twilight) && !has_option(periods, ActivePeriod_day) &&
-        !has_option(periods, ActivePeriod_night))
+    const KeywordList *periods = &decision->animal->parameters.active_periods;
+    if (has_keyword(periods, ActivePeriod_twilight) && !has_keyword(periods, ActivePeriod_day) &&
+        !has_keyword(periods, ActivePeriod_night))
     {
         return true;
     }
@@ -183,7 +183,7 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
     const bool pressed = conditions.temperature_substrate_C > threshold_hour->steady_at_start_C;
     if (pressed)
     {
-        posture.body_state = decision->animal->options.body_states.pressed_index;
+        posture.body_state = decision->animal->body_states.pressed_index;
     }
     if (is_explaining(decision))
     {
@@ -195,10 +195,8 @@ static Posture cold_posture(ThresholdHour *threshold_hour)
                  "  too cold: %s; the ground, %s, is warmer than T_ss: pressed against it (body state pressed, "
                  "contact x %s)",
                  turns, degrees_text(conditions.temperature_substrate_C).chars,
-                 decimal_text(
-                     decision->animal->options.body_states.states[decision->animal->options.body_states.pressed_index]
-                         .contact,
-                     2)
+                 decimal_text(decision->animal->body_states.states[decision->animal->body_states.pressed_index].contact,
+                              2)
                      .chars);
         }
         else
@@ -297,7 +295,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     const f64 shade_min = climate->shade_min_percent.values[hour_state->hour],
               shade_max = climate->shade_max_percent.values[hour_state->hour];
     const Posture usual = decision->animal->usual_posture;
-    const bool orientable = orientation_matters(&decision->animal->options);
+    const bool orientable = orientation_matters(&decision->animal->parameters);
     const Choice open = surface_choice(shade_min, &usual);
     const f64 basking = pars->temperature_basking_min_C;
     // NicheMapR keeps the cold posture (normal to the sun, pressed) until T_b reaches VT_min; the hot

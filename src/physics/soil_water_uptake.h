@@ -12,7 +12,7 @@
 
 #include "../animal/geometry.h"
 #include "../environment/conditions.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 
 // m_s (kg / s, negative = loss), Eq. 2 and Eq. I-13 as evaluated (soil_water_uptake.cpp):
@@ -35,8 +35,7 @@ struct SoilProperties
     f64 diffusivity_m2_s;         // D
     f64 water_content;            // theta_soil, m3 / m3
 };
-static SoilUptake soil_water_uptake(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
-                                    const Conditions *conditions, f64 time_since_contact_s,
-                                    f64 water_potential_body_J_kg, f64 temperature_core_C);
+static SoilUptake soil_water_uptake(const Parameters *pars, const BodyGeometry *geometry, const Conditions *conditions,
+                                    f64 time_since_contact_s, f64 water_potential_body_J_kg, f64 temperature_core_C);
 
 #endif

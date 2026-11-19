@@ -155,12 +155,12 @@ static bool stays(Decision *decision, OptionSearch *search, const HourState *hou
 // beyond the target temperatures by more than thermal_tolerance_C, with thermoregulation
 static bool too_hot(const Decision *decision, const PredictedChoice *option)
 {
-    return decision->animal->parameters.thermoregulation &&
+    return decision->rules->thermoregulation &&
            option->temperature_predicted_C > decision->rules->target_high_C + thermal_tolerance_C;
 }
 static bool too_cold(const Decision *decision, const PredictedChoice *option)
 {
-    return decision->animal->parameters.thermoregulation &&
+    return decision->rules->thermoregulation &&
            option->temperature_predicted_C < decision->rules->target_low_C - thermal_tolerance_C;
 }
 
@@ -181,12 +181,12 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
         return take_choice(chosen, &base);
     }
     const bool hot = too_hot(decision, &base_option), cold = too_cold(decision, &base_option);
-    const bool short_of_water = decision->animal->parameters.hydroregulation && base_option.hydration_shortfall > 0.0;
+    const bool short_of_water = decision->rules->hydroregulation && base_option.hydration_shortfall > 0.0;
 
     // 3. the orientation of the need, with each body state whose `when` answers an unmet need
     // (else the orientation alone); step 4 uses the first of these postures
     Orientation orientation = base.posture.orientation;
-    const bool orientable = orientation_matters(&decision->animal->options);
+    const bool orientable = orientation_matters(&decision->animal->parameters);
     if (orientable)
     {
         if (hot)
@@ -199,11 +199,11 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
         }
     }
     const Animal *animal = decision->animal;
-    Posture *postures = push_array(decision->memory->arena, Posture, animal->options.body_states.count + 1);
+    Posture *postures = push_array(decision->memory->arena, Posture, animal->body_states.count + 1);
     u64 posture_count = 0;
-    for (u64 i = 0; i < animal->options.body_states.count; ++i)
+    for (u64 i = 0; i < animal->body_states.count; ++i)
     {
-        const BodyState *state = &animal->options.body_states.states[i];
+        const BodyState *state = &animal->body_states.states[i];
         if ((hot && state->when_hot) || (cold && state->when_cold) || (short_of_water && state->when_dry))
         {
             Posture candidate = {};
@@ -364,7 +364,7 @@ static Choice choose_by_target_range(Decision *decision, const HourState *hour_s
 {
     if (is_explaining(decision))
     {
-        if (decision->animal->parameters.thermoregulation)
+        if (decision->rules->thermoregulation)
         {
             note(decision,
                  "the target range of the body temperature: %s to %s (T_pref %s, VT_min %s, VT_max %s, "
@@ -375,7 +375,7 @@ static Choice choose_by_target_range(Decision *decision, const HourState *hour_s
                  degrees_text(decision->animal->parameters.temperature_voluntary_max_C).chars,
                  decimal_text(decision->animal->parameters.temperature_precision, 2).chars, thermal_tolerance_C);
         }
-        if (decision->animal->parameters.hydroregulation)
+        if (decision->rules->hydroregulation)
         {
             if (decision->memory->recovering)
             {
@@ -438,9 +438,9 @@ static Choice choose_by_target_range(Decision *decision, const HourState *hour_s
 
     // 2-4. the active places, in order
     const PredictedChoice *usual = usual_available ? &default_option : 0;
-    for (u64 kind_index = 0; kind_index < decision->animal->options.active_places.count; ++kind_index)
+    for (u64 kind_index = 0; kind_index < decision->animal->parameters.active_places.count; ++kind_index)
     {
-        const ActivePlace place_kind = (ActivePlace)decision->animal->options.active_places.values[kind_index];
+        const ActivePlace place_kind = (ActivePlace)decision->animal->parameters.active_places.values[kind_index];
         const bool found = place_kind == ActivePlace_surface
                                ? try_surface_places(decision, &search, hour_state, usual, &chosen)
                                : try_water_places(decision, &search, hour_state, usual, &chosen);

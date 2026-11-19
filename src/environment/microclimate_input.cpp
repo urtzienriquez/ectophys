@@ -10,8 +10,8 @@
 #include "../base/csv.h"
 #include "../base/numbers.h"
 #include "../base/text.h"
-#include "../parameters/options.h"
-#include "../parameters/prepare.h"
+#include "../parameters/keywords.h"
+#include "../parameters/checks.h"
 #include "../physics/air_properties.h"
 
 // The names of the values (struct Microclimate): the food density of each kind of place
@@ -448,7 +448,7 @@ inline void write_microclimate_folder(const ClimateValues *given, const Paramete
                                       Arena *arena)
 {
     microclimate_from_values(given); // checked as a run reads them: nothing written that it refuses
-    check_parameter_values(conditions);
+    check_each_value(conditions);
     if (failed())
     {
         return;

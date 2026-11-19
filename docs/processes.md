@@ -13,7 +13,7 @@ inconsistent, the model decides as follows.
 - The frog's specific heat is not given; the 3073 J/(kg K) of NicheMapR's ectotherm model is used.
   Fig. 8 implies about 2140 J/(kg K) (see the comparison).
 - Soil uptake: Tracy's Table 6 and Fig. 18 predictions need a contact hemisphere of
-  area 2 A_v (r0 = sqrt(A_v / pi)); Eq. 2 as printed gives half (option
+  area 2 A_v (r0 = sqrt(A_v / pi)); Eq. 2 as printed gives half (keyword
   `uptake_radius = printed`).
 - Soil capillary conductivity and diffusivity (Tracy used Gardner's curves of Fig. 1,
   not tabulated) come from Campbell's soil hydraulics (Campbell 1985), sandy loam by default.

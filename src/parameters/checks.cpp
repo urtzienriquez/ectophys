@@ -1,4 +1,4 @@
-#include "prepare.h"
+#include "checks.h"
 #include "../base/types.h"
 #include "../base/errors.h"
 
@@ -67,7 +67,7 @@ const ParameterRange parameter_ranges[] = {
 #undef AT_LEAST_ZERO
 #undef FRACTION
 
-static void check_parameter_values(const Parameters *pars)
+static void check_each_value(const Parameters *pars)
 {
     for (u64 i = 0; i < array_count(parameter_ranges); ++i)
     {
@@ -160,9 +160,9 @@ static void check_parameter_values(const Parameters *pars)
     }
 }
 
-// The energy budget's parameters that must go together (with deb): what each choice needs. Its
+// The energy budget's parameters that must go together (with deb): what each keyword needs. Its
 // constants and the egg are made with the budget (make_energy_budget), and checked there.
-static void check_energy_budget_choices(const Parameters *pars, const ModelOptions *opts)
+static void check_energy_budget_values(const Parameters *pars)
 {
     if (!(pars->deb_E_Hp > pars->deb_E_Hb))
     {
@@ -174,7 +174,7 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
         fail("deb_E_Hj must be between deb_E_Hb and deb_E_Hp");
         return;
     }
-    if (opts->deb == DebModel_romoli &&
+    if (pars->deb == DebModel_romoli &&
         !(pars->deb_E_Hb < pars->deb_E_Hc && pars->deb_E_Hc < pars->deb_E_Hj && pars->deb_E_Hj < pars->deb_E_Hp))
     {
         fail("deb = romoli needs deb_E_Hb < deb_E_Hc < deb_E_Hj < deb_E_Hp");
@@ -199,7 +199,7 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
         return;
     }
     // the cues: a day of the year, or a temperature
-    const CueKind cues[] = {opts->breeding_start, opts->breeding_end};
+    const CueKind cues[] = {pars->deb_breeding_start, pars->deb_breeding_end};
     const char *const cue_names[] = {"deb_breeding_start", "deb_breeding_end"};
     const f64 days[] = {pars->deb_breeding_start_day, pars->deb_breeding_end_day};
     const f64 temperatures[] = {pars->deb_breeding_start_C, pars->deb_breeding_end_C};
@@ -212,22 +212,22 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
         }
         if ((cues[i] == CueKind_warm || cues[i] == CueKind_cool) && !isfinite(temperatures[i]))
         {
-            fail("%s = %s needs its temperature", cue_names[i], cue_kind_names[cues[i]]);
+            fail("%s = %s needs its temperature", cue_names[i], CueKind_names[cues[i]]);
             return;
         }
     }
-    if (opts->batch_size == BatchSize_structure && !(pars->deb_batch_J_cm3 > 0.0))
+    if (pars->deb_batch_size == BatchSize_structure && !(pars->deb_batch_J_cm3 > 0.0))
     {
         fail("deb_batch_size = structure needs deb_batch_J_cm3, the energy of a batch per structural volume");
         return;
     }
-    if (opts->breeding_end == CueKind_buffer_empty && opts->batch != BatchRule_pecquerie)
+    if (pars->deb_breeding_end == CueKind_buffer_empty && pars->deb_batch != BatchRule_pecquerie)
     {
         fail("deb_breeding_end = buffer_empty needs deb_batch = pecquerie");
         return;
     }
-    const Cue start = cue_of(opts->breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
-    const Cue end = cue_of(opts->breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
+    const Cue start = cue_of(pars->deb_breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
+    const Cue end = cue_of(pars->deb_breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
     // a solstice or an equinox needs the latitude (the hemisphere)
     if (((is_calendar(&start) && start.kind != CueKind_day) || (is_calendar(&end) && end.kind != CueKind_day)) &&
         isnan(pars->latitude_deg))
@@ -244,19 +244,19 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
     }
     // lambda: given, or that of a calendar season or of one always open
     if (!(pars->deb_lambda > 0.0) && start.kind != CueKind_always && !(is_calendar(&start) && is_calendar(&end)) &&
-        opts->batch == BatchRule_pecquerie)
+        pars->deb_batch == BatchRule_pecquerie)
     {
         fail("deb_lambda must be given when the breeding season is not set by two days of the year");
         return;
     }
-    const bool continuous = opts->deb_reproduction == DebReproduction_continuous;
-    if (opts->reproduction_mode == ReproductionMode_viviparous && continuous)
+    const bool continuous = pars->deb_reproduction == DebReproduction_continuous;
+    if (pars->deb_reproduction_mode == ReproductionMode_viviparous && continuous)
     {
         fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
         return;
     }
     // a batch buffer is emptied in clutches: a continuous release (a male) would never empty it
-    if (opts->batch == BatchRule_pecquerie && continuous)
+    if (pars->deb_batch == BatchRule_pecquerie && continuous)
     {
         fail("deb_reproduction continuous needs deb_batch none (a batch is released in clutches)");
         return;
@@ -264,9 +264,9 @@ static void check_energy_budget_choices(const Parameters *pars, const ModelOptio
 }
 
 // The behaviour's parameters that must go together: what regulation and its rules need.
-static void check_behaviour_choices(const Parameters *pars, const ModelOptions *opts)
+static void check_behaviour_values(const Parameters *pars, const NamedPlace *usual_place)
 {
-    const bool regulates = pars->thermoregulation || pars->hydroregulation;
+    const bool regulates = pars->regulation.count > 0;
     // behaviour, which moves the animal, has every surface place on the soil surface
     if (regulates && pars->substrate_soil_node != 1.0)
     {
@@ -274,25 +274,25 @@ static void check_behaviour_choices(const Parameters *pars, const ModelOptions *
         return;
     }
     // the threshold rules are thresholds on the temperature (water only through a body state for dry)
-    const bool thresholds = opts->behaviour_active == BehaviourActive_thresholds;
-    if (thresholds && pars->hydroregulation && !pars->thermoregulation)
+    const bool thresholds = pars->behaviour_active == BehaviourActive_thresholds;
+    if (thresholds && !has_keyword(&pars->regulation, Regulation_temperature))
     {
         fail("behaviour_active = thresholds regulates the temperature: regulation must include temperature");
         return;
     }
-    if (thresholds && has_option(&opts->active_places, ActivePlace_water))
+    if (thresholds && has_keyword(&pars->active_places, ActivePlace_water))
     {
         fail("the threshold rules (behaviour_active = thresholds) are for the surface: active_places must be "
              "surface");
         return;
     }
-    if (regulates && !has_option(&opts->active_places, ActivePlace_surface) &&
-        opts->microhabitat.kind == MicrohabitatKind_surface)
+    if (regulates && !has_keyword(&pars->active_places, ActivePlace_surface) &&
+        usual_place->kind == MicrohabitatKind_surface)
     {
         fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
         return;
     }
-    const F64Array *range = &pars->water_depth_range; // two fractions (check_parameter_values)
+    const F64Array *range = &pars->water_depth_range; // two fractions (check_each_value)
     if (!(pars->water_depth_fraction >= range->values[0] && pars->water_depth_fraction <= range->values[1]))
     {
         fail("water_depth_fraction must be within water_depth_range");
@@ -312,179 +312,107 @@ static void check_behaviour_choices(const Parameters *pars, const ModelOptions *
 }
 
 // a breeding cue among those allowed (start_cues or end_cues)
-static CueKind cue_of_text(const char *parameter, const char *text, const CueKind *allowed, u64 count)
+static void check_cue(const char *key, CueKind cue, const CueKind *allowed, u64 count)
 {
     const char *names[CueKind_count];
     for (u64 i = 0; i < count; ++i)
     {
-        names[i] = cue_kind_names[allowed[i]];
+        if (allowed[i] == cue)
+        {
+            return;
+        }
+        names[i] = CueKind_names[allowed[i]];
     }
-    const u32 chosen = option_of_text(parameter, text, names, count, "");
-    return failed() ? CueKind_count : allowed[chosen];
+    fail("%s must be %s", key, names_text(names, count, "or").chars);
 }
 
-static ModelOptions prepare_parameters(const Parameters *pars)
+static void check_parameters(const Parameters *pars)
 {
-    // the ranges first: the checks below assume them
-    check_parameter_values(pars);
+    // each value alone first: the checks below assume it
+    check_each_value(pars);
     if (failed())
     {
-        return {};
+        return;
     }
-    // an option of its text, the key its field's name (a family's names: <field>_names)
-#define OPTION(field, Type) opts.field = (Type)option_of_text(#field, pars->field, field##_names, Type##_count, "")
-    ModelOptions opts = {};
-    OPTION(shape, Shape);
-    OPTION(shape_solid, ShapeSolid);
-    OPTION(conduction, Conduction);
-    OPTION(convection, Convection);
-    OPTION(thermal_layers, ThermalLayers);
-    OPTION(appendages, Appendages);
-    OPTION(skin_regions, SkinRegions);
-    OPTION(turbulence, Turbulence);
-    OPTION(sky_radiation, SkyRadiation);
-    if (opts.thermal_layers == ThermalLayers_core_shell &&
+    // the body: its layers, appendages and silhouette
+    if (pars->thermal_layers == ThermalLayers_core_shell &&
         !(pars->shell_mass_fraction > 0.0 && pars->shell_position > 0.0 && pars->shell_position < 1.0))
     {
         fail("thermal_layers = core_shell needs shell_mass_fraction > 0 and 0 < shell_position < 1");
-        return {};
+        return;
     }
-    if (opts.appendages == Appendages_limbs &&
+    if (pars->appendages == Appendages_limbs &&
         !(pars->appendage_area_fraction > 0.0 && pars->appendage_area_fraction < 1.0 &&
           pars->appendage_mass_fraction > 0.0 && pars->appendage_diameter_m > 0.0))
     {
         fail("appendages = limbs needs 0 < appendage_area_fraction < 1, appendage_mass_fraction > 0 and "
              "appendage_diameter_m > 0");
-        return {};
+        return;
     }
-    const f64 non_core_fraction = (opts.thermal_layers == ThermalLayers_core_shell ? pars->shell_mass_fraction : 0.0) +
-                                  (opts.appendages == Appendages_limbs ? pars->appendage_mass_fraction : 0.0);
+    const f64 non_core_fraction = (pars->thermal_layers == ThermalLayers_core_shell ? pars->shell_mass_fraction : 0.0) +
+                                  (pars->appendages == Appendages_limbs ? pars->appendage_mass_fraction : 0.0);
     if (!(non_core_fraction < 1.0))
     {
         fail("shell_mass_fraction and appendage_mass_fraction must leave mass to the core (sum < 1)");
-        return {};
+        return;
     }
-    if (opts.turbulence == Turbulence_kowalski_mitchell && !(pars->height_above_ground_m > 0.0))
+    if (pars->turbulence == Turbulence_kowalski_mitchell && !(pars->height_above_ground_m > 0.0))
     {
         fail("turbulence = kowalski_mitchell needs height_above_ground_m > 0");
-        return {};
+        return;
     }
-    OPTION(orientation, Orientation);
-    OPTION(silhouette, Silhouette);
     // A_normal = a W^b, A_parallel = c W^d
-    if (opts.silhouette == Silhouette_allometric &&
+    if (pars->silhouette == Silhouette_allometric &&
         !(pars->silhouette_normal_coefficient_cm2 > 0.0 && pars->silhouette_parallel_coefficient_cm2 > 0.0))
     {
         fail("silhouette = allometric needs silhouette_normal_coefficient_cm2 and "
              "silhouette_parallel_coefficient_cm2 (> 0)");
+        return;
     }
-    OPTION(skin_humidity, SkinHumidity);
-    OPTION(water_potential, WaterPotential);
-    OPTION(soil_hydraulics, SoilHydraulics);
-    OPTION(uptake_radius, UptakeRadius);
-    OPTION(regulation_priority, RegulationPriority);
-    opts.retreat_ground =
-        options_of_texts("retreat_ground", &pars->retreat_ground, retreat_ground_names, RetreatGround_count);
-    if (opts.retreat_ground.count == 0)
+    if (pars->retreat_ground.count == 0)
     {
         fail("retreat_ground must name a ground: open and/or shaded");
-        return {};
+        return;
     }
-    opts.deb = (DebModel)option_of_text("deb", pars->deb, deb_model_names, DebModel_count, "");
-    OPTION(feeding, Feeding);
-    const bool deb = opts.deb != DebModel_none;
-    // "auto": deb with the energy budget, else allometric
-    opts.metabolism =
-        same_text(pars->metabolism, "auto")
-            ? (deb ? Metabolism_deb : Metabolism_allometric)
-            : (Metabolism)option_of_text("metabolism", pars->metabolism, metabolism_names, Metabolism_count, "auto, ");
-    if (opts.metabolism == Metabolism_deb && !deb)
+    // the metabolism and the energy budget
+    const bool deb = pars->deb != DebModel_none;
+    if (pars->metabolism == Metabolism_deb && !deb)
     {
         fail("metabolism = deb needs the energy budget (deb = std or romoli)");
-        return {};
+        return;
     }
-    if (opts.metabolism == Metabolism_allometric && deb)
+    if (pars->metabolism == Metabolism_allometric && deb)
     {
         fail("with the energy budget the metabolic heat is that of the budget: metabolism = auto, deb or none");
-        return {};
+        return;
     }
-    // the energy budget's choices, made with it or without it (a misspelling is not ignored)
-    OPTION(deb_start, DebStart);
-    opts.ageing_death = (AgeingDeath)option_of_text("deb_ageing_death", pars->deb_ageing_death, ageing_death_names,
-                                                    AgeingDeath_count, "");
-    opts.temperature_correction = (TemperatureCorrection)option_of_text(
-        "deb_c_T", pars->deb_c_T, temperature_correction_names, TemperatureCorrection_count, "");
-    opts.batch = (BatchRule)option_of_text("deb_batch", pars->deb_batch, batch_rule_names, BatchRule_count, "");
-    opts.batch_size =
-        (BatchSize)option_of_text("deb_batch_size", pars->deb_batch_size, batch_size_names, BatchSize_count, "");
-    opts.lambda_change = (LambdaChange)option_of_text("deb_lambda_change", pars->deb_lambda_change, lambda_change_names,
-                                                      LambdaChange_count, "");
-    opts.reproduction_mode = (ReproductionMode)option_of_text("deb_reproduction_mode", pars->deb_reproduction_mode,
-                                                              reproduction_mode_names, ReproductionMode_count, "");
-    OPTION(deb_reproduction, DebReproduction);
-    opts.breeding_start =
-        cue_of_text("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
-    opts.breeding_end = cue_of_text("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
+    check_cue("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
+    check_cue("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
+    if (deb && !failed())
+    {
+        check_energy_budget_values(pars);
+    }
+    // the texts read with the whole set: the body states, the usual place (animal/animal.cpp keeps them)
+    read_body_states(pars);
+    const NamedPlace usual_place = parse_place_name(pars->microhabitat);
     if (failed())
     {
-        return {};
+        return;
     }
-    if (deb)
-    {
-        check_energy_budget_choices(pars, &opts);
-        if (failed())
-        {
-            return {};
-        }
-    }
-    opts.body_states = read_body_states(pars);
-    opts.microhabitat = parse_place_name(pars->microhabitat);
+    check_behaviour_values(pars, &usual_place);
     if (failed())
     {
-        return {};
+        return;
     }
-    OPTION(behaviour_active, BehaviourActive);
-    OPTION(behaviour_shelter, BehaviourShelter);
-    opts.refuges = options_of_texts("refuges", &pars->refuges, refuge_names, Refuge_count);
-    opts.active_periods =
-        options_of_texts("active_periods", &pars->active_periods, active_period_names, ActivePeriod_count);
-    opts.foraging_places =
-        options_of_texts("foraging_places", &pars->foraging_places, microhabitat_kind_names, MicrohabitatKind_count);
-    opts.spawning_places =
-        options_of_texts("spawning_places", &pars->spawning_places, microhabitat_kind_names, MicrohabitatKind_count);
-    opts.active_places = options_of_texts("active_places", &pars->active_places, active_place_names, ActivePlace_count);
-    check_behaviour_choices(pars, &opts);
-    if (failed())
-    {
-        return {};
-    }
-    OPTION(water_light, WaterLight);
-    if (opts.water_light == WaterLight_attenuated &&
+    // the pond and drinking
+    if (pars->water_light == WaterLight_attenuated &&
         !(pars->water_light_attenuation_per_m >= 0.0 && isfinite(pars->water_light_attenuation_per_m)))
     {
         fail("water_light = attenuated needs water_light_attenuation_per_m (K_d, 1/m, at least 0)");
-        return {};
+        return;
     }
-    OPTION(water_properties, WaterProperties);
-    opts.solver = (IntegrationMethod)option_of_text("solver", pars->solver, integration_method_names,
-                                                    IntegrationMethod_count, "");
-    OPTION(on_dry_pond, OnDryPond);
-    OPTION(drinking, Drinking);
-    if (opts.drinking == Drinking_rate && !(pars->drinking_rate_per_h > 0.0))
+    if (pars->drinking == Drinking_rate && !(pars->drinking_rate_per_h > 0.0))
     {
         fail("drinking = rate needs drinking_rate_per_h above 0");
     }
-    OPTION(wet_ground, WetGround);
-    opts.drinking_water =
-        options_of_texts("drinking_water", &pars->drinking_water, drinking_water_names, DrinkingWater_count);
-    // the run's
-    opts.mode = (RunMode)option_of_text("mode", pars->mode, run_mode_names, RunMode_count, "");
-    OPTION(on_lethal_dehydration, OnLethalDehydration);
-    // a failed choice above left a zero value: return the zero stub
-    if (failed())
-    {
-        return {};
-    }
-#undef OPTION
-    return opts;
 }

@@ -50,8 +50,8 @@ Performance gives the rules that keep the model fast.
   `conditions_member`, and a pointer to a container is named for what it is (`given`, `cache`,
   `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
 - Parameters and locals are named for what they are, the same in the declaration and the
-  definition, not by one letter: `budget`, `decision`, `hour_state`, and `pars` and `opts` for
-  the parameters and the options (struct fields keep `parameters` and `options`). A symmetric
+  definition, not by one letter: `budget`, `decision`, `hour_state`, and `pars` for
+  the parameters (a struct field keeps `parameters`). A symmetric
   pair stays `a` and `b`, and the state of an integration `y`. A symbol of a cited equation or
   algorithm keeps its letter, so that the code can be read against the source: Brent's `a` to
   `e`, the step `h` of an integrator, DEB's `e` and `g`, Tracy's `k` and `J`, the indices `c`,
@@ -197,7 +197,7 @@ Performance gives the rules that keep the model fast.
 - A table of values by depth and hour is one array (`DepthTable`, depth after depth, as R
   stores a matrix); the geometries of an animal are one array, one per body state.
 - Constant tables are plain `const` arrays at file scope, made before `main` (the environment's
-  `column_definitions`, the option names), not `static const` or function-local statics; a table of
+  `column_definitions`, the keyword names), not `static const` or function-local statics; a table of
   names is searched by its names (`same_text`), not kept in a map. The length of an array is
   `array_count(a)` (`base/types.h`), never `sizeof a / sizeof a[0]` written out.
 - What is known about a parameter is written once, on its line of `parameters/parameter_list.h`:
@@ -206,7 +206,7 @@ Performance gives the rules that keep the model fast.
   which `parameter_kind()` reads) and the defaults are made from it; no other list of names
   keeps a fact about the parameters.
 - Arrays that go together by position (values and their names) are made from one X list, never
-  written side by side by hand (`parameter_ranges` in `parameters/prepare.cpp`: each member
+  written side by side by hand (`parameter_ranges` in `parameters/checks.cpp`: each member
   and the name its error gives, from one macro, `POSITIVE(name)`).
 - A struct and a table with a line for each of its members are made from one X list
   (`CONDITIONS_COLUMNS(X)` in `environment/conditions.h`: the members of `Conditions` and
@@ -214,23 +214,25 @@ Performance gives the rules that keep the model fast.
   cannot be added without its column. Every column is named as its member, so the list says
   each name once.
 
-## Options
+## Keywords
 
-- Every choice of formulation or rule is a text parameter whose values are a list,
-  `X(Shape, cylinder)`, from which one macro makes the enum (`Shape_cylinder`, ..., `Shape_count`)
-  and another the table of names (`shape_names[]`): a value and its name cannot get out of step.
-  The lists are in `parameters/options.h`, the energy budget's too; the stages of a life cycle
-  are one as well (`animal/life_cycle.h`).
-- A family in `parameters/options.h` is named after its parameter, as is its field in
-  `ModelOptions` (`soil_hydraulics`: `SoilHydraulics`, `soil_hydraulics_names`; a list in the
-  singular, `refuges`: `Refuge`). Where that name is taken, a comment says why it differs
+- Every choice of formulation or rule is a value of type keyword (or keywords, several of them):
+  a word of a fixed list, `X(Shape, cylinder)`, from which `KEYWORD_FAMILY` makes the enum
+  (`Shape_cylinder`, ..., `Shape_count`) and its names (`Shape_names[]`), so that a value and its
+  name cannot get out of step. The families are in `parameters/keywords.h`, the energy budget's
+  too; the stages of a life cycle and the calculations of the command line are families as well.
+- A value of type keyword holds its enum in `Parameters` from the moment it is read
+  (`KEYWORD(shape, Shape, ...)` in `parameters/parameter_list.h`): a word not in the list fails
+  there, with the words allowed and, from a file, its line. One of type keywords holds a
+  `KeywordList` (`has_keyword`). The model reads `pars->shape`, never text, and switches on enums.
+  A family is named after its parameter (`soil_hydraulics`: `SoilHydraulics`; a list in the
+  singular, `refuges`: `Refuge`); where that name is taken, a comment says why it differs
   (`IntegrationMethod`, the integrator's word for the setting `solver`).
-- A text is resolved once, before the run, by `option_of_text()` in `prepare_parameters()`
-  (`parameters/prepare.cpp`), which also writes the error that lists the allowed values; the same
-  function reads the structured texts (the body states, the usual place) and checks the values that
-  must go together, so the model reads `ModelOptions` without choosing, parsing or checking again.
-  Each value alone is checked by `check_parameter_values()`; only what needs the environment (the
-  microclimate's depths, the pond, the hours) is checked where the environment is. The run switches on enums, not text. A new value is an entry and a
+- Whether a parameter set can run is checked once, before the run, by `check_parameters()`
+  (`parameters/checks.cpp`): each value alone first (`check_each_value()`), then the values that
+  must go together and the texts read with the whole set (the body states, the usual place, which
+  `make_animal()` keeps). Only what needs the environment (the microclimate's depths, the pond,
+  the hours) is checked where the environment is. A new keyword is a value in its family and a
   case.
 - A `switch` on an enum lists every value and has no `default`, so that `-Wall` names a value
   that has no case. A case that cannot happen (`MicrohabitatKind_count`, a value the callers
@@ -338,7 +340,7 @@ Performance gives the rules that keep the model fast.
   file of the microclimate's soil is its table without a copy (`base/csv.h`). Measured on 30-year
   runs, this took a run with behaviour from 1050 to 325 MB and one from a table from 413 to 241
   MB, at the same speed.
-- Text is `const char *`: a text of the code (column names, option names, the stop reason), or a
+- Text is `const char *`: a text of the code (column names, keyword names, the stop reason), or a
   copy in an arena (`copy_text`, `copy_part`, `split_text`). A text built piece by piece is a
   `TextBuilder` in an arena; a short text needed for a moment is a struct returned by value,
   `ShortText` (a number, 32 characters) or `LongText` (1024: a list of names, a place described),

@@ -14,7 +14,7 @@
 
 #include "../animal/geometry.h"
 #include "../environment/conditions.h"
-#include "../parameters/options.h"
+#include "../parameters/keywords.h"
 #include "../parameters/parameters.h"
 #include "air_properties.h"
 
@@ -46,11 +46,11 @@ struct ConvectionInputs
     bool convection_floor;       // Tracy's correlations floored by free convection
     bool free_convection_sphere; // sphere (else horizontal cylinder) free convection
 };
-static ConvectionInputs convection_terms(const Parameters *pars, const ModelOptions *opts, const BodyGeometry *geometry,
+static ConvectionInputs convection_terms(const Parameters *pars, const BodyGeometry *geometry,
                                          const Conditions *conditions, const AirState *air);
 // A limb: a cylinder of diameter_m in cross flow.
-static ConvectionInputs limb_convection_terms(const Parameters *pars, const ModelOptions *opts, f64 diameter_m,
-                                              const Conditions *conditions, const AirState *air);
+static ConvectionInputs limb_convection_terms(const Parameters *pars, f64 diameter_m, const Conditions *conditions,
+                                              const AirState *air);
 static ConvectionCoefficients convection_coefficients(const ConvectionInputs *inputs, f64 temperature_skin_C);
 
 // h_w (W / (m2 K)) between a body of convection length L and water: free (Churchill 1983) and
