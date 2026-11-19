@@ -9,7 +9,7 @@ static Composition composition(const F64Array *indices) // 4 values (check_param
     return result;
 }
 
-// n_H from mu (NicheMapR stoich_mode 0; mass_balance.h)
+// n_H from mu (NicheMapR stoich_mode 0)
 static void hydrogen_from_potential(Composition *compound, f64 potential_J_mol)
 {
     compound->n[1] =
@@ -24,8 +24,8 @@ static f64 enthalpy(const Composition *compound)
            (4.3284 * compound->n[0] + 1.0994 * compound->n[1] - 2.0915 * compound->n[2] - 0.1510 * compound->n[3]);
 }
 
-// w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol): the whole numbers of DEBtool (and of NicheMapR),
-// part of the Add-my-Pet formulation, not IUPAC's atomic weights
+// w = 12 n_C + 1 n_H + 16 n_O + 14 n_N (g/C-mol): DEBtool's and NicheMapR's whole numbers (Add-my-Pet),
+// not IUPAC atomic weights
 static f64 molar_mass(const Composition *compound)
 {
     return 12.0 * compound->n[0] + 1.0 * compound->n[1] + 16.0 * compound->n[2] + 14.0 * compound->n[3];
@@ -37,7 +37,7 @@ static bool is_waste(const Composition *waste, f64 c, f64 h, f64 o, f64 n)
            fabs(waste->n[3] - n) < 1e-9;
 }
 
-// (enthalpies as NicheMapR; another waste needs deb_h_N: check_parameters)
+// Enthalpies as NicheMapR; another waste needs deb_h_N (check_parameters).
 static f64 nitrogen_waste_enthalpy(const F64Array *n_N)
 {
     const Composition waste = composition(n_N);
@@ -84,8 +84,8 @@ static MassBalance make_mass_balance(const Parameters *pars)
     balance.kappa_food = pars->deb_kap_X;
     balance.faeces_yield = pars->deb_kap_P * pars->deb_mu_X / pars->deb_mu_P; // y_PX
 
-    // Eq. 4.35: -n_M^-1 n_O, solved column by column: n_O columns X, V, E, P; n_M columns CO2, H2O,
-    // O2, N-waste (rows C, H, O, N), not singular (check_parameters: its determinant is 4 n_N)
+    // Eq. 4.35: -n_M^-1 n_O column by column; n_O columns X, V, E, P; n_M columns CO2, H2O, O2,
+    // N-waste (rows C, H, O, N). Not singular: its determinant is 4 n_N (check_parameters)
     const Composition *organics[4] = {&food, &structure, &reserve, &faeces};
     const f64 minerals[4 * 4] = {1.0, 0.0, 0.0, waste.n[0], //
                                  0.0, 2.0, 0.0, waste.n[1], //
@@ -107,7 +107,6 @@ static MassBalance make_mass_balance(const Parameters *pars)
     {
         balance.enthalpy_organic[j] = enthalpy(organics[j]);
     }
-    // h_N: given, or that of the waste
     balance.enthalpy_nitrogen_waste = pars->deb_h_N > 0.0 ? pars->deb_h_N : nitrogen_waste_enthalpy(&pars->deb_n_N);
     return balance;
 }
@@ -116,6 +115,7 @@ static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64
                               f64 structure_change_cm3)
 {
     MassFluxes result = {};
+    // Kooijman 2010, section 4.3.1, with Add-my-Pet's eta_XA = 1 / (kappa_X mu_X), y_PX = kappa_P mu_X / mu_P
     result.food_mol = -assimilated_J / (balance->kappa_food * balance->potential_food_J_mol);
     result.faeces_mol = -balance->faeces_yield * result.food_mol;
     result.reserve_mol = reserve_change_J / balance->potential_reserve_J_mol;

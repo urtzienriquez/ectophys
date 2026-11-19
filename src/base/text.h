@@ -1,10 +1,9 @@
-// Text in arenas and by value: copies, comparison, splitting into items and words, building
-// (TextBuilder in an arena, LongText by value) and the lists of names written in messages.
+// Text in arenas and by value: copies, comparison, splitting, building (TextBuilder in an arena,
+// LongText by value) and lists of names for messages.
 
 #ifndef ECTOPHYS_BASE_TEXT_H
 #define ECTOPHYS_BASE_TEXT_H
 
-// a copy of text in the arena
 static const char *copy_text(Arena *arena, const char *text)
 {
     const u64 length = strlen(text);
@@ -18,7 +17,7 @@ static bool same_text(const char *a, const char *b)
     return strcmp(a, b) == 0;
 }
 
-// the index of name among the count names (count: none)
+// count: not found
 static u64 index_of_name(const char *name, const char *const *names, u64 count)
 {
     u64 i = 0;
@@ -33,14 +32,14 @@ static bool name_in_list(const char *name, const char *const *names, u64 count)
     return index_of_name(name, names, count) < count;
 }
 
-// a value not given (NaN): empty, NA (R), NaN or nan, in a CSV field or a parameter's value
+// spellings of a missing value (NaN) in a CSV field or a parameter value
 static bool is_missing_text(const char *text)
 {
     return !text[0] || same_text(text, "NA") || same_text(text, "NaN") || same_text(text, "nan");
 }
 
-const u64 max_name_size = 64; // names of body states and periods: 63 characters
-// text copied into a name of size bytes (its 0 included); false if it does not fit
+const u64 max_name_size = 64; // names of body states and periods, terminator included
+// false if text does not fit in size bytes with its terminator
 static bool copy_name(char *name, u64 size, const char *text)
 {
     const u64 length = strlen(text);
@@ -52,7 +51,6 @@ static bool copy_name(char *name, u64 size, const char *text)
     return true;
 }
 
-// the copy of count characters of text, with its 0, in the arena
 static const char *copy_part(Arena *arena, const char *text, u64 count)
 {
     char *copy = push_array(arena, char, count + 1);
@@ -61,15 +59,14 @@ static const char *copy_part(Arena *arena, const char *text, u64 count)
     return copy;
 }
 
-// a space, tab or line end (the whitespace of every text read)
+// whitespace for every text read
 static bool is_space(char character)
 {
     return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\v' ||
            character == '\f';
 }
 
-// the items of text between the separators, in the arena; a last item that is empty is
-// dropped, so that "a,b," is a and b, and "" is no item
+// an empty last item is dropped: "a,b," gives a and b, "" gives none
 static TextArray split_text(Arena *arena, const char *text, char separator)
 {
     u64 most = 1;
@@ -97,8 +94,7 @@ static TextArray split_text(Arena *arena, const char *text, char separator)
     return items;
 }
 
-// the words of a line (of a batch file, or a section header; a word in double quotes may hold
-// spaces), in the arena
+// words of a batch file line or section header; a word in double quotes may hold spaces
 static TextArray line_words(const char *line, Arena *arena)
 {
     const char **words = push_array(arena, const char *, strlen(line) / 2 + 1);
@@ -127,15 +123,15 @@ static TextArray line_words(const char *line, Arena *arena)
     return TextArray{words, count};
 }
 
-// Text written piece by piece into an arena, always ended by its 0; it grows by doubling (as
-// F64List: no temporary memory may be taken in that arena while it grows).
+// Always zero-terminated; grows by doubling, so as with F64List no temporary memory may be taken in
+// that arena while it grows.
 struct TextBuilder
 {
     Arena *arena;
     char *chars;
     u64 length, capacity;
 };
-// room for count more characters and the 0
+// room for count more characters and the terminator
 static void reserve_text(TextBuilder *builder, u64 count)
 {
     if (builder->length + count + 1 > builder->capacity)
@@ -150,7 +146,7 @@ static void reserve_text(TextBuilder *builder, u64 count)
         {
             memcpy(chars, builder->chars, builder->length);
         }
-        poison_memory(builder->chars, builder->capacity); // the old text, unused
+        poison_memory(builder->chars, builder->capacity);
         builder->chars = chars;
         builder->capacity = capacity;
     }
@@ -166,7 +162,6 @@ static void append_text(TextBuilder *builder, const char *text)
 {
     append_part(builder, text, strlen(text));
 }
-// formatted as printf does, whatever its length
 __attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *builder, const char *format, ...)
 {
     va_list values, again;
@@ -182,7 +177,6 @@ __attribute__((format(printf, 2, 3))) static void append_format(TextBuilder *bui
     }
     va_end(again);
 }
-// an empty text in the arena
 static TextBuilder make_text_builder(Arena *arena)
 {
     TextBuilder builder = {arena, 0, 0, 0};
@@ -190,7 +184,6 @@ static TextBuilder make_text_builder(Arena *arena)
     return builder;
 }
 
-// text without its leading and trailing whitespace, copied into the arena
 static const char *trimmed(Arena *arena, const char *text)
 {
     const char *first = text;
@@ -206,8 +199,7 @@ static const char *trimmed(Arena *arena, const char *text)
     return copy_part(arena, first, (u64)(end - first));
 }
 
-// Levenshtein's edit distance between two names (insertions, deletions and substitutions), at most
-// 64 characters of each
+// Levenshtein distance; only the first 64 characters of each name count
 static u64 edit_distance(const char *a, const char *b)
 {
     const u64 a_length = minimum((u64)strlen(a), (u64)64), b_length = minimum((u64)strlen(b), (u64)64);
@@ -230,13 +222,12 @@ static u64 edit_distance(const char *a, const char *b)
     return row[b_length];
 }
 
-// A longer text held by value (a list of names in a message, a place described).
 struct LongText
 {
     char chars[1024];
 };
 
-// formatted as printf does, after what text holds (cut at its end)
+// appends, truncating at the end of the buffer
 __attribute__((format(printf, 2, 3))) static void append_long_text(LongText *text, const char *format, ...)
 {
     const u64 used = strlen(text->chars);
@@ -246,8 +237,7 @@ __attribute__((format(printf, 2, 3))) static void append_long_text(LongText *tex
     va_end(values);
 }
 
-// the names of a keyword family as its error message lists them: "a, b or c" (last: "or"),
-// "a, b and/or c" (last: "and/or")
+// "a, b or c" with last = "or", "a, b and/or c" with last = "and/or"
 static LongText names_text(const char *const *names, u64 count, const char *last)
 {
     LongText text = {};

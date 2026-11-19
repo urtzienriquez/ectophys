@@ -1,10 +1,9 @@
-// a food density (deb_X, deb_X_<kind>): it may be unlimited
 static bool is_food_density(const char *name)
 {
     return strncmp(name, "deb_X", 5) == 0;
 }
 
-// a range as in mathematics: "(0, inf)", "[0, 1]"
+// "(0, inf)", "[0, 1]"
 static ShortText range_text(const NumberRange *range)
 {
     ShortText text = {};
@@ -13,7 +12,7 @@ static ShortText range_text(const NumberRange *range)
     return text;
 }
 
-// a decimal number in its range (NaN, not given, for those whose default is NaN: is_missing_text)
+// missing_allowed: a missing value (is_missing_text) gives NaN
 static f64 to_number(const char *key, const char *value, const NumberRange *range, bool missing_allowed)
 {
     if (missing_allowed && is_missing_text(value))
@@ -38,7 +37,7 @@ static f64 to_number(const char *key, const char *value, const NumberRange *rang
     return number;
 }
 
-// a flag written as text: 1 (true, TRUE, 1, yes), 0 (false, FALSE, 0, no), or -1 (neither)
+// 1 (true, TRUE, 1, yes), 0 (false, FALSE, 0, no), or -1 (neither)
 static s32 flag_of_text(const char *value)
 {
     if (same_text(value, "true") || same_text(value, "TRUE") || same_text(value, "1") || same_text(value, "yes"))
@@ -62,7 +61,6 @@ static bool to_bool(const char *key, const char *value)
     return flag == 1;
 }
 
-// a list of numbers, comma-separated, in the arena
 static F64Array to_numbers(const char *key, const char *value, Arena *arena)
 {
     const TextArray items = split_text(arena, value, ',');
@@ -76,7 +74,7 @@ static F64Array to_numbers(const char *key, const char *value, Arena *arena)
     return numbers;
 }
 
-// comma-separated names, each trimmed, in the arena; empty items dropped ("" is no names)
+// each trimmed; empty items dropped ("" gives none)
 static TextArray to_texts(const char *value, Arena *arena)
 {
     const TextArray items = split_text(arena, value, ',');
@@ -94,8 +92,6 @@ static TextArray to_texts(const char *value, Arena *arena)
     return list;
 }
 
-// the keyword of the text among names (its index, the value of its enum), or fails listing them
-// ("shape must be allometric, cylinder or ellipsoid")
 static u32 to_keyword(const char *key, const char *text, const char *const *names, u64 count)
 {
     const u64 keyword = index_of_name(text, names, count);
@@ -107,7 +103,7 @@ static u32 to_keyword(const char *key, const char *text, const char *const *name
     return (u32)keyword;
 }
 
-// comma-separated keywords of a family (names, count of them), each once, in the order given
+// each keyword once, in the order given
 static KeywordArray to_keywords(const char *key, const char *value, const char *const *names, u64 count, Arena *arena)
 {
     const TextArray texts = to_texts(value, arena);
@@ -131,7 +127,7 @@ static KeywordArray to_keywords(const char *key, const char *value, const char *
     return list;
 }
 
-// a list written as in a parameter file, "a, b"
+// as in a parameter file: "a, b"
 static void append_texts(TextBuilder *out, const TextArray *list)
 {
     for (u64 i = 0; i < list->count; ++i)
@@ -167,10 +163,10 @@ static void append_numbers(TextBuilder *out, const F64Array *list)
 }
 
 typedef void SetFunction(Parameters *pars, const char *key, const char *value, Arena *arena);
-typedef void GetFunction(const Parameters *pars, TextBuilder *out);  // writes the value at the end of out
-typedef bool SameFunction(const Parameters *a, const Parameters *b); // the values are equal
+typedef void GetFunction(const Parameters *pars, TextBuilder *out); // appends the value
+typedef bool SameFunction(const Parameters *a, const Parameters *b);
 
-// equal lists of numbers (exactly, not as their text)
+// exact, not as text
 static bool same_numbers(const F64Array *a, const F64Array *b)
 {
     return a->count == b->count && (a->count == 0 || memcmp(a->numbers, b->numbers, a->count * sizeof(f64)) == 0);
@@ -180,19 +176,18 @@ struct ParameterEntry
 {
     const char *name;
     const char *type;  // number, numbers, flag, text, texts, keyword or keywords
-    const char *group; // animal_parameters, run_settings or environment_conditions (parameter_list.h)
+    const char *group; // animal_parameters, run_settings or environment_conditions
     const char *topic;
     const char *description;
     SetFunction *set;
     GetFunction *get;
-    SameFunction *same;       // numbers compared exactly; 0: compared as their text
-    NumberRange range;        // of a number
-    const char *const *names; // of a keyword or keywords: the words of its family, name_count of them
+    SameFunction *same;       // numbers compared exactly; 0: compared as text
+    NumberRange range;        // numbers only
+    const char *const *names; // keyword(s) only: the words of its family
     u64 name_count;
 };
 
-// generated from the list: entry_set_<name> reads the text of a value into the member,
-// entry_get_<name> writes the member as text
+// entry_set_<name> parses text into the member, entry_get_<name> writes the member as text
 #define NUMBER(name, group, topic, description, default_value, range)                                                  \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
@@ -274,7 +269,6 @@ struct ParameterEntry
 #undef KEYWORD
 #undef KEYWORDS
 
-// every parameter, in the order of parameter_list.h
 const ParameterEntry entry_table[] = {
 #define NUMBER(name, group, topic, description, default_value, range)                                                  \
     {#name, "number", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name, range, 0, 0},
@@ -286,7 +280,7 @@ const ParameterEntry entry_table[] = {
     {#name, "numbers", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name, {}, 0, 0},
 #define TEXTS(name, group, topic, description, ...)                                                                    \
     {#name, "texts", group, topic, description, entry_set_##name, entry_get_##name, 0, {}, 0, 0},
-// (clang-format would align the fields of these two as a table)
+// (clang-format would align these two as a table)
 // clang-format off
 #define KEYWORD(name, Type, group, topic, description, ...)                                                            \
     {#name, "keyword", group, topic, description, entry_set_##name, entry_get_##name, 0, {},                           \
@@ -305,10 +299,9 @@ const ParameterEntry entry_table[] = {
 #undef KEYWORDS
 };
 
-// never freed: the texts and lists of the defaults
+// never freed: texts and lists of the defaults
 Arena permanent_arena = {};
 
-// NUMBERS, TEXTS and KEYWORDS read from their text
 static Parameters make_default_parameters()
 {
     Parameters pars = {};
@@ -358,7 +351,6 @@ static void set_parameter(Parameters *pars, const char *key, const char *value, 
     }
 }
 
-// what a parameter of a group (parameter_group) is, in words
 static const char *group_text(const char *group)
 {
     return same_text(group, "animal_parameters") ? "an animal parameter"
@@ -366,7 +358,7 @@ static const char *group_text(const char *group)
                                                  : "an environment condition";
 }
 
-// what gives the parameters of a group: in R and Julia (a caller named), or on the command line
+// what gives a group's parameters: in R and Julia (caller named), or on the command line
 static const char *given_in(const char *group, bool command_line)
 {
     if (command_line)
@@ -385,7 +377,7 @@ static bool check_value_name(const char *name, const char *group, const char *ca
     const ParameterEntry *entry = find_entry(name);
     if (!entry)
     {
-        // the closest names, up to a quarter of the name's letters away, the closest first
+        // closest names first, up to a quarter of the name's length away
         LongText close = {};
         const u64 most = maximum((u64)1, (u64)strlen(name) / 4);
         u64 shown = 0;
@@ -443,7 +435,7 @@ static ValueLines read_value_lines(const char *path, Arena *arena)
         }
         value_line->key = trimmed(arena, copy_part(arena, content, (u64)(equals - content)));
         value_line->value = trimmed(arena, equals + 1);
-        // a key once per section (a second would silently replace the first)
+        // a key once per section: a second would silently replace the first
         for (u64 i = lines.count - 1; i-- > 0 && lines.lines[i].key;)
         {
             if (same_text(lines.lines[i].key, value_line->key))
@@ -484,7 +476,7 @@ static void set_parameter_line(Parameters *pars, const char *path, const ValueLi
     }
 }
 
-// whether a value differs between a and b: numbers exactly (entry->same), other values as text
+// numbers compared exactly (entry->same), other values as text
 static bool values_differ(const ParameterEntry *entry, const Parameters *a, const Parameters *b, Arena *arena)
 {
     if (entry->same)
@@ -527,7 +519,7 @@ static const char *parameter_group(const char *name)
 
 static const char *first_difference(const Parameters *a, const Parameters *b, bool (*compared)(const char *name))
 {
-    Arena arena = {}; // the two values, while they are compared
+    Arena arena = {}; // the two values being compared
     const char *different = 0;
     for (u64 entry_index = 0; entry_index < array_count(entry_table) && !different; ++entry_index)
     {
@@ -556,7 +548,7 @@ static const char *parameter_table(const Parameters *pars, Arena *arena)
         append_format(&out, "%s\t%s\t%s\t%s\t%s\t", entry->name, entry->group, entry->type, entry->topic,
                       is_hourly_condition(entry->name) ? "true" : "false");
         entry->get(pars, &out);
-        // the values it may take: a number's range, a keyword's words, a flag's two
+        // allowed values: a number's range, a keyword's words, a flag's two
         append_text(&out, "\t");
         if (same_text(entry->type, "number"))
         {
@@ -595,7 +587,7 @@ inline const char *exact_value_text(const char *key, const char *value, Arena *a
         f64 number = 0.0;
         if (!parse_decimal(parts.texts[i], false, &number))
         {
-            return value; // not numbers: as written (refused where it is read)
+            return value; // not numbers: unchanged (refused where it is read)
         }
         append_format(&text, "%s%s", i ? ", " : "", exact_number_text(number).chars);
     }

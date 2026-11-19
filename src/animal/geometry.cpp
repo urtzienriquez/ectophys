@@ -1,7 +1,5 @@
-// Tracy 1976 Eq. 11 (p. 300), z = angle (deg) between the beam and the frontal-plane normal:
-//   [A_silo / (A_s + A_v)] 100 = 1.38171e-6 z^4 - 1.93335e-4 z^3 + 4.75761e-3 z^2 - 0.167912 z + 45.8228
-// coefficients from silhouette_polynomial_percent in increasing powers, z limited to 0-90; returned
-// as an area, x (A_s + A_v) / 100.
+// Tracy 1976 Eq. 11: 100 A_silo / (A_s + A_v) = polynomial in z (deg, 0-90, beam to frontal-plane
+// normal), coefficients silhouette_polynomial_percent in increasing powers
 static f64 tracy_silhouette_m2(const Parameters *pars, f64 zenith_deg, f64 total_area_m2)
 {
     const f64 zenith = minimum(maximum(zenith_deg, 0.0), 90.0);
@@ -15,9 +13,8 @@ static f64 tracy_silhouette_m2(const Parameters *pars, f64 zenith_deg, f64 total
     return percent / 100.0 * total_area_m2;
 }
 
-// The exposed area (visible less contact) in halves facing the sky and the ground, the contact in
-// the lower one; contact over half the visible area leaves the lower half empty, so that the areas
-// absorbing radiation and the area emitting it (A_s) are the same
+// Halves facing sky and ground, contact taken from the lower one; clamped so the absorbing areas
+// still sum to the emitting area A_s.
 static void split_halves(BodyGeometry *geometry, f64 visible_m2)
 {
     geometry->lower_half_area_m2 = maximum(0.5 * visible_m2 - geometry->contact_area_m2, 0.0);
@@ -43,10 +40,8 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, f64 standard_m
     {
         case Shape_allometric:
         {
-            // W in g, areas in cm2; defaults Tracy 1976:
-            //   Eq. 9:  (A_s + A_v) = 12.39 W^0.559 (Fig. 5 gives 12.79 W^0.606, excised skins)
-            //   Eq. 8:  A_v = 0.425 W^0.85
-            //   Eq. 10: L_sv = 2.68 W^0.288 (cm)
+            // Tracy 1976 defaults (W g, cm): Eq. 9 A_s + A_v = 12.39 W^0.559, Eq. 8 A_v = 0.425 W^0.85,
+            // Eq. 10 L_sv = 2.68 W^0.288
             geometry.total_area_m2 = pars->area_total_coefficient_cm2 * pow(w, pars->area_total_exponent) * cm2;
             geometry.contact_area_m2 = pars->area_contact_coefficient_cm2 * pow(w, pars->area_contact_exponent) * cm2;
             // the length each convection correlation was fitted with
@@ -142,9 +137,8 @@ static BodyGeometry compute_body_geometry(const Parameters *pars, f64 standard_m
     // A_c, Tracy's "imaginary plane in the frog's core": no equation in Tracy; default
     // 3.1 W^(2/3) cm2, fitted to his Table 3
     geometry.core_area_m2 = pars->area_core_coefficient_cm2 * pow(w, pars->area_core_exponent) * cm2;
-    // Tracy p. 300, sky to the upper half, ground to the lower half less contact. As printed:
-    //   A_upper = (A_s + A_v)/0.5,  A_lower = [(A_s + A_v)/0.5] - A_v
-    // evaluated as the halves the text says: (A_s + A_v) / 2 and (A_s + A_v) / 2 - A_v
+    // Tracy p. 300: A_upper = (A_s + A_v) / 2, A_lower = (A_s + A_v) / 2 - A_v (printed "/0.5", a
+    // misprint: the text says halves)
     split_halves(&geometry, geometry.total_area_m2);
 
     // body state factors: A_v' = f_contact A_v; A_s' = f_exposed A_s, or (A_s + A_v) - A_v' if
@@ -194,7 +188,7 @@ static f64 silhouette_area(const Parameters *pars, const BodyGeometry *geometry,
 {
     f64 area = 0.0;
     if (!orientation_matters(pars))
-    { // silhouette = zenith
+    {
         area = tracy_silhouette_m2(pars, zenith_deg, geometry->total_area_m2);
     }
     else

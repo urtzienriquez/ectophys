@@ -1,20 +1,8 @@
-// The polynomial fit of the saturation vapour pressure used by saturation_vapour_pressure()
-// (src/physics/air_properties.cpp): ln e_sat (Pa) of the Goff-Gratch equation on 10 C pieces
-// from -60 to 80 C, a polynomial of degree 8 on each, the Chebyshev interpolant of the
-// equation evaluated in long double, written as powers of u = 2 (T - T_low) / 10 - 1.
-//
+// Makes and checks the polynomial fit in saturation_vapour_pressure() (Goff-Gratch, 10 C pieces).
 //   ./build.sh fit && bin/vapour_pressure_fit
-//
-// prints the table of coefficients (as it stands in air_properties.cpp), says whether the
-// table in the code is that table, and checks, every 0.0001 C from -60 to 80 C against the
-// equation in long double, the largest relative error of saturation_vapour_pressure() and of
-// the equation itself evaluated in double (goff_gratch_vapour_pressure()).
-//
-// It needs a long double wider than a double (x86-64 with gcc or clang: 64-bit mantissa).
-// Where long double is a double (ARM Macs, MSVC) the coefficients come out slightly
-// different and less accurate.
+// Needs a long double wider than a double (x86-64); elsewhere the coefficients are less accurate.
 
-#include "../src/model.h" // every declaration of the model (a unity build)
+#include "../src/model.h"
 
 #include <float.h>
 
@@ -22,8 +10,7 @@
 
 typedef long double extended;
 
-// the Goff-Gratch equation as goff_gratch_vapour_pressure() evaluates it, log10 e_sat (hPa),
-// in long double
+// log10 e_sat (hPa), as goff_gratch_vapour_pressure() but in long double
 static extended log10_vapour_pressure_hpa(extended temperature)
 {
     const extended t = temperature + 273.16L;
@@ -40,8 +27,7 @@ static extended log10_vapour_pressure_hpa(extended temperature)
 const f64 low_C = -60.0, piece_C = 10.0;
 const s32 pieces = 14, degree = 8;
 
-// the coefficients of one piece: the Chebyshev interpolant of ln e_sat at the degree + 1
-// Chebyshev nodes of the piece, converted to powers of u
+// Chebyshev interpolant of ln e_sat at degree + 1 nodes, converted to powers of u
 static void fit_piece(s32 piece, f64 *coefficients)
 {
     const s32 n = degree + 1;
@@ -62,7 +48,7 @@ static void fit_piece(s32 piece, f64 *coefficients)
         chebyshev[j] = 2.0L * sum / n;
     }
     chebyshev[0] *= 0.5L;
-    // sum of c_j T_j(u) as powers of u, with T_0 = 1, T_1 = u, T_(j+1) = 2u T_j - T_(j-1)
+    // T_0 = 1, T_1 = u, T_(j+1) = 2u T_j - T_(j-1)
     extended previous[n], current[n], next[n], powers[n];
     for (s32 i = 0; i < n; ++i)
     {

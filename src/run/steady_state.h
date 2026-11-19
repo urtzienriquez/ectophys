@@ -1,7 +1,5 @@
-// Mode steady_state: each row's body temperature is the steady state of Eq. 7 at fixed
-// hydration. From a microclimate, behaviour chooses the place from the previous hour's
-// temperature, with equilibrium soil uptake. With the DEB model the rows are a time series:
-// the budget advances to the next row at the row's steady-state temperature.
+// Mode steady_state: each row's body temperature is the steady state of Eq. 7 at fixed hydration;
+// behaviour chooses from the previous hour's temperature, the budget advances row to row.
 
 #ifndef ECTOPHYS_RUN_STEADY_STATE_H
 #define ECTOPHYS_RUN_STEADY_STATE_H

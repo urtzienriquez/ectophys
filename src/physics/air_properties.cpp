@@ -1,10 +1,8 @@
-// Of dry air (molar_mass_dry_air).
 static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa)
 {
     DryAirProperties air = {};
     const f64 temperature_kelvin = celsius_to_kelvin(temperature_air_C);
-    // Tracy et al. 2016, Fig. 2: rho = P / (287.04 T), the ideal gas rho = P M_air / (R T) with the
-    // molar mass of dry air (R / M_air = 287.06 J/(kg K))
+    // Tracy et al. 2016, Fig. 2: rho = P / (287.04 T); here rho = P M_air / (R T), R / M_air = 287.06 J/(kg K)
     air.density_kg_m3 = pressure_Pa * (molar_mass_dry_air / universal_gas_constant) / temperature_kelvin;
     // Sutherland (Tracy et al. 2016, Fig. 5): mu = mu_0 (T_0 + C) / (T + C) (T / T_0)^(3/2),
     //   mu_0 = 1.8325e-5 kg/(m s), T_0 = 296.16 K, C = 120 K
@@ -29,7 +27,7 @@ static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_P
 
 static f64 goff_gratch_vapour_pressure(f64 temperature_C)
 {
-    // Goff-Gratch, as VAPPRS (Tracy et al. 2016): e_sat in hPa, T in K (note the 273.16 offset)
+    // Goff-Gratch, as VAPPRS (Tracy et al. 2016): e_sat in hPa, T in K with a 273.16 offset
     const f64 t = temperature_C + 273.16;
     f64 log10_pressure_hpa;
     if (t <= 273.16)
@@ -51,10 +49,8 @@ static f64 goff_gratch_vapour_pressure(f64 temperature_C)
     return power_of_ten(log10_pressure_hpa) * 100.0; // hPa -> Pa
 }
 
-// ln e_sat (Pa) of goff_gratch_vapour_pressure() from -60 to 80 C: the Chebyshev interpolants of
-// degree 8 on 10 C pieces (0 C ends a piece), written as powers of u = 2 (T - T_low) / 10 - 1
-// (evaluated by Horner's rule). Made and checked by
-// tools/vapour_pressure_fit.cpp (./build.sh fit).
+// ln e_sat (Pa) of goff_gratch_vapour_pressure(), -60 to 80 C: degree-8 Chebyshev interpolants on 10 C
+// pieces in powers of u = 2 (T - T_low) / 10 - 1, from tools/vapour_pressure_fit.cpp.
 const f64 vapour_pressure_low_C = -60.0, vapour_pressure_piece_C = 10.0;
 const s32 vapour_pressure_pieces = 14, vapour_pressure_degree = 8;
 // clang-format off (one row of the table per line, as tools/vapour_pressure_fit.cpp prints it)
@@ -120,12 +116,11 @@ static f64 vapour_density_from_pressure(f64 vapour_pressure_Pa, f64 temperature_
     return vapour_pressure_Pa * molar_mass_water / (0.998 * universal_gas_constant * celsius_to_kelvin(temperature_C));
 }
 
-// Specific heat of moist air (J / (kg K)) at a vapour pressure (Pa) (WETAIR).
+// J / (kg K), as WETAIR.
 static f64 moist_air_specific_heat(f64 vapour_pressure_Pa, f64 pressure_Pa)
 {
-    // Tracy et al. 2016, Fig. 10: c_p = (1004.84 + 1864.40 r) / (1 + r)  (J/(kg K)); mixing ratio
-    // printed (Fig. 9) r = 0.62570 e / (p - 1.0060 e), evaluated as WETAIR r = 0.62439 f e / (P - f e),
-    // f = 1.0053
+    // Tracy et al. 2016, Fig. 10: c_p = (1004.84 + 1864.40 r) / (1 + r) (J/(kg K)); mixing ratio as
+    // WETAIR, r = 0.62439 f e / (P - f e), f = 1.0053 (Fig. 9 prints 0.62570 e / (p - 1.0060 e))
     const f64 mixing_ratio =
         (0.6243881628537143 * 1.0053 * vapour_pressure_Pa) / (pressure_Pa - 1.0053 * vapour_pressure_Pa);
     return (1004.84 + mixing_ratio * 1864.40) / (1.0 + mixing_ratio);

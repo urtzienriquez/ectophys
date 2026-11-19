@@ -1,17 +1,11 @@
-// Liquid water uptake through the contact area from soil or water (Tracy 1976, Eq. 2 and
-// Appendix I; m_s):
-//   soil_hydraulics = campbell      k_soil and D from Campbell (1985) when not given
-//                   = skin_limited  the soil never limits the uptake
-//   uptake_radius   = disk          r0 = sqrt(A_v / pi) (reproduces Table 6, Fig. 18)
-//                   = printed       r0 = sqrt(A_v / (2 pi)), Eq. 2 as printed
+// Liquid water uptake m_s through the contact area from soil or water (Tracy 1976, Eq. 2 and
+// Appendix I), soil properties after Campbell (1985).
 
 #ifndef ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 #define ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 
-// m_s (kg / s, negative = loss), Eq. 2 and Eq. I-13 as evaluated (soil_water_uptake.cpp):
-//   m_eq = (Psi_soil - Psi) / [1 / (2 pi r0^2 K_frog) + 1 / (2 pi r0 k_soil)]
-//   m_s  = m_eq [1 + (K_frog r0 / k_soil) exp(s^2) erfc(s)],  s = (1 + K_frog r0 / k_soil) (D t / r0^2)^(1/2)
-// t: time since the animal sat on this soil. Zero when Psi_soil is missing.
+// m_s (kg / s, negative = loss), Eqs. 2 and I-13, t the time since the animal sat on this soil.
+// Zero when Psi_soil is missing.
 struct SoilUptake
 {
     f64 uptake_kg_s;                   // m_s
@@ -20,8 +14,8 @@ struct SoilUptake
     f64 soil_diffusivity_m2_s;         // D used
 };
 
-// Soil conductivity (kg s / m3) and diffusivity (m2 / s) at the potential of the conditions,
-// Campbell's relations, with the soil of the place (the conditions) or else the parameters.
+// Campbell's relations at the potential of the conditions, with the soil of the place, else the
+// parameters.
 struct SoilProperties
 {
     f64 conductivity_kg_s_per_m3; // k_soil

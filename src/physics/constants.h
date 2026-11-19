@@ -5,8 +5,7 @@
 #define ECTOPHYS_PHYSICS_CONSTANTS_H
 
 const f64 pi = 3.14159265358979323846;
-// the accepted values: CODATA 2018 (the SI of 2019: sigma, R and the molar volume are exact)
-// and IUPAC's standard atomic weights
+// CODATA 2018 (sigma, R and the molar volume exact in the 2019 SI) and IUPAC standard atomic weights
 const f64 stefan_boltzmann_constant = 5.670374419e-8; // sigma, W / (m2 K4)
 const f64 kelvin_offset = 273.15;
 const f64 universal_gas_constant = 8.31446261815324; // R, J / (mol K)
@@ -25,7 +24,7 @@ const f64 seconds_per_minute = 60.0;
 const f64 seconds_per_hour = 3600.0;
 const f64 seconds_per_day = 86400.0;
 const f64 kilograms_per_gram = 1.0e-3;
-const f64 kg_m3_per_g_cm3 = 1000.0; // 1 g/cm3 is 1000 kg/m3
+const f64 kg_m3_per_g_cm3 = 1000.0;
 // water potential: 1 bar = 1e5 Pa; divided by the density of water (1000 kg/m3)
 const f64 joules_per_kilogram_per_bar = 100.0;
 

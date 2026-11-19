@@ -20,9 +20,8 @@ static f64 core_to_skin_conductance(const Parameters *pars, const BodyGeometry *
         const f64 J = pars->conduction_correction;
         return J * hemisphere_shape_factor(geometry->core_area_m2, geometry->exposed_area_m2) * k;
     }
-    // uniform heat generation G (Bird, Stewart and Lightfoot 1960): T_c - T_s = G R^2 / (n k_t),
-    // n = 4 cylinder, 6 sphere, so K_cs = G V / (T_c - T_s) = n k_t V / R^2; ellipsoid (NicheMapR):
-    // K_cs = 2 k_t V / S2,  S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
+    // Bird, Stewart and Lightfoot 1960: T_c - T_s = G R^2 / (n k_t), so K_cs = n k_t V / R^2 (n = 4
+    // cylinder, 6 sphere); ellipsoid (NicheMapR): K_cs = 2 k_t V / S2, S2 = a2 b2 c2 / (a2 b2 + a2 c2 + b2 c2)
     const f64 R = geometry->conduction_radius_m;
     if (pars->shape == Shape_ellipsoid)
     {
@@ -39,7 +38,7 @@ static f64 substrate_to_core_hemisphere_conductance(const Parameters *pars, cons
 {
     if (pars->conduction != Conduction_tracy_hemisphere || geometry->contact_area_m2 == 0.0)
     {
-        return 0.0; // (no contact: no conduction, K_vc -> 0 as A_v -> 0)
+        return 0.0; // K_vc -> 0 as A_v -> 0
     }
     const f64 k = pars->tissue_conductivity_W_m_K;
     const f64 J = pars->conduction_correction;

@@ -1,9 +1,5 @@
-// Errors as values: fail() records the first error and the function returns a zero value that
-// the code after it can use. failed() is checked at the end of each phase (the inputs, the start
-// of a run, each hour, the run) and where a zero value cannot be used (an index, a loop size), up
-// to main and the R interface. The integrator clears the error of a trial step and shortens it;
-// the derivatives (fluxes() and the integrator's stages) do not check, the integrator checks once
-// per trial step (numerics/ode_solver.cpp). One state per thread.
+// Errors as values, one state per thread: fail() records the first error and the caller returns a
+// usable zero value; failed() is checked at the end of each phase and where a zero cannot be used.
 
 #ifndef ECTOPHYS_BASE_ERRORS_H
 #define ECTOPHYS_BASE_ERRORS_H
@@ -11,12 +7,11 @@
 struct ErrorState
 {
     bool failed;
-    char message[2048]; // the longest message is about 250 characters
+    char message[2048]; // longest message is about 250 characters
 };
 static thread_local ErrorState global_error;
 
-// records the first error since it was cleared (take_error()), printf-formatted; cold, so that its path stays out
-// of the way of the code that runs
+// records only the first error since take_error(); cold keeps it off the hot path
 __attribute__((cold, noinline, format(printf, 1, 2))) static void fail(const char *format, ...)
 {
     if (global_error.failed)
@@ -29,12 +24,11 @@ __attribute__((cold, noinline, format(printf, 1, 2))) static void fail(const cha
     vsnprintf(global_error.message, sizeof(global_error.message), format, values);
     va_end(values);
 }
-// whether there is an error; unlikely, so the code after each check is laid out for the run
 static bool failed()
 {
     return __builtin_expect(global_error.failed, 0);
 }
-// adds where it happened to the message of the error
+// appends context (where it happened) to the message
 __attribute__((cold, noinline, format(printf, 1, 2))) static void add_to_error(const char *format, ...)
 {
     const u64 used = strlen(global_error.message);
@@ -43,8 +37,7 @@ __attribute__((cold, noinline, format(printf, 1, 2))) static void add_to_error(c
     vsnprintf(global_error.message + used, sizeof(global_error.message) - used, format, values);
     va_end(values);
 }
-// copies the message of the error into text (of size bytes), and clears the error (the end of a
-// call, of the library or of the command line)
+// copies the message into text and clears the error (end of a library or command-line call)
 static void take_error(char *text, u64 size)
 {
     snprintf(text, size, "%s", global_error.message);

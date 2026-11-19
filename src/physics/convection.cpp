@@ -1,8 +1,8 @@
-// of dry air, for the Prandtl number, as NicheMapR's CONV.f (moist_air_specific_heat takes Tracy et al.
+// Dry air, for the Prandtl number, as NicheMapR's CONV.f (moist_air_specific_heat uses Tracy et al.
 // 2016's 1004.84)
 const f64 dry_air_specific_heat_J_kg_K = 1005.7;
 
-// (1 + (0.559 / Pr)^(9/16))^(8/27) of Churchill and Chu (1975), once per hour's conditions
+// Churchill and Chu (1975): (1 + (0.559 / Pr)^(9/16))^(8/27), computed once per conditions
 static f64 churchill_chu_prandtl(f64 prandtl)
 {
     return pow(1.0 + pow(0.559 / prandtl, 9.0 / 16.0), 8.0 / 27.0);
@@ -76,9 +76,8 @@ static ConvectionInputs convection_terms(const Parameters *pars, const BodyGeome
 
     if (pars->convection == Convection_tracy_frog)
     {
-        // Tracy Eqs. 14-15 (pp. 302-303; wet plaster models), Fig. 10: Sh = a Re^b, Nu = c Re^d,
-        // a, b, c, d = 0.760, 0.500, 0.880, 0.500 (Re < 2000), 0.216, 0.667, 0.258, 0.667 (above);
-        // times convection_enhancement, floored by free convection (still air gives zero); not mixed
+        // Tracy Eqs. 14-15, Fig. 10: Sh = a Re^b, Nu = c Re^d (a, b, c, d = 0.760, 0.500, 0.880, 0.500
+        // below Re = 2000, 0.216, 0.667, 0.258, 0.667 above); floored by free convection, not mixed
         if (in.reynolds < pars->reynolds_transition)
         {
             in.forced_sherwood = pars->sherwood_a_low * pow(in.reynolds, pars->sherwood_b_low);
@@ -156,12 +155,9 @@ static ConvectionCoefficients convection_coefficients(const ConvectionInputs *in
     return result;
 }
 
-// Nusselt number of a sphere in water:
-//   free, Churchill (1983): Nu_free = 2 + 0.589 Ra^(1/4) / [1 + (0.469 / Pr)^(9/16)]^(4/9)
-//   forced, Whitaker (1972), no viscosity ratio: Nu_forced = 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Pr^0.4
-//   mixed, as in air (Bird, Stewart and Lightfoot 2002 p. 445; NicheMapR's CONV.f, whose forced
-//   sphere has no conduction term): Nu = (Nu_free^3 + (Nu_forced - 2)^3)^(1/3), the conduction
-//   limit 2 counted once, in the free part (still water at the body's temperature: Nu = 2)
+// Sphere in water: Nu_free = 2 + 0.589 Ra^(1/4) / [1 + (0.469 / Pr)^(9/16)]^(4/9) (Churchill 1983),
+// Nu_forced = 2 + (0.4 Re^(1/2) + 0.06 Re^(2/3)) Pr^0.4 (Whitaker 1972), mixed as in air with the
+// conduction limit counted once: Nu = (Nu_free^3 + (Nu_forced - 2)^3)^(1/3)
 static f64 water_nusselt(f64 rayleigh, f64 reynolds, f64 prandtl)
 {
     const f64 conduction = 2.0;

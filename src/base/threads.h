@@ -1,15 +1,12 @@
-// Work shared between threads (the command line's batch, the library's ectophys_run_calls): a
-// task done by workers, each taking every step-th item from its first; worker 0 is the calling
-// thread. A thread that cannot be started (a limit of the system) has its items done on the
-// calling thread, so the work is always done. run_items: items each done once by a function that
-// says whether it failed, the failures counted.
+// Work shared between threads: each worker takes every step-th item from its first; worker 0 is the
+// calling thread, which also does the items of a thread that cannot be started.
 
 #ifndef ECTOPHYS_BASE_THREADS_H
 #define ECTOPHYS_BASE_THREADS_H
 
 const u64 max_worker_count = 64;
 
-// the items first, first + step, ... of the work's data
+// does items first, first + step, ...
 typedef void WorkerFunction(void *data, u64 first, u64 step);
 
 static void run_workers(WorkerFunction *work, void *data, u64 workers)
@@ -25,7 +22,7 @@ static void run_workers(WorkerFunction *work, void *data, u64 workers)
         }
         catch (...) // std::system_error
         {
-            // its items are done below, on this thread
+            // its items are done below on this thread
         }
     }
     work(data, 0, workers);
@@ -42,8 +39,7 @@ static void run_workers(WorkerFunction *work, void *data, u64 workers)
     }
 }
 
-// Items 0 to count - 1, each done by work (true: it failed), shared among at most `threads`
-// threads; returns how many failed.
+// returns true when the item failed
 typedef bool ItemFunction(void *data, u64 item);
 struct ItemRun
 {
@@ -62,10 +58,11 @@ static void run_item_share(void *data, u64 first, u64 step)
     }
 }
 
+// runs items 0 to count - 1 on at most `threads` threads; returns how many failed
 static u64 run_items(ItemFunction *work, void *data, u64 count, u64 threads)
 {
     ItemRun run = {work, data, count, {}};
-    // 1 to max_worker_count workers (1 in bin/ectophys_profile, whose counts are not per thread)
+    // 1 worker when profiling: the profiler's counts are not per thread
     const u64 workers = ECTOPHYS_PROFILER ? 1 : maximum(minimum(threads, minimum(count, max_worker_count)), (u64)1);
     run_workers(run_item_share, &run, workers);
     u64 failed = 0;

@@ -13,8 +13,6 @@ static f64 substrate_conductance_at(const Animal *animal, const Conditions *cond
 static void set_body_inputs_from_budget(const Parameters *pars, const EnergyBudget *budget, const DebFlows *rates,
                                         BodyInputs *inputs)
 {
-    // the budget's flows per physiological day, as heat (O2 at 20.1 J/ml) and water: that of the
-    // food and of metabolism, less that of the faeces and the urine
     const MassAmounts per_day = mass_amounts(&budget->mass_balance, &rates->mass);
     const f64 oxygen_J_d = per_day.oxygen_ml * joules_per_millilitre_oxygen;
     const f64 water_g_d = per_day.food_dry_g * (1.0 / pars->deb_d_X - 1.0) + per_day.water_metabolic_g -
@@ -179,7 +177,6 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     {
         result.temperature_limbs_C = limbs_C;
     }
-    // K_b from the core to the shell: the heating flow when the shell is warmer, else the cooling
     const f64 blood_shell = animal->has_shell ? blood_toward(animal, pars, shell_C, temperature_core_C) : 0.0;
     const bool layered = animal->has_shell || animal->has_limbs || pars->blood_flow_heating_g_kg_s > 0.0 ||
                          pars->blood_flow_cooling_g_kg_s > 0.0;
@@ -304,7 +301,8 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     {
         result.core_to_skin_W =
             body_geometry->core_to_skin_conductance_W_K * (temperature_core_C - result.temperature_skin_C);
-        // Eq. 7 (heat_water_balance.h): m c_p dT_c/dt = K_vc (T_v - T_c) + M - K_cs (T_c - T_s) - L V (rho_l - rho_a)
+        // Tracy 1976 Eq. 7 (p. 298), solved for the storage with the current mass m for W:
+        // m c_p dT_c/dt = K_vc (T_v - T_c) + M - K_cs (T_c - T_s) - L V (rho_l - rho_a)
         result.temperature_core_rate_K_s =
             (result.substrate_to_core_W + result.metabolism_W - result.core_to_skin_W - result.respiration_W) /
             heat_capacity;
@@ -312,14 +310,10 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     }
     else
     {
-        // Tracy 1982 Figs. 4 and 6; Eq. 8: q_st = m_l c_l dt/dtau; Eq. 9: q_b(1,2) = m_b c_b (t_1 - t_2).
-        // Masses: shell f_sh m, limbs f_l m, core the rest; all c_p.
+        // Tracy 1982 Figs. 4 and 6, Eqs. 8 and 9 (q_b = m_b c_b (t_1 - t_2)); masses f_sh m, f_l m, core the rest:
         //   shell: f_sh m c_p dT_sh/dt = (K_csh + K_b) (T_c - T_sh) - K_shs (T_sh - T_s)
-        //   limbs: f_l m c_p dT_l/dt = (K_t + K_bl) (T_c - T_l) + Q_abs,l - eps sigma F A_l T_l^4
-        //            - h_c,l A_l (T_l - T_a) - L h_D,l A_l (rho_l - rho_a) (+ h_w A_w,l (T_w - T_l))
-        //   core:  (1 - f_sh - f_l) m c_p dT_c/dt = K_vc (T_v - T_c) + M - (heat to the shell, or
-        //            to the skin) - (K_t + K_bl) (T_c - T_l) - L V (rho_l - rho_a)
-        // without a shell: (K_cs + K_b) (T_c - T_s) to the skin
+        //   limbs: f_l m c_p dT_l/dt = (K_t + K_bl) (T_c - T_l) + the Eq. 6 terms of their surface at T_l
+        //   core: Eq. 7 less the heat to the shell (else skin) and (K_t + K_bl) (T_c - T_l)
         f64 core_out_W;
         result.core_to_skin_W = result.skin.core_to_skin_W; // from the inner node (core or shell)
         if (animal->has_shell)
@@ -374,10 +368,8 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
                                             : 0.0;
     const f64 net_gain = result.uptake_kg_s + result.food_water_kg_s - result.evaporation_kg_s - result.eyes_kg_s -
                          result.respiration_kg_s + result.drinking_kg_s;
-    // a full body (theta >= 1) holds no more: the excess is voided, Tracy's m_u = max(0, m_s - m_a - m_o)
-    // (the eyes, the water of food and drinking among the gains and losses); without urination it is
-    // not taken up, from the gains in order: the skin's uptake, water condensed on the skin and the
-    // eyes, water gained in breath, the water of food (left with the faeces) and drinking
+    // a full body (theta >= 1) voids the excess, Tracy's m_u = max(0, m_s - m_a - m_o); without
+    // urination the excess is not taken up, from the gains in the order below
     const f64 excess = result.hydration >= 1.0 && net_gain > 0.0 ? net_gain : 0.0;
     if (pars->urination)
     {
@@ -397,7 +389,8 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
             left -= not_taken_up;
         }
     }
-    // Eq. 1 (heat_water_balance.h): m_st = dm/dt = m_s - m_a - m_u - m_o (+ m_d)
+    // Tracy 1976 Eq. 1 (p. 294) integrated as the change of mass (Eq. 4 not needed):
+    // m_st = dm/dt = m_s - m_a - m_u - m_o (+ m_d)
     result.storage_kg_s = net_gain - excess;
 
     // ---- time constant (output only) ----
@@ -411,11 +404,9 @@ static Fluxes fluxes(const Animal *animal, const BodyInputs *inputs, const Condi
     const f64 skin_to_air = surface_to_surroundings_W_K(pars, &skin_inputs, &result.skin, temperature_skin_air_C,
                                                         body_geometry->exposed_area_m2,
                                                         skin_inputs.exposed_area_m2 / body_geometry->exposed_area_m2);
-    // by_medium: the submerged skin is a second path, in parallel with the air skin
     const f64 air_share = 1.0 - water_share;
-    // core to skin, W/K (the whole torso, before the by_medium share): K_cs; with a shell, its two
-    // halves in series with the blood on the inner; with blood flow, K_cs + K_b. The paths of the
-    // torso, the limbs and the substrate are in parallel.
+    // core to skin, W/K, for the whole torso before the by_medium share; torso, limbs and substrate
+    // paths in parallel
     const f64 inner = core_to_skin_W_K(
         animal, pars, core_to_skin_conductance,
         animal->has_shell ? blood_shell : blood_toward(animal, pars, temperature_skin_air_C, temperature_core_C));
@@ -510,7 +501,7 @@ static void body_derivatives(const Animal *animal, const BodyInputs *inputs, con
     {
         rates[i] = 0.0;
     }
-    if (layout->deb_time >= 0) // a run with the energy budget
+    if (layout->deb_time >= 0)
     {
         rates[layout->deb_time] = fluxes_now.temperature_correction / seconds_per_day;
     }
@@ -604,9 +595,7 @@ static f64 core_balance(void *data, f64 core)
     const f64 metabolism = metabolism_without_budget(pars, animal->metabolism, core, balance_data->mass_g);
     const f64 substrate_conductance =
         substrate_conductance_at(animal, balance_data->conditions, balance_data->geometry);
-    // from the core to the skin as the forward balance has it at steady state: K_cs, and blood K_b
-    // (the heating flow when the skin is warmer, else the cooling) to the node next to the core; with
-    // a shell at x, K_cs / x + K_b to the shell in series with K_cs / (1 - x) to the skin
+    // core to skin as in the forward balance at steady state (core_to_skin_W_K)
     const f64 tissue = balance_data->geometry->core_to_skin_conductance_W_K;
     const f64 core_to_skin =
         core_to_skin_W_K(animal, pars, tissue, blood_toward(animal, pars, balance_data->temperature_skin_C, core));

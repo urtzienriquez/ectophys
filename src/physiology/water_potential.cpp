@@ -7,10 +7,8 @@ static f64 water_potential(const Parameters *pars, f64 hydration)
             pars->water_potential_full_J_kg + log(maximum(hydration, 1e-6)) / pars->specific_hydration_per_J_kg;
         return minimum(potential, 0.0);
     }
-    // Tracy Eq. 19, printed: Psi_frog = -0.000284802 theta^3 + 0.0773427 theta^2 - 7.03223 theta
-    // + 0.0214809 (bars, theta in %); evaluated with the constant 214.809 (parameter_list.h),
-    // Theta = 100 min(theta, 1), sign of a water potential:
-    //   -Psi (bar) = c0 + c1 Theta + c2 Theta^2 + c3 Theta^3;  1 bar = 100 J/kg
+    // Tracy Eq. 19: -Psi (bar) = c0 + c1 Theta + c2 Theta^2 + c3 Theta^3, Theta = 100 min(theta, 1);
+    // printed constant 0.0214809, used 214.809 (parameter_list.h); 1 bar = 100 J/kg
     const f64 percent = minimum(hydration * 100.0, 100.0);
     f64 suction_bars = 0.0;
     f64 power = 1.0;

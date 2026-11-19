@@ -1,19 +1,17 @@
-// the values every set must share; deb_K only shapes the functional response of the animal of the hour
+// deb_K only shapes the functional response of the current animal, so it need not be shared
 static bool must_be_shared(const char *name)
 {
     return !same_text(parameter_group(name), "animal_parameters") ||
            (strncmp(name, "deb_", 4) == 0 && !same_text(name, "deb_K"));
 }
 
-// for first_difference(): every value counts
 static bool compare_every_value(const char *)
 {
     return true;
 }
 
-// A period's selection of when it holds, as text (a life cycle file, R, Julia): "80-150, 200",
-// the whole numbers of its ranges and lists, from lowest to highest (days 1-366, hours of the day
-// 0-23), in the arena (none for NULL or ""); `what` names the value in an error.
+// "80-150, 200": the whole numbers of the ranges and lists, each within lowest-highest (empty for
+// NULL or ""). `what` names the value in an error.
 static F64Array parse_number_ranges(const char *text, const char *what, f64 lowest, f64 highest, Arena *arena)
 {
     F64List numbers = {};
@@ -23,7 +21,7 @@ static F64Array parse_number_ranges(const char *text, const char *what, f64 lowe
     }
     const char *whole = trimmed(arena, text);
     const TextArray parts = split_text(arena, whole, ',');
-    // every part a number or a range (spaces around the dash allowed); none empty, nor a comma at the end
+    // spaces around the dash allowed; no empty part or trailing comma
     if (whole[0] && whole[strlen(whole) - 1] == ',')
     {
         fail("%s must be whole numbers and ranges from %g to %g (80-150, 200), without a comma at the end: %s", what,
@@ -33,7 +31,7 @@ static F64Array parse_number_ranges(const char *text, const char *what, f64 lowe
     for (u64 i = 0; i < parts.count; ++i)
     {
         const char *part = trimmed(arena, parts.texts[i]);
-        const char *dash = strchr(part, '-'); // a range (no number is below 0)
+        const char *dash = strchr(part, '-'); // no number is negative, so a dash is a range
         f64 first = 0.0, last = 0.0;
         bool ok = parse_decimal(dash ? copy_part(arena, part, (u64)(dash - part)) : part, false, &first);
         last = first;
@@ -68,7 +66,6 @@ static LifeCycle single_set_cycle(const Parameters *pars)
     return cycle;
 }
 
-// whether some stage's parameters differ from the first's
 static bool stages_differ(const LifeCycle *cycle)
 {
     for (u64 i = 1; i < Stage_count; ++i)
@@ -88,7 +85,7 @@ static bool cycle_changes(const LifeCycle *cycle)
 
 static void check_life_cycle(const LifeCycle *cycle)
 {
-    // the shared values first: a set that changes one is told so, not what its value would need
+    // shared values first, so a set that changes one is told so, not what its value would need
     const Parameters *first = &cycle->stages[0];
     for (u64 i = 1; i < parameter_set_count(cycle); ++i)
     {
@@ -118,7 +115,6 @@ static void check_life_cycle(const LifeCycle *cycle)
     {
         return;
     }
-    // what stages and periods need
     const bool deb = cycle->stages[0].deb != DebModel_none;
     if (stages_differ(cycle) && !deb)
     {
@@ -133,7 +129,7 @@ static void check_life_cycle(const LifeCycle *cycle)
     for (u64 period_index = 0; period_index < cycle->period_count; ++period_index)
     {
         const Period *period = &cycle->periods[period_index];
-        // the name is a value of the output's period column (CSV): no commas or quotes
+        // the name goes into the output's period column (CSV): no commas or quotes
         if (!period->name[0] || strpbrk(period->name, ",\""))
         {
             fail("period \"%s\": a period's name must not be empty or hold commas or quotes", period->name);
@@ -188,8 +184,6 @@ static void add_period_stage(Period *period, const char *stage)
     period->stages[period->stage_count++] = parse_stage(stage);
 }
 
-// The keys of a period that say when it holds, not parameters: stages, days, hours_of_day,
-// hours (a file of a 0 or 1 per hour of the environment).
 static bool is_period_selection(const char *key)
 {
     return same_text(key, "stages") || same_text(key, "days") || same_text(key, "hours_of_day") ||
@@ -274,7 +268,7 @@ static LifeCycleFile read_life_cycle_file(const char *path, Arena *arena)
     for (u64 i = 0; i < lines.count && !failed(); ++i)
     {
         const ValueLine *line = &lines.lines[i];
-        if (!line->key) // a section's header
+        if (!line->key)
         {
             const LifeCycleSection header = parse_section_header(line->value, path, line->number, arena);
             for (u64 s = 0; s < file.section_count && !failed(); ++s)
@@ -416,7 +410,7 @@ static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const
             in_period[hour_index] =
                 (period->days.count == 0 || contains_number(&period->days, day_of_year->numbers[hour_index])) &&
                 (period->hours_of_day.count == 0 ||
-                 contains_number(&period->hours_of_day, floor(hour->numbers[hour_index]))) && // the hour it is in
+                 contains_number(&period->hours_of_day, floor(hour->numbers[hour_index]))) &&
                 (period->given_hours.count == 0 || period->given_hours.numbers[hour_index] != 0.0);
         }
         period->hours = in_period;
@@ -424,7 +418,7 @@ static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const
     }
 }
 
-// The first period that holds, otherwise the stage (adult when budget and state are null).
+// adult when budget and state are null
 static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state)
 {
     // a carried embryo (viviparous) takes the adult's set
@@ -456,7 +450,7 @@ static const BehaviourRules *behaviour_of(const LifeAnimal *animal)
     return animal->has_behaviour ? &animal->rules : 0;
 }
 
-// The animal of the parameter set of the hour; true when the animal changed.
+// true when the animal changed
 static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budget, const DebState *state)
 {
     life->current_set = parameter_set_of_hour(life->cycle, hour, budget, state);
@@ -546,7 +540,7 @@ static bool drinks_at_all(const LifeCycle *cycle)
     return drinks_as(cycle, Drinking_count);
 }
 
-// ---- values for every parameter set (the command line) ----
+// ---- values for every parameter set ----
 
 inline void read_everywhere(LifeCycle *cycle, const char *path, const char *group, Arena *arena)
 {

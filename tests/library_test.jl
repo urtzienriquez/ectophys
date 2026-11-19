@@ -1,14 +1,12 @@
-# The C library (src/apps/ectophys.h) from Julia, with ccall and no package: a run of the default
-# frog from an environment CSV, compared with the command line's output of the same run; and an
-# error. Needs bin/libectophys.so (.dylib, .dll) and bin/ectophys (./build.sh library; ./build.sh):
-#   julia tests/library_test.jl
+# The C library from Julia via ccall: a run compared with the command line's, and an error.
+#   ./build.sh && ./build.sh library && julia tests/library_test.jl
 
 using Libdl
 
 const root = normpath(joinpath(@__DIR__, ".."))
 const lib = joinpath(root, "bin", "libectophys." * Libdl.dlext)
 
-# a CSV file of numbers as (names, columns); names in quotes or not, NA = NaN
+# NA reads as NaN
 function read_csv(path)
     lines = filter(!isempty, readlines(path))
     names = [strip(name, '"') for name in split(lines[1], ",")]
@@ -20,7 +18,6 @@ end
 
 error_text(call) = unsafe_string(ccall((:ectophys_error, lib), Cstring, (Ptr{Cvoid},), call))
 
-# the columns of the result of the call, by name
 function result_columns(call)
     rows = ccall((:ectophys_result_rows, lib), UInt64, (Ptr{Cvoid},), call)
     count = ccall((:ectophys_result_columns, lib), UInt64, (Ptr{Cvoid},), call)
@@ -47,14 +44,12 @@ status == 0 || error("the run failed: ", error_text(call))
 result = result_columns(call)
 ccall((:ectophys_end, lib), Cvoid, (Ptr{Cvoid},), call)
 
-# the command line's run of the same, written with 10 significant digits
 output = tempname() * ".csv"
 run(pipeline(`$(joinpath(root, "bin", "ectophys")) - $environment $output`, stderr = devnull))
 program_names, program_columns = read_csv(output)
 rm(output); rm(output * ".info")
-# the CSV's 10 digits; on Windows the C runtime's exp, log and pow (one DLL for the whole process)
-# can round a last digit differently in Julia's process, which the integrator's step control
-# carries up to its tolerance
+# the CSV has 10 digits; on Windows the C runtime's exp, log and pow (one DLL per process) can
+# round a last digit differently in Julia, which the step control carries up to its tolerance
 tolerance = Sys.iswindows() ? 1e-3 : 5e-10
 worst, worst_name, first_row, first_name = 0.0, "", typemax(Int), ""
 for (name, values) in zip(program_names, program_columns)
@@ -66,8 +61,8 @@ for (name, values) in zip(program_names, program_columns)
     end
 end
 if worst > tolerance
-    # where it starts: from the first row (the inputs or the arithmetic), or later (a last digit
-    # carried by the integrator's step control)
+    # a difference from the first row points at the inputs or the arithmetic; a later one at a
+    # last digit carried by the step control
     println("julia: first difference at row $first_row ($first_name), the largest in $worst_name; ",
             "the first row's time_s and temperature_core_C: library ", result["time_s"][1], " ",
             result["temperature_core_C"][1], ", program ", program_columns[findfirst(==("time_s"), program_names)][1],
@@ -76,7 +71,6 @@ if worst > tolerance
 end
 println("julia: $(length(result["time_s"])) rows, the command line's to its 10 digits (largest relative difference $worst)")
 
-# an error, and its message
 call = ccall((:ectophys_begin, lib), Ptr{Cvoid}, ())
 status = ccall((:ectophys_parameter, lib), Cint, (Ptr{Cvoid}, Cstring, Cstring), call, "standard_mass_g", "abc")
 message = error_text(call)

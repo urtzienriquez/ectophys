@@ -1,8 +1,4 @@
-# Makes tests/data/madison_pond.csv, the pond of the regression tests: a run of aquaclim
-# (~/Documents/GitHub/aquaclim, or the folder in AQUACLIM_DIR) on the weather of the tests'
-# microclimate (tests/data/madison_microclimate.rds, the open side), a pond 1 m deep at
-# the rim and 100 m2 in area, with the rain of Madison spread evenly over the hours
-# (0.1 mm/h, about 880 mm a year): its depth, ice and water temperatures. Only needed again if the tests should have another pond:
+# Makes tests/data/madison_pond.csv, the regression tests' pond, with aquaclim (or AQUACLIM_DIR).
 #   Rscript tests/make_pond.R
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))

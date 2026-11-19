@@ -1,8 +1,8 @@
-// M = (20.1 / 3600) a m_g^b 10^(c T) (W), VO2 in ml/h at 20.1 J/ml; T limited to 1-50 C.
+// Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W).
+// T limited to 1-50 C.
 static f64 metabolic_heat(const Parameters *pars, f64 temperature_core_C, f64 body_mass_g)
 {
     const f64 temperature = minimum(maximum(temperature_core_C, 1.0), 50.0);
-    // Andrews and Pough (1985): VO2 = a m_g^b 10^(c T) (ml/h); M = 20.1 J/ml VO2 / 3600 (W)
     return (joules_per_millilitre_oxygen / seconds_per_hour) *
            power_of_ten(pars->metabolic_temperature_coefficient_per_C * temperature) *
            pars->metabolic_coefficient_ml_h * pow(body_mass_g, pars->metabolic_mass_exponent);
@@ -14,7 +14,7 @@ static f64 metabolism_without_budget(const Parameters *pars, Metabolism metaboli
     return metabolism == Metabolism_none ? 0.0 : metabolic_heat(pars, temperature_core_C, body_mass_g);
 }
 
-// vapour pressure at or above the air pressure: the air would be all vapour (cold)
+// The air would be all vapour.
 __attribute__((cold, noinline)) static void fail_vapour_pressure(f64 vapour_pressure, f64 pressure)
 {
     fail("respiration: vapour pressure %g Pa is not below the air pressure %g Pa", vapour_pressure, pressure);
@@ -28,7 +28,7 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     {
         return result;
     }
-    // under water: no air, no respiratory exchange
+    // under water: no respiratory exchange
     if (fully_under_water(conditions))
     {
         return result;
@@ -60,9 +60,8 @@ static Respiration respiration(const Parameters *pars, f64 metabolism_W, f64 res
     // exhaled dry gas: n_out = (n_O2,in - n_O2) + n_N2,in + (RQ n_O2 + n_CO2,in)
     const f64 air_out =
         (oxygen_in - oxygen_consumed) + nitrogen_in + (respiratory_quotient * oxygen_consumed + carbon_dioxide_in);
-    // exhaled at T_ex = T_a + f (T_lung - T_a) (nasal cooling, Welch and Tracy 1977; Tracy 1982,
-    // p. 291), saturated: n_w,out = n_out e_sat(T_ex) / (P - e_sat(T_ex)). Tracy's Eq. 14,
-    // m_r = V (rho_i - rho_e) (sign as printed), is this balance.
+    // T_ex = T_a + f (T_lung - T_a) (Welch and Tracy 1977; Tracy 1982, p. 291), saturated:
+    // n_w,out = n_out e_sat(T_ex) / (P - e_sat(T_ex)); with n_w,in, Tracy's Eq. 14 m_r = V (rho_i - rho_e)
     const f64 exhaled_temperature =
         pars->exhaled_temperature_fraction == 1.0
             ? lung_temperature

@@ -1,5 +1,5 @@
-// The names of the values (struct Microclimate): the food density of each kind of place
-// (deb_X_names, microhabitats.h), the others, and the sides' after their side.
+// Names of the values of struct Microclimate; besides these, deb_X_<kind> (deb_X_names,
+// microhabitats.h) and <side>_<element>.
 // clang-format off
 const char *const climate_names[] = {
     "shade_min_percent", "shade_max_percent", "solar_global_W_m2", "zenith_deg", "elevation_m",
@@ -7,7 +7,7 @@ const char *const climate_names[] = {
     "water_ice_m", "rainfall_mm", "dew_mm_h", "drinking_water_available", "day_of_year", "hour", "date_s", "deb_X",
 };
 // clang-format on
-// the soil's Campbell hydraulics, one value per depth (the order of the fields of CampbellSoil)
+// one value per depth, in the order of the fields of CampbellSoil
 const char *const campbell_soil_names[] = {"soil_air_entry_J_kg", "soil_campbell_b",
                                            "soil_saturated_conductivity_kg_s_per_m3", "soil_bulk_density_Mg_m3",
                                            "soil_mineral_density_Mg_m3"};
@@ -17,8 +17,8 @@ const char *const side_weather_names[] = {"temperature_air_C", "humidity_air_per
 const char *const side_soil_names[] = {"soil_temperature_C", "soil_air_humidity_percent", "soil_water_potential_J_kg",
                                        "soil_thermal_conductivity_W_m_K"};
 
-// The tables (a row per hour, a column per node), each in a file of the folder named after it: the
-// soil of each side, and the pond. Every other value is one column.
+// The tables (a row per hour, a column per node): the soil of each side, and the pond. Every
+// other value is one column.
 struct ClimateTableNames
 {
     char names[array_count(climate_sides) * array_count(side_soil_names) + 1][64];
@@ -104,8 +104,8 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
              count_text(columns).chars);
         return;
     }
-    // every value is a finite number, but the food and the water to drink may be missing in an
-    // hour (NaN: as when not given), and the food unlimited (Inf)
+    // finite, except that food and drinking water may be missing in an hour (NaN), and food
+    // unlimited (Inf)
     const bool is_food = is_food_density(name);
     const bool may_be_missing = is_hourly_condition(name);
     for (u64 i = 0; i < rows * columns; ++i)
@@ -129,14 +129,14 @@ static void add_climate_value(ClimateValues *given, const char *name, const f64 
     }
     ClimateValue *value = &given->values[given->count++];
     value->name = copy_text(arena, name);
-    value->values = numbers; // already in the arena (the library copies what R or Julia gives)
+    value->values = numbers;
     value->rows = rows;
     value->columns = columns;
 }
 
-// ---- the microclimate, from its values ----
+// ---- the microclimate from its values ----
 
-// the values of a name, every one (none when it was not given)
+// empty when not given
 static F64Array climate_numbers(const ClimateValues *given, const char *name)
 {
     const ClimateValue *value = climate_value(given, name);
@@ -148,7 +148,7 @@ static F64Array climate_numbers(const ClimateValues *given, const char *name)
     return numbers;
 }
 
-// a table with one row per hour and one column per node (none when it was not given)
+// empty when not given
 static DepthTable climate_depth_table(const ClimateValues *given, const char *name)
 {
     const ClimateValue *value = climate_value(given, name);
@@ -174,14 +174,13 @@ static f64 climate_number(const ClimateValues *given, const char *name)
     return value->values[0];
 }
 
-// the name of an element of one side of the microclimate (open or shaded), in text
 static const char *microclimate_element_name(char *text, u64 size, const char *side, const char *element)
 {
     snprintf(text, size, "%s_%s", side, element);
     return text;
 }
 
-// a vector of the microclimate with one value per hour (or none, when it may be absent)
+// one value per hour, or none when not needed
 static bool check_hourly(const F64Array *values, const char *name, u64 hours, bool needed)
 {
     if (values->count == hours || (!needed && values->count == 0))
@@ -193,7 +192,7 @@ static bool check_hourly(const F64Array *values, const char *name, u64 hours, bo
     return false;
 }
 
-// a soil table of the microclimate with one row per hour and one column per depth (or none)
+// one row per hour and one column per depth, or none when not needed
 static bool check_soil_table(const DepthTable *table, const char *name, u64 hours, u64 depths, bool needed)
 {
     if ((table->hour_count == hours && table->depth_count == depths) || (!needed && table->depth_count == 0))
@@ -227,7 +226,7 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
         fail("microclimate: solar_global_W_m2 and depths_cm need at least one value");
         return {};
     }
-    // the pond (optional): water temperature at evenly spaced depth fractions (hour x point) and depth
+    // pond (optional): water temperature at evenly spaced depth fractions (hour x point), and depth
     climate.temperature_water_profile_C = climate_depth_table(given, "temperature_water_profile_C");
     climate.water_depth_cm = climate_numbers(given, "water_depth_cm");
     climate.water_ice_m = climate_numbers(given, "water_ice_m");
@@ -244,7 +243,7 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
              "(temperature_water_profile_C)");
         return {};
     }
-    // the food density per hour, everywhere and of each kind of place (optional)
+    // optional: food density everywhere and per kind of place, drinking, calendar, soil hydraulics
     climate.deb_X = climate_numbers(given, "deb_X");
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
@@ -254,8 +253,6 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
             return {};
         }
     }
-    // drinking (optional): the rain of the hour, the dew fall and the water to drink given; and
-    // the calendar (optional)
     climate.rainfall_mm = climate_numbers(given, "rainfall_mm");
     climate.dew_mm_h = climate_numbers(given, "dew_mm_h");
     climate.drinking_water_available = climate_numbers(given, "drinking_water_available");
@@ -273,7 +270,6 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
     {
         return {};
     }
-    // the soil's hydraulics (optional): one value per depth
     F64Array *const hydraulics[] = {&climate.campbell_soil.air_entry_J_kg, &climate.campbell_soil.campbell_b,
                                     &climate.campbell_soil.saturated_conductivity_kg_s_per_m3,
                                     &climate.campbell_soil.bulk_density_Mg_m3,
@@ -294,7 +290,7 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
     {
         return {};
     }
-    // the shade of every hour: 0 <= minimum <= maximum <= 100
+    // 0 <= minimum <= maximum <= 100
     for (u64 hour = 0; hour < hours; ++hour)
     {
         const f64 lowest = climate.shade_min_percent.numbers[hour], highest = climate.shade_max_percent.numbers[hour];
@@ -311,7 +307,7 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
         const char *side = climate_sides[side_index];
         SurfaceWeather *weather = &(side_index == 0 ? climate.open : climate.shaded);
         SoilProfile *soil = &(side_index == 0 ? climate.open_soil : climate.shaded_soil);
-        char name[64]; // the element of the side, as open_temperature_air_C
+        char name[64]; // e.g. open_temperature_air_C
         F64Array *const weather_columns[] = {&weather->temperature_air_C, &weather->humidity_air_percent,
                                              &weather->wind_speed_m_s, &weather->temperature_sky_C};
         DepthTable *const soil_tables[] = {&soil->temperature_C, &soil->humidity_air_percent,
@@ -340,9 +336,8 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
     return climate;
 }
 
-// ---- a microclimate folder (the command line) ----
+// ---- a microclimate folder ----
 
-// the file of a table: its name.csv
 static const char *table_file(const char *name, Arena *arena)
 {
     TextBuilder file = make_text_builder(arena);
@@ -358,7 +353,7 @@ inline bool is_microclimate_folder(const char *path, Arena *arena)
 static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
 {
     ClimateValues given = {};
-    // the hourly values, the numbers of the site and the soil depths: each column a value of its own
+    // each column a value of its own
     const char *const column_files[] = {"climate.csv", "site.csv", "depths_cm.csv"};
     for (u64 f = 0; f < array_count(column_files) && !failed(); ++f)
     {
@@ -370,8 +365,7 @@ static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
             add_climate_value(&given, column->name, column->list.numbers, column->list.count, 1, arena);
         }
     }
-    // the tables, each in its file when given: a row per hour, a column per node; the columns lie
-    // column after column in one block (read_csv_columns), already the table
+    // read_csv_columns stores the columns contiguously, which is already the table's layout
     const ClimateTableNames tables = climate_table_names();
     for (u64 i = 0; i < tables.count && !failed(); ++i)
     {
@@ -393,10 +387,10 @@ static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
     return given;
 }
 
-// ---- writing a folder (the library: write_model_input in R and Julia) ----
+// ---- writing a folder (write_model_input in R and Julia) ----
 
-// A CSV file of columns (header: names): value j's column column_of[j] (0 for a value of one column), its
-// numbers as read back exactly (17 significant digits)
+// Column j is column column_of[j] of value j (0 for a one-column value), with 17 significant digits
+// so it reads back exactly.
 static void write_columns(const char *path, const char *const *names, const ClimateValue *const *values,
                           const u64 *column_of, u64 count, u64 rows, Arena *arena)
 {
@@ -417,7 +411,6 @@ static void write_columns(const char *path, const char *const *names, const Clim
         for (u64 j = 0; j < count; ++j)
         {
             write_text(&out, j ? "," : "");
-            // a table is stored column after column
             write_csv_number(&out, values[j]->values[column_of[j] * values[j]->rows + i], 17);
         }
         write_text(&out, "\n");
@@ -431,14 +424,13 @@ static void write_columns(const char *path, const char *const *names, const Clim
 inline void write_microclimate_folder(const ClimateValues *given, const Parameters *conditions, const char *folder,
                                       Arena *arena)
 {
-    microclimate_from_values(given); // checked as a run reads them: nothing written that it refuses
+    microclimate_from_values(given); // nothing is written that a run would refuse
     check_each_value(conditions);
     if (failed())
     {
         return;
     }
-    // as read_microclimate_folder reads it: the numbers of the site, the depths (and the soil's
-    // hydraulics at each), a file for each table, and the hourly values in climate.csv
+    // site.csv, depths_cm.csv (with the soil's hydraulics), a file per table, climate.csv
     const char *const site_names[] = {"elevation_m", "ground_reflectivity", "diffuse_fraction"};
     const char *names[3][64];
     const ClimateValue *columns[3][64];
@@ -449,11 +441,11 @@ inline void write_microclimate_folder(const ClimateValues *given, const Paramete
     for (u64 v = 0; v < given->count && !failed(); ++v)
     {
         const ClimateValue *value = &given->values[v];
-        if (value->rows * value->columns == 0) // given empty: not given
+        if (value->rows * value->columns == 0)
         {
             continue;
         }
-        if (is_climate_table(value->name)) // a column per node: its depth (cm), or in the pond its depth fraction
+        if (is_climate_table(value->name)) // node names: depth (cm), or the pond's depth fraction
         {
             const char **node_names = push_array(arena, const char *, value->columns);
             const ClimateValue **node_values = push_array(arena, const ClimateValue *, value->columns);
@@ -499,9 +491,9 @@ inline void write_microclimate_folder(const ClimateValues *given, const Paramete
         const ClimateValue *table = climate_value(given, tables.names[i]);
         if (!table || table->rows * table->columns == 0)
         {
-            remove(path_in_folder(folder, table_file(tables.names[i], arena), arena)); // none there: nothing to do
+            remove(path_in_folder(folder, table_file(tables.names[i], arena), arena)); // failure (no file) is fine
         }
-    } // the conditions that differ from their defaults (the latitude, ...)
+    }
     const char *path = path_in_folder(folder, folder_conditions_file, arena);
     if (!failed() && !write_entire_file(path, describe_parameters(conditions, "environment_conditions", true, arena)))
     {

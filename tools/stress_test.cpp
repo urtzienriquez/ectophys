@@ -1,18 +1,8 @@
-// Stress tests of the command line: long runs and many runs at once, with the time and the peak
-// memory of each, so that a change that makes either grow faster than the data held is seen.
-//
+// Stress tests of the command line: time and peak memory of long runs and of many runs at once.
 //   ./build.sh && ./build.sh stress && bin/stress_test [YEARS] [MICROCLIMATE_FOLDER]
-//
-// YEARS (30): the longest runs. The inputs are made in a temporary folder (TMPDIR, else /tmp)
-// and deleted at the end: the year table of tests/data and a year's microclimate folder (given,
-// or written by R: NicheMapR's micro_global at Madison and write_model_input), each repeated for
-// 1, 10 and YEARS years. The parallel runs are 16 runs of 10 years in one batch, on 1, 4 and as
-// many threads as the machine has. A run's peak memory is that of its process (ru_maxrss), which
-// on Linux starts from that of the process that started it (this one, a few MB); MB/year is the
-// growth from the 1-year run. Time and memory should grow with the years and the workers only as
-// the data held: about 10 MB a year with behaviour, 8 MB without (measured 2026-11-15).
+// On Linux ru_maxrss starts from the parent's, so growth is measured from the 1-year run.
 
-#include "../src/model.h" // every declaration of the model (a unity build)
+#include "../src/model.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -56,14 +46,13 @@ static f64 clock_seconds()
     exit(1);
 }
 
-// What a finished process took.
 struct ProcessUsage
 {
     f64 wall_s, cpu_s, peak_MB;
     s32 exit_status;
 };
 
-// runs a program (its arguments, ended by 0), its output to nowhere and its errors to errors_path
+// arguments end with 0; stdout is discarded
 static ProcessUsage run_process(const char *program, char *const *arguments, const char *errors_path)
 {
     posix_spawn_file_actions_t actions;
@@ -103,7 +92,6 @@ static FILE *open_for_writing(const char *path)
     return file;
 }
 
-// the year table repeated, its time_s shifted by a year for each repetition
 static void repeat_table(const char *year_table, u64 years, const char *path, Arena *arena)
 {
     const char *text = 0;
@@ -114,7 +102,6 @@ static void repeat_table(const char *year_table, u64 years, const char *path, Ar
     }
     const char *text_end = text + size, *rows = 0;
     const char *header_end = end_of_line(text, text_end, &rows);
-    // the field of time_s in the header
     u64 time_field = 0, field = 0;
     bool found = false;
     for (const char *at = text; at <= header_end && !found; ++at)
@@ -149,7 +136,7 @@ static void repeat_table(const char *year_table, u64 years, const char *path, Ar
         for (const char *line = rows, *next = 0; line < text_end; line = next)
         {
             const char *end = end_of_line(line, text_end, &next);
-            const char *start = line; // of the field of time_s
+            const char *start = line;
             for (u64 i = 0; i < time_field; ++i)
             {
                 start = (const char *)memchr(start, ',', (u64)(end - start)) + 1;
@@ -178,7 +165,7 @@ static void repeat_table(const char *year_table, u64 years, const char *path, Ar
     fclose(out);
 }
 
-// every hourly file of a year's folder repeated (its hours are numbered by row); the others copied
+// hourly files (one row per hour) are repeated; the others copied
 static void repeat_folder(const char *source, u64 years, const char *folder, Arena *arena)
 {
     mkdir(folder, 0755);
@@ -224,7 +211,7 @@ static void repeat_folder(const char *source, u64 years, const char *folder, Are
             ++lines;
         }
         FILE *out = open_for_writing(to.chars);
-        if (lines == line_count) // a value per hour
+        if (lines == line_count)
         {
             fwrite(contents, 1, (u64)(body - contents), out);
             const bool ends_line = length > 0 && contents[length - 1] == '\n';
@@ -255,7 +242,6 @@ static s32 remove_entry(const char *path, const struct stat *status, s32 type, F
     return remove(path);
 }
 
-// removes the outputs of a run: every file of the work folder that starts with prefix
 static void remove_outputs(const char *work, const char *prefix)
 {
     DIR *directory = opendir(work);
@@ -272,7 +258,6 @@ static void remove_outputs(const char *work, const char *prefix)
     }
 }
 
-// a run of the command line; stops with its error if it fails
 static ProcessUsage run_ectophys(const char *program, char *const *arguments, const char *work, const char *prefix)
 {
     const Path errors = path_of("%s/%s", work, "errors.txt");
@@ -298,7 +283,7 @@ int main(s32 argc, char **argv)
     {
         stop("YEARS must be at least 2:", argc > 1 ? argv[1] : "");
     }
-    // the program, presets and tests beside this program (bin/)
+    // paths are relative to bin/
     char bin[max_path_size];
     snprintf(bin, sizeof(bin), "%s", argv[0]);
     char *slash = strrchr(bin, '/');
@@ -324,7 +309,6 @@ int main(s32 argc, char **argv)
     printf("making the inputs in %s ...\n", work.chars);
     fflush(stdout);
 
-    // a year's microclimate folder: given, or written by R
     Path year_folder = {};
     if (argc > 2)
     {
@@ -370,7 +354,7 @@ int main(s32 argc, char **argv)
         const char *label;
         bool from_folder;
         const char *preset;
-        const char *settings[3]; // 0 where fewer
+        const char *settings[3];
     };
     const StressRun runs[] = {
         {"frog, table", false, "frog.txt", {"on_lethal_dehydration=rehydrate"}},
@@ -424,7 +408,6 @@ int main(s32 argc, char **argv)
         }
     }
 
-    // 16 runs of 10 years at once, in one batch
     const Path batch = path_of("%s/%s", work.chars, "batch.txt");
     FILE *batch_file = open_for_writing(batch.chars);
     for (u64 i = 0; i < 16; ++i)

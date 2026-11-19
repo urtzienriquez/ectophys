@@ -1,7 +1,4 @@
-// behaviour_active = "target_range": the first option that meets the targets (the target range of
-// the body temperature, the hydration target) is taken, in order: the usual place, the active
-// places (the surface: its shade and postures, to the edge of the range; the water: its depths),
-// else a shelter (shelter.cpp).
+// behaviour_active = "target_range": the first option that meets the targets, in numbered steps.
 
 const f64 shade_tolerance_percent = 0.5;
 const f64 depth_tolerance_fraction = 0.005; // of the pond depth
@@ -21,8 +18,7 @@ static bool take_choice(Choice *chosen, const Choice *choice)
     return true;
 }
 
-// predicted T at a trial shade or depth minus the edge of the target range; keeps the trial value
-// and its option
+// For the root search: predicted T at a trial shade or depth minus the range edge.
 struct EdgeSearch
 {
     Decision *decision;
@@ -30,8 +26,8 @@ struct EdgeSearch
     const HourState *hour_state;
     const Posture *posture;
     f64 edge_C;
-    f64 at;               // the last trial shade or depth
-    PredictedChoice last; // and its option
+    f64 at;               // last trial shade or depth
+    PredictedChoice last; // its option
 };
 
 static f64 shade_excess(void *data, f64 shade)
@@ -52,19 +48,18 @@ static f64 depth_excess(void *data, f64 depth)
     return edge_search->last.temperature_predicted_C - edge_search->edge_C;
 }
 
-// The range of an edge search (the shade, or the depth in water), and how the explanation names
-// it: the step ("4. the shade"), the range ("the minimum 0.0% and the maximum 90.0% of the
-// hour"), the quantity, its ends ("the minimum shade") and the unit of the tolerance.
+// The texts name the range for the explanation, e.g. step "4. the shade", lower_end "the minimum
+// shade"; unit: of the tolerance.
 struct EdgeRange
 {
-    RootFunction *excess; // shade_excess or depth_excess
+    RootFunction *excess;
     f64 lower, upper, tolerance;
     const char *step, *quantity, *lower_end, *upper_end, *unit;
     LongText range_text;
 };
 
-// The value of the range with T(t + dt) at the edge of the targets (T_high when hot, T_low
-// when cold), by Brent's method, then the ends of the range; true when one meets the targets.
+// Brent's method for the value with T(t + dt) at the range edge (T_high when hot, T_low when cold),
+// then the ends of the range. True when one meets the targets.
 static bool take_edge(EdgeSearch *edge_search, const EdgeRange *range, bool hot, Choice *chosen)
 {
     Decision *decision = edge_search->decision;
@@ -119,9 +114,8 @@ static bool take_edge(EdgeSearch *edge_search, const EdgeRange *range, bool hot,
     return false;
 }
 
-// 2. staying: the prediction at `base` (that of step 1 when it is the usual place); true when it
-// meets the targets. The explanation names where it is ("at the surface") and how it gets
-// there ("staying where it is, ").
+// Step 2. Reuses step 1's prediction when `base` is the usual place. True when it meets the targets.
+// where, how: for the explanation, e.g. "at the surface", "staying where it is, ".
 static bool stays(Decision *decision, OptionSearch *search, const HourState *hour_state, const PredictedChoice *usual,
                   const Choice *base, const char *where, const char *how, PredictedChoice *base_option)
 {
@@ -144,7 +138,7 @@ static bool stays(Decision *decision, OptionSearch *search, const HourState *hou
     return meets;
 }
 
-// beyond the target temperatures by more than thermal_tolerance_C, with thermoregulation
+// beyond the target range by more than thermal_tolerance_C, with thermoregulation
 static bool too_hot(const Decision *decision, const PredictedChoice *option)
 {
     return decision->rules->thermoregulation &&
@@ -156,8 +150,7 @@ static bool too_cold(const Decision *decision, const PredictedChoice *option)
            option->temperature_predicted_C < decision->rules->target_low_C - thermal_tolerance_C;
 }
 
-// the surface's and the water's options; true when one meets the targets. usual: the usual place's
-// option, if predicted
+// True when one meets the targets. usual: the usual place's option, or 0 if not predicted.
 static bool try_surface_places(Decision *decision, OptionSearch *search, const HourState *hour_state,
                                const PredictedChoice *usual, Choice *chosen)
 {

@@ -1,29 +1,14 @@
-// Every parameter of a run, each once: its type (by macro), name, group, topic, description,
-// default and, for a number, its range. Defaults are Tracy's (1976) Rana pipiens; other defaults and
-// formulations are attributed where they appear (NicheMapR's ectotherm model: Kearney and Porter
-// 2017, 2020).
-//
-// An X-macro list, included once per use (parameters/parameters.h, parameters/parameters.cpp):
-//   NUMBER(name, group, topic, description, default, range)       f64           key = 1.5
-//   NUMBERS(name, group, topic, description, default)             F64Array      key = 1, 2, 3
-//   FLAG(name, group, topic, description, default)                bool          key = true
-//   TEXT(name, group, topic, description, default)                const char *  key = name
-//   TEXTS(name, group, topic, description, default)               TextArray     key = name, name
-//   KEYWORD(name, Type, group, topic, description, default)       Type          key = keyword
-//   KEYWORDS(name, Type, group, topic, description, default)      KeywordArray  key = keyword, keyword
-// A keyword is a word of a fixed list, the family Type; a text, any name. A number's range and a
-// keyword's family are defined in allowed.h (ANY, POSITIVE, ...; Shape, Refuge, ...).
-// The group is whose parameter it is, and so who gives it: "animal_parameters" (the modelled
-// animal, as in a preset: model_parameters(), the parameter file), "run_settings" (the modeller's
-// choices: solving, processes, formulations not fitted to an animal, starting state, lethal
-// dehydration and dry pond: model_settings(), the settings file) or "environment_conditions" (what
-// a microclimate does not give: soil, substrate, water, food: model_environment(), the environment).
-// The topic sorts the table (--defaults, model_values()). A number's range is checked where it is
-// read.
-// NUMBERS, TEXTS and KEYWORDS defaults are written as in a parameter file ("1, 2, 3"), a KEYWORD's
-// as its keyword. No include guard.
-// A number not given is 0 where 0 is not one of its values ("0 = computed"), else NaN (written NA,
-// NaN, nan or nothing: base/text.h is_missing_text), which only those whose default is NaN take.
+// Every parameter of a run, once; defaults are Tracy's (1976) Rana pipiens unless attributed.
+// Included once per use, each includer defining the macros:
+//   NUMBER(name, group, topic, description, default, range)    f64
+//   NUMBERS(name, group, topic, description, default)          F64Array
+//   FLAG(name, group, topic, description, default)             bool
+//   TEXT(name, group, topic, description, default)             const char *
+//   TEXTS(name, group, topic, description, default)            TextArray
+//   KEYWORD(name, Type, group, topic, description, default)    Type, a family of allowed.h
+//   KEYWORDS(name, Type, group, topic, description, default)   KeywordArray
+// group: animal_parameters, run_settings or environment_conditions. range: allowed.h.
+// A number not given is 0 where 0 cannot be a value ("0 = computed"), else NaN (default NaN).
 // ---------------- run control ----------------
 KEYWORD(mode, RunMode, "run_settings", "run",
         "how the body temperature is found: transient (integrated through time), steady_state (the steady state "
@@ -154,7 +139,7 @@ NUMBER(substrate_soil_node, "environment_conditions", "conduction",
        1.0, ANY)
 NUMBER(solar_diffuse_fraction, "environment_conditions", "radiation",
        "with a NicheMapR micro output: the fraction of the global solar radiation that is diffuse", 0.15, ANY)
-// given or not (NaN): a value of an old file's -999 is no longer "not given"
+// NaN = not given; -999 from old files does not mean "not given" (it is out of range)
 NUMBER(latitude_deg, "environment_conditions", "deb",
        "latitude of the site (degrees, negative south; NA = not given): the hemisphere of the breeding "
        "season (deb_breeding_start); from a NicheMapR micro output",
@@ -221,11 +206,7 @@ NUMBER(ground_emissivity, "environment_conditions", "radiation",
 KEYWORD(sky_radiation, SkyRadiation, "run_settings", "radiation",
         "the clear sky where the environment gives none: brunt (Brunt 1932) or brutsaert (Brutsaert 1975)", brunt)
 // ---------------- convection ----------------
-// tracy_frog: Tracy Eqs. 14, 15, Fig. 10, length L_sv. mixed: NicheMapR's ectotherm model, Nu by
-// shape (McAdams 1954; Bird, Stewart and Lightfoot 1960; cylinders Churchill and Chu 1975, Churchill and
-// Bernstein 1977), (Nu_free^3 + Nu_forced^3)^(1/3)
-// (Bird, Stewart and Lightfoot 2002), all as cited there; Sh by the Colburn analogy; length: cube root
-// of the volume
+// tracy_frog: Tracy Eqs. 14, 15; mixed: NicheMapR's correlations by shape (cited in physics/convection.cpp)
 KEYWORD(convection, Convection, "animal_parameters", "convection",
         "tracy_frog (Eqs. 14, 15) or mixed (free and forced by shape)", tracy_frog)
 // turbulence in the field
@@ -708,7 +689,6 @@ KEYWORDS(spawning_places, MicrohabitatKind, "animal_parameters", "behaviour",
          "range): surface, retreat and/or water (e.g. water for pond-breeding amphibians)",
          "surface, retreat, water")
 // default: NicheMapR's ectotherm model, pct_H_P = 73 (%)
-// fractions of water, and the dry mass of a cm3 of food whose rest is water (1 / d_X - 1 its water)
 NUMBER(deb_faeces_water, "animal_parameters", "deb", "water fraction of the wet faeces", 0.73,
        RANGE(0.0, 1.0, true, false))
 // its pct_H_N = 0 (uric acid: none)

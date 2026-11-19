@@ -35,7 +35,7 @@ static s32 calendar_day(const Cue *cue, bool south)
         case CueKind_buffer_empty:
         case CueKind_count:
         {
-            assert(false && "not a calendar cue"); // the callers check is_calendar()
+            assert(false && "not a calendar cue");
             break;
         }
     }
@@ -59,7 +59,6 @@ static f64 eggs_in(const ReproductionRules *rules, f64 energy_J, f64 target_J, f
                                                                          : energy_J / egg_reserve_J;
 }
 
-// the batch, or without one the reproduction buffer
 static f64 *clutch_source(const ReproductionRules *rules, DebState *state)
 {
     return &(rules->batch == BatchRule_pecquerie ? state->batch_J : state->reproduction_J);
@@ -74,7 +73,6 @@ static Cue cue_of(CueKind kind, f64 day, f64 temperature_C)
 
 static ReproductionRules make_reproduction_rules(const Parameters *pars)
 {
-    // the parameters are checked (check_parameters): what goes together
     ReproductionRules rules = {};
     rules.season_start = cue_of(pars->deb_breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
     rules.season_end = cue_of(pars->deb_breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
@@ -84,8 +82,8 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     rules.batch_J_cm3 = pars->deb_batch_J_cm3;
     rules.clutch_size = pars->deb_clutch_size;
     rules.kappa_R = pars->deb_kap_R;
-    rules.south = pars->latitude_deg < 0.0; // the hemisphere of a solstice or an equinox (false when not given)
-    // lambda: given, or a calendar season's fraction of the year, or 1 when always breeding
+    rules.south = pars->latitude_deg < 0.0; // false when not given
+    // lambda: given, or a calendar season's fraction of the year, else 1
     rules.season_fraction = 1.0;
     if (pars->deb_lambda > 0.0)
     {
@@ -93,8 +91,7 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     }
     else if (is_calendar(&rules.season_start) && is_calendar(&rules.season_end))
     {
-        // the days from the start to the end (different days), in a year of 366 days when one of them is
-        // the 366th
+        // a year of 366 days when either day is the 366th
         const s32 start_day = calendar_day(&rules.season_start, rules.south),
                   end_day = calendar_day(&rules.season_end, rules.south);
         const s32 year_days = maximum(start_day, end_day) == 366 ? 366 : 365;
@@ -109,7 +106,6 @@ static ReproductionRules make_reproduction_rules(const Parameters *pars)
     return rules;
 }
 
-// One case per kind of cue.
 static bool cue_fires(const Cue *cue, const BreedingContext *context)
 {
     switch (cue->kind)
@@ -138,7 +134,7 @@ static bool cue_fires(const Cue *cue, const BreedingContext *context)
         {
             return context->temperature_mean_before_C >= cue->value && context->temperature_mean_C < cue->value;
         }
-        case CueKind_buffer_empty: // after a clutch: a season does not end before its first
+        case CueKind_buffer_empty: // internal trigger (Pecquerie et al. 2009), not before the first clutch
         {
             return context->buffer_exhausted && context->laid_this_season;
         }
@@ -154,7 +150,7 @@ static bool cue_fires(const Cue *cue, const BreedingContext *context)
 static void update_breeding_season(const ReproductionRules *rules, DebState *state, f64 day_of_year,
                                    f64 temperature_body_C, f64 hours)
 {
-    // T_mean += (T - T_mean) (1 - exp(-t / t_mean))
+    // T_mean += (T - T_mean) (1 - exp(-t / t_mean)), the trigger T_R of Pecquerie et al. 2009
     const bool first = !state->season_initialised;
     const f64 before = first ? temperature_body_C : state->temperature_mean_C;
     if (first)
@@ -183,7 +179,7 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
     }
     if (!state->season_initialised)
     {
-        // the starting season (a calendar season may span the new year)
+        // a calendar season may span the new year
         state->season_initialised = true;
         state->in_season =
             rules->season_start.kind == CueKind_always ||
@@ -218,8 +214,7 @@ static void update_breeding_season(const ReproductionRules *rules, DebState *sta
 // n E_0, or [E_B] L^3, at least one egg.
 static f64 batch_target_J(const ReproductionRules *rules, const DebState *state, f64 egg_reserve_J)
 {
-    // E_B* = min(E_R, [E_B] L^3) of Pecquerie et al. 2009: spawn() applies the minimum; a clutch holds
-    // at least one egg (a smaller batch waits until it does)
+    // E_B* = min(E_R, [E_B] L^3) (Pecquerie et al. 2009): spawn() applies the min; at least one egg
     return rules->batch_size == BatchSize_clutch
                ? rules->clutch_size * egg_reserve_J
                : maximum(rules->batch_J_cm3 * state->length_cm * state->length_cm * state->length_cm, egg_reserve_J);
@@ -227,8 +222,8 @@ static f64 batch_target_J(const ReproductionRules *rules, const DebState *state,
 
 static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *in)
 {
-    // Pecquerie et al. 2009, Eqs. B1-B2 as evaluated (reproduction.h):
-    //   p_B = max((kappa_R / lambda) ((1 - kappa) p_Cm - k_J E_H^p), kappa_R p_R)
+    // p_B = max((kappa_R / lambda) ((1 - kappa) p_Cm - k_J E_H^p), kappa_R p_R),
+    // p_Cm = [E_m] (v L^2 + k_M L^3) / (1 + 1/g) (Pecquerie et al. 2009, Eqs. B1-B2)
     const f64 l2 = in->length_cm * in->length_cm, l3 = l2 * in->length_cm;
     const f64 ad_libitum = in->reserve_density_max * (in->energy_conductance * l2 + in->somatic_maintenance_rate * l3) /
                            (1.0 + 1.0 / in->investment_ratio);
@@ -238,7 +233,7 @@ static BatchDraw batch_draw(const ReproductionRules *rules, const BatchInputs *i
     const f64 fastest = maximum(preparation, gain);
     const BatchDraw chosen =
         in->buffer_J >= (fastest - gain) * in->step_d ? BatchDraw{fastest, false} : BatchDraw{gain, true};
-    // the draw leaves the reproduction buffer at least empty over the step
+    // E_R must not go negative over the step
     const f64 left_J = in->buffer_J + in->step_d * (in->buffer_rate_J_d - chosen.rate_J_d);
     const f64 draw_J_d =
         in->step_d > 0.0 && left_J < 0.0 ? maximum(chosen.rate_J_d + left_J / in->step_d, 0.0) : chosen.rate_J_d;
@@ -256,8 +251,8 @@ static void start_pregnancy_if_ready(const ReproductionRules *rules, DebState *s
     {
         return;
     }
-    // the young are energetically independent of the mother (Kooijman 2010, glossary,
-    // ovoviviparous; section 2.7): a starving mother cannot draw on the litter
+    // the young are energetically independent of the mother (Kooijman 2010, section 2.7), so a starving
+    // mother never pays from the litter
     *clutch_source(rules, state) -= litter;
     state->pregnant = true;
     state->litter_J = litter;
@@ -286,7 +281,6 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
     f64 *source = clutch_source(rules, state);
     if (rules->mode == ReproductionMode_viviparous)
     {
-        // birth at the young's birth maturity
         if (!state->pregnant || state->young_maturity_J < rules->young_birth_maturity_J)
         {
             return false;
@@ -304,7 +298,7 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
     }
     if (rules->continuous)
     {
-        // males: E_R -> 0
+        // males: release all of E_R
         if (!(state->reproduction_J > 0.0))
         {
             return false;
@@ -313,10 +307,10 @@ static bool spawn(const ReproductionRules *rules, DebState *state, f64 egg_reser
         state->reproduction_J = 0.0;
         return true;
     }
-    // a clutch when the source exceeds its target, or the last, smaller batch (buffer_empty)
+    // a complete clutch, or the last, smaller batch (buffer_empty)
     const f64 target = batch_target_J(rules, state, egg_reserve_J);
     const bool complete = *source > target;
-    // (the last holds at least one egg; less stays in the buffer)
+    // the last holds at least one egg; less stays in the buffer
     const bool last =
         rules->season_end.kind == CueKind_buffer_empty && state->buffer_exhausted && *source >= egg_reserve_J;
     if (!complete && !last)

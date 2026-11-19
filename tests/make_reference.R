@@ -1,7 +1,5 @@
-# Writes the reference outputs of the regression cases with the current code:
+# Writes the reference outputs of the regression cases; only when a change of results is intended.
 #   Rscript tests/make_reference.R
-# Run it only when a change of results is intended, after checking the differences.
-# (needs NicheMapR only to create the environments in data/ the first time)
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
 source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
@@ -43,7 +41,7 @@ outputs <- lapply(cases, function(case) {
 })
 saveRDS(outputs, file.path(test_dir, "reference", "outputs.rds"), compress = "xz")
 saveRDS(model_values(), file.path(test_dir, "reference", "parameter_table.rds"))
-# timing of year-long runs (best of three)
+# best of three
 timing <- sapply(c("frog", "newt", "lizard"), function(preset) {
   case <- cases[[paste0(preset, "_year_open")]]
   min(replicate(3, system.time(run_case(case))[["elapsed"]]))

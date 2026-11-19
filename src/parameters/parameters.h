@@ -1,6 +1,5 @@
-// The parameters: every parameter of a run (the animal parameters, the run settings and the
-// environment conditions), the struct and defaults from parameter_list.h; read, set and printed in
-// parameters.cpp.
+// Every parameter of a run (animal parameters, run settings, environment conditions), built from
+// parameter_list.h; read, set and printed in parameters.cpp.
 
 #ifndef ECTOPHYS_PARAMETERS_PARAMETERS_H
 #define ECTOPHYS_PARAMETERS_PARAMETERS_H
@@ -24,61 +23,49 @@ struct Parameters
 #undef KEYWORDS
 };
 
-const u64 max_retreat_depths = 64; // of retreat_depths_cm, and retreats (depths times grounds)
+const u64 max_retreat_depths = 64; // of retreat_depths_cm, and of retreats (depths times grounds)
 
-// Whether a value is a food density (deb_X, deb_X_<kind>): it may be unlimited (inf).
+// deb_X, deb_X_<kind>: may be unlimited (inf)
 static bool is_food_density(const char *name);
 
-// The lines of a file of "key = value" lines and "[section]" headers ("#" starts a comment;
-// blank lines left out), in the arena. A header has no key: its value is its name.
+// A line of "key = value" or a "[section]" header; a header has no key, its value is its name.
 struct ValueLine
 {
     const char *key, *value;
-    s32 number; // of the line in the file
+    s32 number; // line number in the file
 };
 struct ValueLines
 {
     ValueLine *lines;
     u64 count;
 };
-// every parameter at its default; texts and lists in the program's permanent memory
+// texts and lists in static memory
 static Parameters default_parameters();
-// fails (base/errors.h) on unknown keys or bad values; texts and lists go into the arena
+// fails on unknown keys or bad values; texts and lists go into the arena
 static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena);
-// The keyword of the text among the names of its family (its index, the value of its enum), or fails
-// listing them ("shape must be allometric, cylinder or ellipsoid"); key names the value read.
+// Returns the enum value, or fails listing the names; key names the value in the message.
 static u32 to_keyword(const char *key, const char *text, const char *const *names, u64 count);
-// A name known and, group given (or 0), of that group, with the messages of every entry point: caller
-// (e.g. "model_parameters()", or "") before them, and the closest names to an unknown one.
+// Whether the name is known and, if group is not 0, in that group; the message starts with caller
+// and suggests the closest names.
 static bool check_value_name(const char *name, const char *group, const char *caller);
 static ValueLines read_value_lines(const char *path, Arena *arena);
-// The lines of a file of "key = value" lines only (a parameter, settings or conditions file): a
-// section fails ("belongs in a life cycle file").
+// For parameter, settings and conditions files: a section fails ("belongs in a life cycle file").
 static ValueLines read_plain_value_lines(const char *path, Arena *arena);
-// The parameter of a line; with a group ("animal_parameters", "run_settings" or
-// "environment_conditions") its key must be of it (the errors name the file and the line).
+// With a group, the key must belong to it; errors name the file and line.
 static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *group,
                                Arena *arena);
-// The parameters as "key = value" lines, in the arena: every one (group 0), or those of a group;
-// with changed_only, those that differ from their defaults (the .info of a run, the environment.txt
-// of a microclimate folder).
+// "key = value" lines, of every group (group 0) or one; changed_only: only those off their defaults.
 static const char *describe_parameters(const Parameters *pars, const char *group, bool changed_only, Arena *arena);
-// The group of a parameter, from its line in parameter_list.h ("animal_parameters", "run_settings"
-// or "environment_conditions"); 0 for an unknown name.
+// 0 for an unknown name
 static const char *parameter_group(const char *name);
-// The first value (by name) that differs between a and b among those for which
-// `compared(name)` is true; 0 if none does.
+// name of the first value, among those where compared(name) is true, that differs; 0 if none
 static const char *first_difference(const Parameters *a, const Parameters *b, bool (*compared)(const char *name));
-// Whether a condition of the environment may be given hourly (one value per hour or row): the food
-// (deb_X, deb_X_<kind>) and the water to drink. Its column hourly in the parameter table, for every
-// entry point.
+// Whether an environment condition may be given hourly: food (deb_X, deb_X_<kind>) and drinking water.
 static bool is_hourly_condition(const char *name);
 // Tab-separated table: name, group, type, topic, hourly, value, allowed, description (--defaults).
-static const char *parameter_table(const Parameters *pars, Arena *arena); // in the arena
-// A value of a file as text for a front end to read without interpreting it: its numbers (of a
-// number or numbers entry) written to be read back exactly (exact_number_text: R's own reading of
-// decimal text can be a digit off), a flag as true or false; other values, and text that is
-// neither, as they are; in the arena. Inline: only the library uses it.
+static const char *parameter_table(const Parameters *pars, Arena *arena);
+// A file value for a front end: numbers rewritten to read back exactly (R's decimal reading can be
+// a digit off), flags as true or false. Inline: only the library uses it.
 inline const char *exact_value_text(const char *key, const char *value, Arena *arena);
 
 #endif

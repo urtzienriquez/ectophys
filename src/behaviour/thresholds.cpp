@@ -1,14 +1,11 @@
-// behaviour_active = "thresholds": NicheMapR's ectotherm (Kearney and Porter 2020). The full
-// steady state T_ss at the start of the hour is compared with thresholds (T_B_min, T_pref,
-// VT_max, CT_max, ...) to choose between the surface, its shade and postures, and the burrow
-// (behaviour_shelter = "thresholds": the shallowest soil within CT_min and
-// CT_max - (CT_max - VT_max) / 2, SELDEP.f).
+// behaviour_active = "thresholds": NicheMapR's ectotherm (Kearney and Porter 2020). The full steady
+// state T_ss at the start of the hour is compared with thresholds (T_B_min, T_pref, VT_max, ...) to
+// choose between the surface, its shade and postures, and the burrow.
 
-// the hour in an active period, with NicheMapR's crepuscular rule
 static bool in_threshold_active_period(Decision *decision, u64 hour)
 {
-    // NicheMapR: an animal active only at twilight may be at the surface at every hour (its
-    // checks cover diurnal, nocturnal and none)
+    // NicheMapR: an animal active only at twilight may be at the surface at every hour (its checks
+    // cover only diurnal, nocturnal and none)
     const KeywordArray *periods = &decision->animal->parameters.active_periods;
     if (has_keyword(periods, ActivePeriod_twilight) && !has_keyword(periods, ActivePeriod_day) &&
         !has_keyword(periods, ActivePeriod_night))
@@ -34,7 +31,7 @@ static f64 steady_temperature(Decision *decision, const HourState *hour_state, c
     ++decision->memory->prediction_count;
     const Conditions conditions =
         conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
-    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // the hour's middle
+    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // mid-hour
     const Fluxes steady = fluxes_at_steady_state(
         decision->animal, &decision->inputs->of_kind[choice->place.microhabitat.kind], &conditions,
         hour_state->hydration, contact, &choice->posture, hour_state->temperature_core_C);
@@ -43,7 +40,7 @@ static f64 steady_temperature(Decision *decision, const HourState *hour_state, c
     option.temperature_predicted_C = steady.temperature_core_C;
     option.temperature_steady_C = steady.temperature_core_C;
     option.hydration_predicted = hour_state->hydration;
-    // the shortfalls stay 0: the steady state is where it ends up
+    // shortfalls stay 0: these rules compare T_ss with thresholds, not with targets
     record_option(decision, &option);
     return steady.temperature_core_C;
 }
@@ -61,17 +58,17 @@ struct ThresholdHour
     Decision *decision;
     const HourState *hour_state;
     bool can_burrow;
-    f64 shade_min_percent, shade_max_percent; // the shade of the hour (%)
+    f64 shade_min_percent, shade_max_percent; // the hour's
     Posture usual;
     bool orientable;
-    Choice open_choice;       // in the open, usual posture
-    Choice hour_start_choice; // in the open, in the posture the hour starts in
-    bool kept_cold_posture;   // the start is in the cold posture of the last hour
-    f64 steady_at_start_C;    // T_ss at the start
-    f64 steady_in_open_C;     // T_ss at open_choice; NaN until predicted
+    Choice open_choice;       // usual posture
+    Choice hour_start_choice; // in the open, the posture the hour starts in
+    bool kept_cold_posture;   // from the last hour
+    f64 steady_at_start_C;
+    f64 steady_in_open_C; // at open_choice; NaN until predicted
 };
 
-// without retreats, the surface place reached so far
+// Without retreats, at_surface.
 static Choice underground_or(ThresholdHour *threshold_hour, const Choice *at_surface)
 {
     Decision *decision = threshold_hour->decision;
@@ -111,8 +108,8 @@ static Choice least_shade(ThresholdHour *threshold_hour, const Posture *posture,
         {
             shade = minimum(shade_max, shade + step);
         }
-        // Brent's root is only within its tolerance, so the step below can be enough too: the
-        // least shade on the steps that keeps T_ss at the target
+        // Brent's root is only within its tolerance, so the step below may also keep T_ss at the
+        // target
         else if (steps >= 1.0 && steady_excess(&excess, shade_min + step * (steps - 1.0)) <= 0.0)
         {
             shade = shade_min + step * (steps - 1.0);
@@ -129,7 +126,7 @@ static Choice least_shade(ThresholdHour *threshold_hour, const Posture *posture,
     return choice;
 }
 
-// predicted once
+// T_ss at open_choice, predicted once.
 static f64 predict_steady_in_open(ThresholdHour *threshold_hour)
 {
     Decision *decision = threshold_hour->decision;
@@ -285,9 +282,8 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     const bool orientable = orientation_matters(&decision->animal->parameters);
     const Choice open = surface_choice(shade_min, &usual);
     const f64 basking = pars->temperature_basking_min_C;
-    // NicheMapR keeps the cold posture (normal to the sun, pressed) until T_b reaches VT_min; the hot
-    // one (parallel to the sun) it drops once T_b is at most T_pref (THERMO.f, POSTUR 1 and 2), so it is
-    // never kept below VT_min
+    // NicheMapR (THERMO.f, POSTUR 1 and 2) keeps the cold posture until T_b reaches VT_min and drops
+    // the hot one once T_b is at most T_pref
     const bool kept_cold_posture = hour_state->current.place.microhabitat.kind == MicrohabitatKind_surface &&
                                    !same_posture(&hour_state->current.posture, &usual) &&
                                    hour_state->current.posture.orientation != Orientation_parallel_to_sun &&
@@ -407,7 +403,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         }
         Choice parallel = open;
         parallel.posture.orientation = Orientation_parallel_to_sun;
-        f64 parallel_C = NAN; // T_ss parallel to the sun, when it turns
+        f64 parallel_C = NAN; // T_ss parallel to the sun, if it turns
         if (!kept_cold_posture && steady_open_C > pars->temperature_voluntary_max_C && orientable)
         {
             decision->step = "parallel to the sun";
@@ -466,7 +462,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         }
         else if (parallel_C <= pars->temperature_voluntary_max_C)
         {
-            // parallel to the sun it tolerates up to VT_max (NicheMapR raises TPREF up to TMAXPR in its posture)
+            // parallel to the sun it tolerates up to VT_max (NicheMapR raises TPREF up to TMAXPR)
             if (is_explaining(decision))
             {
                 note(decision, "  the shade cannot change this hour; parallel to the sun T_ss is at most VT_max: it "

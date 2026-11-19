@@ -1,4 +1,4 @@
-// the code of a text in the result's texts (added, copied into its arena, the first time)
+// the index of a text in the result's texts, added and copied into its arena the first time
 static f64 text_code(SimulationResult *result, const char *text)
 {
     for (u64 i = 0; i < result->text_count; ++i)
@@ -38,15 +38,13 @@ static SimulationResult columns_result(const NamedColumns *columns, Arena *arena
     return result;
 }
 
-// "2015-07-01 13:00" of seconds since 1970-01-01 (the proleptic Gregorian calendar, no time zones)
+// seconds since 1970-01-01 as "2015-07-01 13:00" (proleptic Gregorian calendar, no time zones)
 static ShortText date_text(f64 seconds)
 {
-    // the minute, then the day and the minute of the day
     const s64 minutes = (s64)floor(seconds / 60.0 + 0.5);
     const s64 days = minutes >= 0 ? minutes / 1440 : -((-minutes + 1439) / 1440);
     const s64 minute_of_day = minutes - days * 1440;
-    // the days since 1970-01-01 as year, month and day (Hinnant's civil_from_days: eras of 400
-    // years, each year from 1 March so that the leap day is its last)
+    // Hinnant's civil_from_days: eras of 400 years, each year from 1 March so the leap day is its last
     const s64 z = days + 719468;
     const s64 era = (z >= 0 ? z : z - 146096) / 146097;
     const s64 day_of_era = z - era * 146097;
@@ -101,7 +99,6 @@ static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate
     return where;
 }
 
-// a column of a kind: its name in the header, its cell in a row
 static void add_cell(ColumnSink *out, const char *name, ColumnKind kind, f64 cell)
 {
     if (out->header_into)
@@ -116,13 +113,11 @@ static void add_cell(ColumnSink *out, const char *name, ColumnKind kind, f64 cel
         append(out->row_into->arena, &out->row_into->cells, cell);
     }
 }
-// a column of numbers: its name in the header, or its value in the row
 static void add_column(ColumnSink *out, const char *name, f64 value)
 {
     add_cell(out, name, ColumnKind_number, value);
 }
-// a column of the interval that ended at the row (written so by every mode), and its value at the
-// last row once hour_rows() has moved it
+// last_value: the last row's, once hour_rows() has moved the column
 static void add_interval_column(ColumnSink *out, const char *name, f64 value, f64 last_value)
 {
     add_cell(out, name, ColumnKind_number, value);
@@ -159,8 +154,6 @@ static void add_text_column(ColumnSink *out, const char *name, const char *text)
 {
     add_cell(out, name, ColumnKind_text, out->row_into ? text_code(out->row_into, text) : 0.0);
 }
-// where the animal is and how it holds its body: the place (shade at the surface; a retreat's
-// depth and ground) and the posture
 static void place_columns(const Choice *choice, const char *microhabitat, f64 retreat_depth_cm, const char *body_state,
                           ColumnSink *out)
 {
@@ -174,7 +167,6 @@ static void place_columns(const Choice *choice, const char *microhabitat, f64 re
     add_text_column(out, "body_state", body_state);
 }
 
-// the calendar of a row: the date (when the environment has dates), the day of the year and the hour
 static void calendar_columns(const Conditions *conditions, ColumnSink *out)
 {
     add_cell(out, "date", ColumnKind_date, conditions->date_s);
@@ -182,8 +174,7 @@ static void calendar_columns(const Conditions *conditions, ColumnSink *out)
     add_column(out, "hour", conditions->hour);
 }
 
-// state, wet masses, and the mean powers and mass fluxes of the interval that ended at the row (moved
-// by hour_rows to the row where it starts)
+// state, wet masses, and the mean powers and mass fluxes of the interval that ended at the row
 static void deb_columns(const DebOutput *deb, ColumnSink *out)
 {
     const EnergyBudget *budget = deb->budget;
@@ -266,7 +257,7 @@ static NodeColumns node_columns(const LifeCycle *cycle)
     return columns;
 }
 
-// the water exchanged since the start (g)
+// since the start (g)
 static f64 total_g(const f64 *state, s32 index)
 {
     return state ? state[index] * 1000.0 : NAN;
@@ -281,7 +272,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     const AbsorbedRadiation *radiation = &fluxes->skin.radiation;
     calendar_columns(conditions, out);
     add_column(out, "time_s", time_s);
-    // the animal's own: a carried embryo's, not its mother's, whose body the heat budget takes
+    // a carried embryo's own, not its mother's, whose body the heat budget takes
     const bool carried = deb && carried_by_mother(deb->budget, deb->state);
     add_column(out, "standard_mass_g", carried ? deb_masses(deb->budget, deb->state).total_g : standard_mass_g);
     add_column(out, "temperature_core_C", fluxes->temperature_core_C);
@@ -291,7 +282,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "water_potential_J_kg", fluxes->water_potential_J_kg);
     add_column(out, "humidity_skin_percent", fluxes->skin.humidity_skin_percent);
     // heat (W): skin balance, Eq. 6 (radiation_absorbed + core_to_skin + water_to_skin =
-    // longwave_emitted + convection + evaporation), then the core balance, Eq. 7
+    // longwave_emitted + convection + evaporation), then core balance, Eq. 7
     add_column(out, "radiation_absorbed_W", radiation->total_W);
     add_column(out, "solar_direct_W", radiation->solar_direct_W);
     add_column(out, "solar_scattered_W", radiation->solar_scattered_W);
@@ -338,8 +329,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
     add_column(out, "soil_diffusivity_m2_s", fluxes->soil_diffusivity_m2_s);
     add_column(out, "urination_g_min", fluxes->urination_kg_s * g_per_min);
     add_column(out, "storage_g_min", fluxes->storage_kg_s * g_per_min);
-    const StateLayout totals =
-        state_layout(false, false, false, false); // the totals have the same place in every layout
+    const StateLayout totals = state_layout(false, false, false, false); // same place in every layout
     add_column(out, "evaporation_g", total_g(state, totals.evaporation));
     add_column(out, "eyes_g", total_g(state, totals.eyes));
     add_column(out, "respiration_g", total_g(state, totals.respiration));
@@ -483,7 +473,7 @@ static void add_stop_info(SimulationResult *result)
     add_info(result, "stopped_early", result->stopped_early ? "true" : "false");
     add_info(result, "stop_time_s", result->stopped_early ? number_text(result->stop_time_s).chars : "NA");
     add_info(result, "stop_reason", result->stop_reason);
-    if (result->stopped_early) // the notice every front end shows
+    if (result->stopped_early)
     {
         char notice[256];
         snprintf(notice, sizeof(notice), "the run stopped at %s at t = %.1f h%s", result->stop_reason,
@@ -540,7 +530,6 @@ static void core_from_skin_columns(const Conditions *conditions, f64 standard_ma
 
 // ---- the result as files (the command line) ----
 
-// The output CSV: numbers with 10 significant digits, NA for a missing value.
 static void write_csv(FileWriter *out, const SimulationResult *result, Arena *arena)
 {
     const u64 columns = result->column_count, rows = result_rows(result);
@@ -553,7 +542,7 @@ static void write_csv(FileWriter *out, const SimulationResult *result, Arena *ar
     const f64 *values = result->cells.numbers;
     for (u64 i = 0; i < rows; ++i)
     {
-        const TemporaryMemory row_texts = begin_temporary_memory(arena); // the texts of its cells
+        const TemporaryMemory row_texts = begin_temporary_memory(arena); // its cells' texts
         for (u64 j = 0; j < columns; ++j)
         {
             write_text(out, j ? "," : "");

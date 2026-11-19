@@ -1,23 +1,22 @@
-// CSV files: reading one (a header of names, then rows of numbers) into columns by name, and
-// writing its numbers.
+// CSV files: reading one (a header of names, then rows of numbers) into named columns, and
+// writing numbers.
 
 #ifndef ECTOPHYS_BASE_CSV_H
 #define ECTOPHYS_BASE_CSV_H
 
-// A column of numbers by name (of a CSV file, an environment table, the values given to the
-// library); names and values in the arena of the call.
+// Names and values live in the arena of the call.
 struct NamedColumn
 {
     const char *name;
-    F64List list;     // its values, one per row
-    const char *text; // of a CSV file: its first field that is not a number (its values NaN), or 0
+    F64List list;     // one value per row
+    const char *text; // CSV only: first non-numeric field (its value NaN), or 0
 };
 struct NamedColumns
 {
     NamedColumn columns[256];
     u64 count;
 };
-// the column of the name among those given (0: none)
+// 0: none
 static const NamedColumn *given_column(const NamedColumns *given, const char *name)
 {
     for (u64 i = 0; i < given->count; ++i)
@@ -29,8 +28,7 @@ static const NamedColumn *given_column(const NamedColumns *given, const char *na
     }
     return 0;
 }
-// the column of the name, added (empty) if it is not there yet (0 when there is no room; the
-// name must outlive the columns)
+// adds an empty column if the name is not there yet (0 when full); the name must outlive the columns
 static NamedColumn *named_column(NamedColumns *given, const char *name)
 {
     NamedColumn *found = (NamedColumn *)given_column(given, name);
@@ -49,14 +47,11 @@ static NamedColumn *named_column(NamedColumns *given, const char *name)
     return column;
 }
 
-// The columns of a CSV file (a header of names, then rows of numbers; NA, NaN and Inf allowed, a
-// missing trailing field NA; a column of text is kept as text, NamedColumn::text), in the arena: in one block, column
-// after column, each as long as the rows, so that the columns of a file are also its table (a column per node). The
-// file's text is read into memory of its own, given back once its numbers are read. `what` names the file in the
-// errors.
+// NA, NaN and Inf allowed; a missing trailing field is NA. The columns lie contiguously in one block,
+// so they also form the file's table. `what` names the file in errors.
 static NamedColumns read_csv_columns(const char *csv_path, const char *what, Arena *arena);
 
-// text without its quotes and its leading and trailing spaces, tabs and line ends, in place
+// removes quotes and surrounding whitespace, in place
 static void clean_csv_field(char *text)
 {
     u64 kept = 0;
@@ -82,8 +77,7 @@ static void clean_csv_field(char *text)
     text[end - first] = 0;
 }
 
-// the fields of a line, cleaned, in the arena (a line that ends with a comma ends with an empty
-// field)
+// a line that ends with a comma ends with an empty field
 static TextArray split_csv_line(const char *line, Arena *arena)
 {
     TextArray items = split_text(arena, line, ',');
@@ -102,9 +96,8 @@ static TextArray split_csv_line(const char *line, Arena *arena)
     return items;
 }
 
-// the value of the field [begin, end) of a column: a plain number read directly; anything else
-// (NA, Inf, TRUE and FALSE as R writes them, quotes, spaces) cleaned in a copy. A field that is not
-// a number is NaN and makes the column text (NamedColumn::text): only a reader that uses it fails.
+// Anything but a plain number is cleaned in a copy; a non-numeric field is NaN and marks the column
+// as text, so only a reader that uses that column fails.
 static f64 read_csv_field(const char *begin, const char *end, const char *what, NamedColumn *column, Arena *arena)
 {
     f64 value;
@@ -149,7 +142,6 @@ static f64 read_csv_field(const char *begin, const char *end, const char *what, 
     return NAN;
 }
 
-// read_csv_columns(), with the file's text in text_arena
 static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, Arena *arena, Arena *text_arena)
 {
     const char *text = 0;
@@ -181,7 +173,7 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
             return {};
         }
     }
-    // the columns in one block, each room for a row per line left
+    // one block, each column with room for a row per remaining line
     u64 line_count = 1;
     for (const char *line_end = at; (line_end = (const char *)memchr(line_end, '\n', (u64)(text_end - line_end)));
          ++line_end)
@@ -201,7 +193,7 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
         {
             --end;
         }
-        const char *visible = field; // the first character that is not whitespace
+        const char *visible = field;
         while (visible < end && is_space(*visible))
         {
             ++visible;
@@ -210,8 +202,8 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
         {
             continue;
         }
-        // fields separated by commas, read in place; missing trailing fields are NA, more fields
-        // than the header an error (a decimal comma would shift every column after it)
+        // missing trailing fields are NA; more fields than the header is an error (a decimal comma
+        // would shift every later column)
         for (u64 j = 0; j < data.count; ++j)
         {
             f64 value = NAN;
@@ -227,7 +219,7 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
             }
             append(arena, &data.columns[j].list, value);
         }
-        // (one empty field after a comma at the end of the line is none: spreadsheets write it)
+        // one empty field after a trailing comma is ignored: spreadsheets write it
         if (field < end)
         {
             fail("%s: a line with more fields than the header: %.*s", what, (s32)(end - visible), visible);
@@ -237,8 +229,7 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
             return {};
         }
     }
-    // each column as long as the rows (a last line end, a blank line, left room): moved down
-    // in order, each into the room the one before it left
+    // shrink each column to the row count (blank lines left room), moving each down in order
     const u64 row_count = data.count > 0 ? data.columns[0].list.count : 0;
     for (u64 j = 0; j < data.count; ++j)
     {
@@ -251,13 +242,13 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
 
 static NamedColumns read_csv_columns(const char *csv_path, const char *what, Arena *arena)
 {
-    Arena text_arena = {}; // the file's text, given back once its numbers are read
+    Arena text_arena = {}; // the file's text, freed once its numbers are read
     const NamedColumns data = read_csv_columns_in(csv_path, what, arena, &text_arena);
     free_arena(&text_arena);
     return data;
 }
 
-// read_csv_columns(), every column of numbers (each a value the model reads)
+// fails on any text column
 static NamedColumns read_csv_numbers(const char *csv_path, const char *what, Arena *arena)
 {
     const NamedColumns columns = read_csv_columns(csv_path, what, arena);
@@ -274,7 +265,7 @@ static NamedColumns read_csv_numbers(const char *csv_path, const char *what, Are
 
 // ---- writing ----
 
-// a number with its significant digits (as %.*g), NA for a missing value
+// as %.*g, NA for NaN
 static void write_csv_number(FileWriter *out, f64 value, s32 significant_digits)
 {
     if (isnan(value))

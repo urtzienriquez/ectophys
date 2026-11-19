@@ -3,20 +3,18 @@ static f64 emitted_longwave_W_m2(f64 emissivity, f64 temperature_C)
     return emissivity * stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(temperature_C));
 }
 
-// Brunt (1932), as Tracy used it: R_s = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)), e_a in mb, W/m2.
+// Brunt (1932), as Tracy used it: R_sky = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)), e_a in mb; W/m2.
 static f64 brunt_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa)
 {
-    // Brunt (1932): R_sky = sigma T_a^4 (0.52 + 0.065 sqrt(e_a)),  e_a in mb
     const f64 vapour_pressure_mb = vapour_pressure_Pa / 100.0;
     const f64 sky_emissivity = 0.52 + 0.065 * sqrt(vapour_pressure_mb);
     return emitted_longwave_W_m2(sky_emissivity, temperature_air_C);
 }
 
-// Brutsaert (1975) clear sky, as printed by Tracy (1982, Eq. D8), W/m2.
+// Brutsaert (1975) clear sky, as printed by Tracy (1982, Eq. D8, p. 320):
+// R_s = (0.286 p_w^0.14) sigma (t_a + T_0)^4, p_w in Pa (Tracy's Appendix A); W/m2.
 static f64 brutsaert_sky_radiation(f64 temperature_air_C, f64 vapour_pressure_Pa)
 {
-    // Brutsaert (1975), Tracy (1982, Eq. D8, p. 320): R_s = (0.286 p_w^0.14) sigma (t_a + T_0)^4,
-    // p_w in Pa (Tracy's Appendix A)
     const f64 sky_emissivity = 0.286 * pow(vapour_pressure_Pa, 0.14);
     return emitted_longwave_W_m2(sky_emissivity, temperature_air_C);
 }
@@ -40,7 +38,8 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const BodyGe
     const f64 sun_up = zenith < 90.0 ? 1.0 : 0.0;
     const f64 cos_zenith = cos(minimum(zenith, 90.0) * pi / 180.0);
 
-    // Eq. 5, direct: printed a1 A1 S; here a A_sil S f_sun (silhouette, Eq. 11)
+    // Tracy 1976 Eq. 5 (after Porter and Gates 1969), direct: printed a1 A1 S; here a A_sil S f_sun
+    // (silhouette, Eq. 11); F on every diffuse term, so a black-body enclosure balances
     result.solar_direct_W = pars->solar_absorptivity * silhouette_area(pars, geometry, orientation, zenith) * direct *
                             sun_up * sun_reaching;
     // scattered: printed a2 A2 s; here a F A_upper s f_sun
@@ -63,13 +62,14 @@ static AbsorbedRadiation absorbed_radiation(const Parameters *pars, const BodyGe
                                                                                 ? conditions->temperature_substrate_C
                                                                                 : conditions->temperature_ground_C)
                            : conditions->longwave_ground_W_m2;
-    // sky thermal: printed alpha sigma A6 R_s; here alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
+    // sky thermal: printed alpha sigma A6 R_s (sigma on a flux: a misprint); here
+    // alpha F A_upper [(1 - c) R_sky + c sigma T_a^4]
     result.longwave_sky_W = pars->longwave_absorptivity * pars->view_factor * geometry->upper_half_area_m2 *
                             ((1.0 - cover) * sky + cover * cover_radiation);
     // ground thermal: printed alpha sigma A5 R_g; here alpha F A_lower R_g
     result.longwave_ground_W = pars->longwave_absorptivity * pars->view_factor * geometry->lower_half_area_m2 * ground;
 
-    // Q_abs, the sum of the terms of Eq. 5
+    // Q_abs, Eq. 5
     result.total_W = result.solar_direct_W + result.solar_scattered_W + result.solar_reflected_W +
                      result.longwave_sky_W + result.longwave_ground_W;
     return result;

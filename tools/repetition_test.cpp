@@ -1,22 +1,7 @@
-// Repetition tests of reading an input file (a CSV file of an environment or a microclimate):
-// each way of reading it is run many times, keeping the fastest run (with the slowest and the
-// mean), until no faster run has come for some seconds. Each run is checked to have gone through
-// the whole file. Reports the time, the throughput and the page faults (the first touch of new
-// memory) of each way, side by side:
-//   read into new memory           read_entire_file() into a new arena, freed after (as a call does)
-//   read into memory used again    the same into an arena whose block is kept between runs
-//   read in pieces of N KiB        fread() through one buffer used again; nothing is kept
-//   copy in memory                 memcpy() of the file's bytes, already in memory: the limit
-//   parse into new memory          read_csv_columns() into a new arena, freed after
-//   parse into memory used again   the same into an arena whose block is kept
-//
+// Repetition tests of reading and parsing an input CSV (file cached after the first run).
 //   ./build.sh repetition && bin/repetition_test FILE [SECONDS]
-//
-// SECONDS (3): how long a way is tried without a faster run before it is done. The file is
-// read from the system's file cache after the first run: what is measured is the program's
-// side of reading, not the disk.
 
-#include "../src/model.h" // every declaration of the model (a unity build)
+#include "../src/model.h"
 
 #include <sys/resource.h>
 
@@ -27,7 +12,7 @@ static u64 clock_ns()
     return (u64)now.tv_sec * 1000000000ull + (u64)now.tv_nsec;
 }
 
-// the page faults of the process so far, minor (memory) and major (from disk)
+// minor (memory) and major (from disk)
 static u64 page_fault_count()
 {
     rusage usage = {};
@@ -35,7 +20,7 @@ static u64 page_fault_count()
     return (u64)(usage.ru_minflt + usage.ru_majflt);
 }
 
-// What one run, or the sum of several, took.
+// one run, or the sum of several
 struct RepetitionValue
 {
     u64 run_count;
@@ -51,13 +36,12 @@ enum TestMode : u32
     TestMode_error,
 };
 
-// The runs of one way of reading: the run being timed, and the fastest, slowest and total.
 struct RepetitionTester
 {
     TestMode mode;
-    u64 expected_byte_count; // every run goes through the whole file
+    u64 expected_byte_count;
     u64 try_for_ns;
-    u64 started_at_ns; // of the trial: set again by every faster run
+    u64 started_at_ns; // reset by every faster run
     u32 open_count, close_count;
     RepetitionValue this_run;
     RepetitionValue fastest, slowest, total;
@@ -98,8 +82,7 @@ static void count_bytes(RepetitionTester *tester, u64 byte_count)
     tester->this_run.byte_count += byte_count;
 }
 
-// Whether to run again: the run just made is checked and counted, and the trial ends when no
-// faster run has come for try_for_ns.
+// Checks and counts the run just made; ends when no faster run has come for try_for_ns.
 static bool is_testing(RepetitionTester *tester)
 {
     if (tester->mode != TestMode_testing)
@@ -107,7 +90,7 @@ static bool is_testing(RepetitionTester *tester)
         return false;
     }
     const u64 now = clock_ns();
-    if (tester->open_count > 0) // a run was made
+    if (tester->open_count > 0)
     {
         RepetitionValue run = tester->this_run;
         if (tester->open_count != tester->close_count)
@@ -132,7 +115,7 @@ static bool is_testing(RepetitionTester *tester)
         if (run.time_ns < tester->fastest.time_ns)
         {
             tester->fastest = run;
-            tester->started_at_ns = now; // a faster run: the full time again
+            tester->started_at_ns = now;
         }
         tester->open_count = 0;
         tester->close_count = 0;
@@ -145,7 +128,7 @@ static bool is_testing(RepetitionTester *tester)
     return tester->mode == TestMode_testing;
 }
 
-// time (ms), throughput (MB/s) and page faults of a value (a sum is divided by its runs)
+// a sum is divided by its runs
 static void print_value(const char *label, RepetitionValue value)
 {
     const f64 runs = value.run_count > 0 ? (f64)value.run_count : 1.0;
@@ -153,7 +136,7 @@ static void print_value(const char *label, RepetitionValue value)
     const f64 bytes = (f64)value.byte_count / runs;
     const f64 faults = (f64)value.page_faults / runs;
     printf("  %-8s %9.3f ms %9.1f MB/s %10.1f page faults", label, seconds * 1e3, bytes / 1e6 / seconds, faults);
-    if (faults >= 1.0) // fewer than one a run on average says nothing of their size
+    if (faults >= 1.0)
     {
         printf(" (%.1f KiB each)", bytes / faults / 1024.0);
     }
@@ -173,20 +156,18 @@ static void print_results(const char *name, const RepetitionTester *tester)
     print_value("mean", tester->total);
 }
 
-// What every way of reading is given: the file, its size, and memory kept between runs.
 struct ReadTest
 {
     const char *path;
     u64 size;
-    const char *contents; // the file, read once before the tests (for the copy)
+    const char *contents; // for the copy
     u64 contents_size;
-    u8 *copy_buffer;  // as large as the file
-    u8 *piece_buffer; // as large as the largest piece
+    u8 *copy_buffer;
+    u8 *piece_buffer;
     u64 piece_size;
-    Arena kept_arena; // its one block holds a file and its columns; rewound after each run
+    Arena kept_arena; // one block, rewound after each run
 };
 
-// a point at the start of the kept arena's block, to rewind to (the block stays)
 static TemporaryMemory start_of_kept_block(ReadTest *test)
 {
     TemporaryMemory start = {&test->kept_arena, test->kept_arena.block, 0};
@@ -312,14 +293,14 @@ int main(s32 argc, char **argv)
         fprintf(stderr, "cannot read %s\n", test.path);
         return 1;
     }
-    test.contents_size = test.size; // without a byte order mark, which read_entire_file leaves out
+    test.contents_size = test.size; // read_entire_file drops a byte order mark
     struct stat status = {};
     stat(test.path, &status);
-    test.size = (u64)status.st_size; // what a run goes through: the whole file
+    test.size = (u64)status.st_size;
     test.copy_buffer = push_array(&setup, u8, test.size);
     const u64 largest_piece = (u64)16 << 20;
     test.piece_buffer = push_array(&setup, u8, largest_piece);
-    // one block for a file and its columns (as numbers they take at most as much again)
+    // room for the file and its columns as numbers
     push_size(&test.kept_arena, 4 * test.size + ((u64)1 << 20));
     printf("%s: %.1f MB, each way tried until no faster run for %g s\n\n", test.path, (f64)test.size / 1e6, seconds);
 

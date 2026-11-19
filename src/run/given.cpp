@@ -31,13 +31,13 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     }
     EnergyBudget energy_budget = {};
     DebState state = {};
-    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &state); // &energy_budget with the DEB model
+    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &state); // null without DEB
     if (failed())
     {
         return;
     }
     Animal given_animal = {};
-    Animal *animal = 0; // &given_animal, with the weather columns
+    Animal *animal = 0; // set only with the weather columns
     BodyInputs inputs = default_body_inputs();
     if (with_fluxes)
     {
@@ -53,16 +53,16 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     }
     DebFlows deb_step = {};
     f64 interval_s = 0.0;
-    // the hour that starts at a row: its foraging (the table's) and food give the budget's rates at the row
-    // and its step to the next row; a row's DebOutput is of the hour that ended (moved by hour_rows)
+    // the foraging and food of the hour starting at a row give the budget's rates at the row and its step
+    // to the next; a row's DebOutput is of the hour that ended (moved by hour_rows)
     bool foraging = false;
     f64 food_f = 0.0;
     const MicrohabitatKind given_place = parse_place_name(pars->microhabitat).kind;
-    MicrohabitatKind kind = given_place; // of the row before (its hour's spawning place)
+    MicrohabitatKind kind = given_place; // of the previous row (its hour's spawning place)
     const DebOutput deb_output = {budget, &state, &deb_step, 0.0, false};
     const bool drinking = with_fluxes && pars->drinking != Drinking_none;
     const DrinkingOutput drank = {NAN};
-    NodeColumns nodes = {}; // the columns of the body's nodes, with the fluxes
+    NodeColumns nodes = {};
     add_node_columns(pars, &nodes);
     if (with_fluxes)
     {
@@ -100,7 +100,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
         const DebFlows rates =
             budget ? deb_flows_per_day(budget, &state, foraging_now, food_now, conditions->temperature_core_C)
                    : DebFlows{};
-        const DebOutput deb = {budget, &state, &deb_step, interval_s, foraging ? 1.0 : 0.0}; // the hour that ended
+        const DebOutput deb = {budget, &state, &deb_step, interval_s, foraging ? 1.0 : 0.0};
         if (with_fluxes)
         {
             if (budget)
@@ -113,7 +113,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
                 take_row_mass(animal, conditions->standard_mass_g, pars->standard_mass_g);
             }
             const f64 hydration = row_or_default(conditions->hydration, pars->hydration_initial);
-            // on the soil since the start of the table, as in a transient run, unless it says otherwise
+            // on the soil since the table's first row unless the row says otherwise, as in transient
             const f64 contact =
                 conditions->time_s - row_or_default(conditions->soil_contact_start_s, environment->rows[0].time_s);
             if (drinking)
@@ -122,7 +122,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
                                     is_thirsty(pars, false, hydration, conditions->temperature_core_C), false);
             }
             const ConditionsTerms terms = conditions_terms(animal, conditions, &animal->usual_posture);
-            // the shell and the limbs at their steady state with the given core (as a steady state run)
+            // shell and limbs at steady state around the given core, as in steady_state
             const Fluxes fluxes_now =
                 fluxes_nodes_steady(animal, &inputs, conditions, &terms, contact, conditions->temperature_core_C,
                                     hydration * animal->standard_mass_kg, &animal->usual_posture, true);

@@ -10,9 +10,8 @@
 static f64 metabolism_without_budget(const Parameters *pars, Metabolism metabolism, f64 temperature_core_C,
                                      f64 body_mass_g);
 
-// Oxygen demand -> air flow; inhaled at ambient humidity, exhaled saturated. Heat: latent heat
-// minus the sensible warming of inhaled air. respiratory_quotient: mol CO2 / mol O2. None
-// below the water surface.
+// Oxygen demand -> air flow, inhaled at ambient humidity, exhaled saturated. respiratory_quotient:
+// mol CO2 / mol O2. None below the water surface.
 struct Respiration
 {
     f64 water_kg_s; // m_o

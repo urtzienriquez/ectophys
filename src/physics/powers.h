@@ -14,7 +14,6 @@ static f64 fourth_power(f64 x)
     return squared * squared;
 }
 
-// x^(3/2)
 static f64 three_halves_power(f64 x)
 {
     return x * sqrt(x);

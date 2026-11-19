@@ -1,8 +1,6 @@
 #!/bin/sh
-# Every test, the same on a computer and in the continuous integration (Linux, macOS, Windows):
+# Every test, locally and in CI (Linux, macOS, Windows); stops at the first failure:
 #   sh tests/run_all.sh
-# Builds the program and the library, then runs the C library's test (with the sanitizers, but
-# on Windows), the R tests and Julia's test of the library. Stops at the first that fails.
 set -e
 cd "$(dirname "$0")/.."
 section() { printf '\n== %s\n' "$1"; }

@@ -1,18 +1,6 @@
-// An arena: memory given out in pieces from blocks taken with malloc, given back all together.
-// Whoever makes an arena frees it once, at the end of what it is for (a call, a run). Memory for
-// a while is temporary memory:
-//
-//   Arena arena = {};                                  // no block until the first push
-//   TemporaryMemory temporary = begin_temporary_memory(&arena);
-//   f64 *values = push_array(&arena, f64, n);
-//   ...
-//   end_temporary_memory(temporary);
-//   free_arena(&arena);
-//
-// Pieces never move: a pointer is valid until its temporary memory ends or the arena is freed.
-// An arena is not copied (the copy would share its blocks). With the address sanitizer
-// (./build.sh debug) the memory between pieces, given back or not yet given is poisoned, so a
-// read past a piece or into memory given back is reported.
+// Arenas: memory handed out in pieces from malloc'd blocks, freed all together by the owner, with
+// temporary memory for short-lived pieces. Pieces never move; do not copy an arena (the copy would
+// share its blocks). Under the address sanitizer unused memory is poisoned.
 
 #ifndef ECTOPHYS_BASE_ARENA_H
 #define ECTOPHYS_BASE_ARENA_H
@@ -28,17 +16,17 @@ const u64 arena_gap = 16; // poisoned bytes after each piece
 const u64 arena_gap = 0;
 #endif
 
-// a block: this header, then its memory
+// header, followed by the block's memory
 struct ArenaBlock
 {
     ArenaBlock *previous;
-    u64 size; // of the memory after the header
+    u64 size; // bytes after the header
 };
 
 struct Arena
 {
-    ArenaBlock *block; // the last block taken (0: none yet)
-    u64 used;          // of the last block
+    ArenaBlock *block; // last block taken (0: none yet)
+    u64 used;          // bytes used in the last block
 };
 
 struct TemporaryMemory
@@ -48,9 +36,9 @@ struct TemporaryMemory
     u64 used;
 };
 
-// pieces start at multiples of 16 bytes, enough for any type of the model
+// enough for any type of the model
 const u64 arena_alignment = 16;
-// a new block is at least 1 MiB (a run's arrays fit in a few)
+// minimum block size (a run's arrays fit in a few)
 const u64 arena_block_size = (u64)1 << 20;
 
 static u8 *block_memory(ArenaBlock *block)
@@ -58,7 +46,7 @@ static u8 *block_memory(ArenaBlock *block)
     return (u8 *)block + sizeof(ArenaBlock);
 }
 
-// size bytes from the arena, aligned (a new block when the last one has no room)
+// takes a new block when the last one has no room
 static void *push_size(Arena *arena, u64 size)
 {
     if (arena->block)
@@ -76,7 +64,7 @@ static void *push_size(Arena *arena, u64 size)
     ArenaBlock *block = (ArenaBlock *)malloc(sizeof(ArenaBlock) + block_size);
     if (!block)
     {
-        abort(); // out of memory: nothing the model can do
+        abort(); // out of memory
     }
     block->previous = arena->block;
     block->size = block_size;
@@ -96,7 +84,7 @@ static TemporaryMemory begin_temporary_memory(Arena *arena)
     return temporary;
 }
 
-// gives back what was pushed since begin_temporary_memory(), blocks taken since included
+// frees what was pushed since begin_temporary_memory(), including blocks taken since
 static void end_temporary_memory(TemporaryMemory temporary)
 {
     Arena *arena = temporary.arena;
@@ -113,9 +101,8 @@ static void end_temporary_memory(TemporaryMemory temporary)
     }
 }
 
-// A list of numbers that grows in an arena: when it is full, its values move to an array twice
-// as long (the old one stays in the arena, unused, until the arena is freed). No temporary
-// memory may be taken in that arena while the list grows (its end would free the new array).
+// A list that grows in an arena by doubling (the old array stays unused until the arena is freed).
+// No temporary memory may be taken in that arena while the list grows (its end would free the new array).
 struct F64List
 {
     f64 *numbers;
@@ -132,14 +119,13 @@ static void append(Arena *arena, F64List *list, f64 value)
         {
             memcpy(numbers, list->numbers, list->count * sizeof(f64));
         }
-        poison_memory(list->numbers, list->capacity * sizeof(f64)); // the old array, unused
+        poison_memory(list->numbers, list->capacity * sizeof(f64));
         list->numbers = numbers;
         list->capacity = capacity;
     }
     list->numbers[list->count++] = value;
 }
 
-// count values copied into the arena
 inline F64Array copy_numbers(Arena *arena, const f64 *values, u64 count)
 {
     f64 *copy = push_array(arena, f64, count);

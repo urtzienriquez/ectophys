@@ -1,6 +1,5 @@
-// Scaled RMS error norm (infinite if not finite), Hairer, Norsett and Wanner (1993) Eq. II.4.11:
-//   err = sqrt( (1/n) sum_i (e_i / sc_i)^2 ),  sc_i = atol_i + rtol_i max(|y_i|, |y_new,i|)
-// accepted when err <= 1
+// Hairer, Norsett and Wanner 1993 Eq. II.4.11, accepted when <= 1:
+// err = sqrt((1/n) sum_i (e_i / sc_i)^2), sc_i = atol_i + rtol_i max(|y_i|, |y_new,i|)
 static f64 error_norm(const f64 *error, const f64 *y, const f64 *y_new, u64 n, const SolverOptions *options)
 {
     f64 sum = 0.0;
@@ -22,15 +21,13 @@ const f64 rodas_error_exponent = 1.0 / 4.0;
 // finite-difference increment for J: 1e-6 max(|y_j|, atol_j / rtol_j)
 const f64 rodas_state_difference = 1.0e-6;
 
-// automatic: stiffness h |lambda|, lambda the fastest rate of the system. Explicit steps are
-// stable while h |lambda| < 3.3 (Dormand-Prince, Hairer and Wanner 1996, Sec. IV.2).
-// To Rosenbrock above 3, short of the boundary (tested every 15 steps); a switch back within 30 steps doubles
-// the wait (up to 960), one that pays resets it.
+// automatic: Dormand-Prince is stable while h |lambda| < 3.3 (Hairer and Wanner 1996, Sec. IV.2).
+// To Rosenbrock above 3; a switch back within 30 steps doubles the wait between tests.
 const f64 to_implicit_above = 3.0;
 const s32 first_explicit_steps_between_tests = 15;
 const s32 max_explicit_steps_between_tests = 960;
 // To Dormand-Prince when explicit steps would be cheaper for 15 steps in a row: Rosenbrock costs
-// 6 + m + 1 evaluations (m columns of J, df/dt), so when h |lambda| < 3.3 (6 + m + 1) / 6
+// 6 + m + 1 evaluations (m columns of J, df/dt), so when h |lambda| < 3.3 (6 + m + 1) / 6.
 const f64 stability_boundary = 3.3;
 const s32 implicit_steps_to_switch = 15;
 
@@ -40,7 +37,6 @@ static void evaluate(OdeIntegrator *integrator, f64 t, const f64 *y, f64 *rates)
     integrator->derivatives(integrator->data, t, y, rates);
 }
 
-// rosenbrock: J at the base point
 static void compute_jacobian(OdeIntegrator *integrator)
 {
     TimeBlock("rosenbrock jacobian");
@@ -64,15 +60,10 @@ static void compute_jacobian(OdeIntegrator *integrator)
     }
 }
 
-// rosenbrock: df/dt at the base point
 static void time_rate_for(OdeIntegrator *integrator, f64 h)
 {
-    // df/dt at the base point, a forward difference as RODAS (Hairer and Wanner), whose delta =
-    // sqrt(u max(1e-5, |t|)) assumes rates exact to the unit roundoff u. The rates carry the error of
-    // the skin temperature solved in them (1e-9 C, skin_balance.cpp), up to about 1e-6 of a rate near
-    // equilibrium: delta = sqrt(1e-6) h, so that it does not swamp the difference. (The mean slope
-    // over the step, once taken for rates not smooth in time, such as soil uptake's sqrt(t), costs
-    // the method two orders.)
+    // delta = sqrt(1e-6) h, not RODAS's sqrt(u max(1e-5, |t|)): the rates carry the skin temperature
+    // solver's error, about 1e-6 of a rate near equilibrium.
     const f64 t = integrator->base_time;
     const f64 rate_accuracy = 1.0e-6;
     const f64 delta = sqrt(rate_accuracy) * h;
@@ -94,11 +85,10 @@ static f64 vector_length(const f64 *x, u64 n)
     return sqrt(sum);
 }
 
-// automatic: an estimate of the largest |eigenvalue| of J (power iteration)
 static f64 fastest_rate(OdeIntegrator *integrator)
 {
-    // largest |eigenvalue| of J by power iteration (Golub and Van Loan 2013, Sec. 7.3.1),
-    // v <- J v / ||J v||, in states scaled by sc_i = atol_i + rtol_i |y_i| so v = (1, ..., 1) weighs them alike
+    // largest |eigenvalue| of J by power iteration (Golub and Van Loan 2013, Sec. 7.3.1), states
+    // scaled by sc_i = atol_i + rtol_i |y_i|
     const u64 m = integrator->coupled_count;
     f64 scale[max_ode_states], v[max_ode_states], w[max_ode_states];
     for (u64 c = 0; c < m; ++c)
@@ -146,7 +136,7 @@ static void switch_method(OdeIntegrator *integrator, IntegrationMethod method)
     integrator->needs_start = true;
 }
 
-// automatic: the method of the next steps, from h |lambda|
+// automatic: method of the next steps, from h |lambda|
 static void choose_method(OdeIntegrator *integrator, f64 stiffness)
 {
     if (integrator->method == IntegrationMethod_dormand_prince)
@@ -192,14 +182,13 @@ static void start_at_base(OdeIntegrator *integrator, f64 h)
         }
     }
     time_rate_for(integrator, h);
-    integrator->step_factorised = 0.0; // must be factorised again
+    integrator->step_factorised = 0.0;
 }
 
 static f64 attempt_dormand_prince(OdeIntegrator *integrator, f64 h)
 {
-    // Dormand-Prince 5(4) (Dormand and Prince 1980; Hairer et al. 1993 Table II.5.2):
-    // k_j = f(t + c_j h, y + h sum_l a_jl k_l); y_new = y + h sum_j b_j k_j (b_j = a7j: k7 is the
-    // next k1); e = h sum_j (b_j - b*_j) k_j
+    // Dormand-Prince 5(4) (Dormand and Prince 1980; Hairer et al. 1993 Table II.5.2): b_j = a7j,
+    // so k7 is the next k1; e = h sum_j (b_j - b*_j) k_j
     const f64 c2 = 1.0 / 5.0, c3 = 3.0 / 10.0, c4 = 4.0 / 5.0, c5 = 8.0 / 9.0;
     const f64 a21 = 1.0 / 5.0;
     const f64 a31 = 3.0 / 40.0, a32 = 9.0 / 40.0;
@@ -284,10 +273,8 @@ static void solve_stage(OdeIntegrator *integrator, f64 *k, f64 *coupled_k, f64 g
 
 static f64 attempt_rosenbrock(OdeIntegrator *integrator, f64 h)
 {
-    // Rodas4 (Hairer and Wanner 1996, Sec. IV.7; code RODAS, method 1), in the form of the code:
-    //   E = I / (gamma h) - J,  E k_i = f(t + c_i h, Y_i) + h d_i df/dt + sum_{j<i} (C_ij / h) k_j,
-    //   Y_i = y + sum_{j<i} a_ij k_j,  Y_6 = Y_5 + k5,  y_new = Y_6 + k6 (stiffly accurate; k6 is
-    //   the error estimate)
+    // Rodas4 (Hairer and Wanner 1996, Sec. IV.7, RODAS method 1): E = I / (gamma h) - J,
+    // E k_i = f(t + c_i h, Y_i) + h d_i df/dt + sum_{j<i} (C_ij / h) k_j; k6 is the error estimate
     const f64 gamma = 0.25;
     const f64 c2 = 0.386, c3 = 0.21, c4 = 0.63;
     const f64 d1 = 0.25, d2 = -0.1043, d3 = 0.1035, d4 = -0.3620000000000023e-01;
@@ -398,7 +385,7 @@ static OdeIntegrator make_ode_integrator(DerivativeFunction *derivatives, StopFu
                                          const f64 *initial_state, u64 state_count, f64 start_time,
                                          const SolverOptions *options)
 {
-    // the callers' layouts (a run's state, the energy budget's) are within these by construction
+    // the callers' state layouts fit by construction
     assert(state_count <= max_ode_states && options->coupled_state_count <= state_count);
     OdeIntegrator integrator = {};
     integrator.new_state = true;
@@ -456,8 +443,8 @@ static void set_state(OdeIntegrator *integrator, const f64 *state)
     derivatives_changed(integrator);
 }
 
-// A trial step: its error norm, infinite when its derivatives cannot be evaluated (an unphysical
-// state of a too long step), the message kept in last_failure (sizeof(global_error.message)).
+// Returns the error norm, infinite when the derivatives fail (an unphysical state from a too long
+// step); the message is kept in last_failure (sizeof(global_error.message)).
 static f64 attempt_step(OdeIntegrator *integrator, f64 step_size, char *last_failure)
 {
     const f64 norm = integrator->method == IntegrationMethod_rosenbrock ? attempt_rosenbrock(integrator, step_size)
@@ -470,8 +457,8 @@ static f64 attempt_step(OdeIntegrator *integrator, f64 step_size, char *last_fai
     return INFINITY;
 }
 
-// A rejected step: the next one shorter, h_new = h max(0.2, 0.9 err^(-1/q)), q the order of the
-// error estimate; false (an error) when it falls below the minimum step.
+// h_new = h max(0.2, 0.9 err^(-1/q)), q the order of the error estimate; false (an error) below the
+// minimum step.
 static bool reject_step(OdeIntegrator *integrator, f64 step_size, f64 norm, f64 exponent, const char *during,
                         const char *last_failure)
 {
@@ -487,7 +474,6 @@ static bool reject_step(OdeIntegrator *integrator, f64 step_size, f64 norm, f64 
     return false;
 }
 
-// The stop event at the end of a step of step_size, in state: the integration stops there.
 static IntegrationOutcome take_event(OdeIntegrator *integrator, f64 step_size, const f64 *state)
 {
     integrator->time += step_size;
@@ -498,7 +484,7 @@ static IntegrationOutcome take_event(OdeIntegrator *integrator, f64 step_size, c
 static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
 {
     TimeBlock("ode solver");
-    if (failed()) // an error before the call is not that of a trial step (taken below)
+    if (failed()) // an earlier error, not a trial step's (those are taken below)
     {
         return {};
     }
@@ -522,7 +508,7 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
     }
     f64 *h = &integrator->step;
     bool first_attempt = true;                            // first step after a target
-    char last_failure[sizeof(global_error.message)] = {}; // of a trial step whose derivatives failed
+    char last_failure[sizeof(global_error.message)] = {}; // from a trial step whose derivatives failed
     while (target_time - integrator->time > integrator->options.time_tolerance_s)
     {
         if (++integrator->accepted_steps + integrator->rejected_steps > integrator->options.max_step_count)
@@ -554,8 +540,8 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
         const f64 norm = attempt_step(integrator, step_size, last_failure);
         if (!(norm <= 1.0))
         {
-            // a step past the stop event whose whole change is within the tolerance: the event, there (rates
-            // that switch at the event spoil the error estimate of every step across it, however short)
+            // a step past the stop event whose whole change is within tolerance is taken as the event
+            // (rates that switch at the event spoil the error estimate of every step across it)
             if (isfinite(norm) && integrator->stop_condition(integrator->data, integrator->trial) < 0.0)
             {
                 for (u64 i = 0; i < integrator->state_count; ++i)
@@ -595,8 +581,8 @@ static IntegrationOutcome advance_to(OdeIntegrator *integrator, f64 target_time)
                     trial_size = 0.5 * (low + high);
                 }
                 const f64 trial_norm = attempt_step(integrator, trial_size, last_failure);
-                // a trial step failing the error control (explicit through a stiff stretch) is not a state of
-                // the body: reject the step and take it shorter
+                // a trial step failing the error control (explicit through a stiff stretch) is not a valid
+                // state: reject the step and take it shorter
                 if (!(trial_norm <= 1.0))
                 {
                     inaccurate = trial_norm;

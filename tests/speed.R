@@ -1,14 +1,6 @@
-# How long year-long runs take, to check the speeds quoted in the documents:
-#   Rscript tests/speed.R                the runs with the default solver (automatic)
-#   Rscript tests/speed.R solvers        every run with each solver
-# (hydration_max, the largest hydration of the year, is at most 1 in a correct run)
-#   Rscript tests/speed.R accuracy       also the error of each run against one with
-#                                        tolerances a million times tighter (with behaviour,
-#                                        the largest is an hour whose choice of place went
-#                                        the other way; the mean is the integration error)
-# A typical year at Madison, Wisconsin (NicheMapR's micro_global, hourly, the shade run up
-# to 90%), every run with on_lethal_dehydration = "rehydrate". Each time is the best of
-# three runs. The times depend on the machine; the steps and evaluations do not.
+# Times year-long runs at Madison to check the speeds quoted in the documents (best of three).
+#   Rscript tests/speed.R [solvers | accuracy]   accuracy: error against tolerances 1e6 tighter
+# hydration_max is at most 1 in a correct run.
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
 source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
@@ -16,19 +8,18 @@ suppressPackageStartupMessages(library(NicheMapR))
 options(width = 200)
 what <- commandArgs(trailingOnly = TRUE)
 
-# the microclimate: that of the guide if it has been made, else made now (a few seconds)
+# reuse the guide's microclimate if it exists
 guide_micro <- file.path(test_dir, "..", "..", "paper", "docs", "guide", "cache", "madison.rds")
 micro <- if (file.exists(guide_micro)) readRDS(guide_micro) else
   micro_global(loc = c(-89.40, 43.07), timeinterval = 365, nyears = 1, runmoist = 1,
                runshade = 1, minshade = 0, maxshade = 90)
 site <- model_environment(micro)
-# the pond: a run of aquaclim on the same microclimate (~/Documents/GitHub/aquaclim, or the
-# folder in AQUACLIM_DIR), 1 m deep at the rim
+# pond 1 m deep at the rim, from aquaclim (~/Documents/GitHub/aquaclim, or AQUACLIM_DIR)
 source(file.path(Sys.getenv("AQUACLIM_DIR", path.expand("~/Documents/GitHub/aquaclim")), "R", "aquaclim.R"))
 pond <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(depth_max_m = 1, area_m2 = 100,
                                           light_attenuation_per_m = 3), aqua_settings()))
 
-# the runs: an environment, an animal and the settings that differ from rehydrate
+# each run: environment, parameters, and optional settings beyond rehydrate
 rehydrate <- model_settings(on_lethal_dehydration = "rehydrate")
 shade <- list(shade_percent = 50)
 lizard_20g <- model_parameters("lizard", shade, standard_mass_g = 20)
@@ -66,7 +57,6 @@ runs <- list(
                                        list(regulation = "temperature",
                                             mode = "steady_state")))
 
-# one run: the best time of three, what the integrator did, and the run itself
 time_run <- function(run, ...) {
   settings <- model_settings(rehydrate, if (length(run) > 2) run[[3]] else list(), ...)
   seconds <- numeric(3)
@@ -89,7 +79,6 @@ for (name in names(runs)) {
     timed <- time_run(runs[[name]], solver = solver)
     row <- cbind(run = name, solver = if (steady) "(steady state)" else solver, timed$row)
     if ("accuracy" %in% what && !steady) {
-      # the largest and the mean difference of the core temperature over the year
       tight <- time_run(runs[[name]], solver = "dormand_prince", solver_tolerance = 1e-9,
                         solver_tolerance_C = 1e-9)
       difference <- abs(timed$out$temperature_core_C - tight$out$temperature_core_C)

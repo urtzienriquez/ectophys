@@ -1,8 +1,5 @@
-// A profiler of blocks: TimeBlock("name") at the start of a block; print_profile() reports for
-// each name the time with and without the blocks inside it, and the hit count.
-//
-// Only with ECTOPHYS_PROFILER=1 (./build.sh profiler); otherwise every macro is empty. Needs one
-// translation unit (src/model.cpp): __COUNTER__ numbers the blocks of one unit.
+// Block profiler: TimeBlock("name") times a block, print_profile() reports per name. Only with
+// ECTOPHYS_PROFILER=1; needs a single translation unit, since __COUNTER__ numbers blocks per unit.
 
 #ifndef ECTOPHYS_BASE_PROFILER_H
 #define ECTOPHYS_BASE_PROFILER_H
@@ -17,7 +14,6 @@
 #include <x86intrin.h>
 #endif
 
-// the monotonic clock of the system, in nanoseconds
 static u64 read_clock_ns()
 {
     timespec now = {};
@@ -25,8 +21,7 @@ static u64 read_clock_ns()
     return (u64)now.tv_sec * 1000000000ull + (u64)now.tv_nsec;
 }
 
-// the time stamp counter on x86 (a few cycles to read); elsewhere (e.g. the ARM of a Mac)
-// the monotonic clock
+// time stamp counter on x86 (cheap to read); the monotonic clock elsewhere (e.g. ARM Macs)
 static u64 read_profile_timer()
 {
 #if defined(__x86_64__)
@@ -38,12 +33,12 @@ static u64 read_profile_timer()
 
 struct ProfileAnchor
 {
-    u64 elapsed_exclusive; // without the blocks inside it
-    u64 elapsed_inclusive; // with them
+    u64 elapsed_exclusive; // without nested blocks
+    u64 elapsed_inclusive; // with nested blocks
     u64 hit_count;
     const char *label;
 };
-// slot 0 is the program outside any block
+// slot 0: time outside any block
 static ProfileAnchor profile_anchors[64];
 static u32 profile_parent;
 static u64 profile_start = read_profile_timer();
@@ -68,7 +63,7 @@ struct ProfileBlock
         ProfileAnchor *anchor = profile_anchors + anchor_index;
         parent->elapsed_exclusive -= elapsed;
         anchor->elapsed_exclusive += elapsed;
-        // a block inside itself (recursion) counts once, at its outermost entry
+        // recursion counts once, at the outermost entry
         anchor->elapsed_inclusive = old_elapsed_inclusive + elapsed;
         ++anchor->hit_count;
         anchor->label = label;
@@ -81,7 +76,7 @@ struct ProfileBlock
     u32 anchor_index;
 };
 
-// ticks of read_profile_timer() per second, measured against the monotonic clock over 100 ms
+// ticks per second, measured against the monotonic clock over 100 ms
 static f64 profile_timer_frequency()
 {
 #if defined(__x86_64__)
@@ -124,7 +119,7 @@ inline void print_profile()
 #define ECTOPHYS_NAME_CONCAT2(A, B) A##B
 #define ECTOPHYS_NAME_CONCAT(A, B) ECTOPHYS_NAME_CONCAT2(A, B)
 #define TimeBlock(name) ::ProfileBlock ECTOPHYS_NAME_CONCAT(profile_block_, __LINE__)(name, __COUNTER__ + 1)
-// at the end of the translation unit: every block has a slot
+// at the end of the translation unit: checks every block has a slot
 #define ProfilerEndOfCompilationUnit                                                                                   \
     static_assert(__COUNTER__ < array_count(::profile_anchors), "more profiled blocks than slots in profile_anchors")
 

@@ -1,7 +1,5 @@
-// The decision of an hour, shared by the rule sets: the hour's state and its targets, the options
-// as choices (the surface, a refuge, the water), their prediction and comparison, and the words
-// of an explanation; decide_choice() hands the hour to the threshold rules (thresholds.cpp) or
-// the target-range rules (target_range.cpp).
+// An hour's decision, shared by the rule sets: state and targets, prediction and comparison of
+// options, and the explanation. decide_choice() hands over to thresholds.cpp or target_range.cpp.
 
 static Choice surface_choice(f64 shade_percent, const Posture *posture)
 {
@@ -14,7 +12,6 @@ static Choice surface_choice(f64 shade_percent, const Posture *posture)
 
 static bool is_available(Decision *decision, const HourState *hour_state, const Choice *choice)
 {
-    // the ice closes the pond both ways: into it, and out of it
     if (blocked_by_ice(decision->animal, decision->habitat->microclimate, hour_state->hour, &hour_state->current,
                        choice))
     {
@@ -24,7 +21,6 @@ static bool is_available(Decision *decision, const HourState *hour_state, const 
            pond_has_water(decision->habitat->microclimate, hour_state->hour);
 }
 
-// an option predicted, in the explanation (when explaining), with the step that tried it
 static void record_option(Decision *decision, const PredictedChoice *option)
 {
     if (!is_explaining(decision))
@@ -38,8 +34,8 @@ static void record_option(Decision *decision, const PredictedChoice *option)
     }
 }
 
-// The time on the soil of a place, elapsed_s into the hour: on the soil of the current place, its time
-// there so far; on another, a new contact; infinite (at equilibrium) in a steady-state run
+// On the current place's soil, its time there so far; on another, a new contact; infinite in a
+// steady-state run.
 static f64 soil_contact_of(const HourState *hour_state, const Choice *choice, f64 elapsed_s)
 {
     if (isinf(hour_state->time_since_contact_s))
@@ -58,21 +54,17 @@ static PredictedChoice predict_option(Decision *decision, const HourState *hour_
     const f64 dt = hour_state->duration_s;
     const Conditions conditions =
         conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
-    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // the hour's middle
-    // Eq. 7 linearised at T, dT/dt = (T_ss - T) / tau:
-    //   T_ss = T + tau dT/dt,  T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau)
-    //   T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau))
-    // a refill after the choice (drinking = refill) of the water there, a (W - m)
+    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // mid-hour
+    // Tracy 1976, Eq. 7 linearised at T: T_ss = T + tau dT/dt, T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau),
+    // T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau)). drinking = refill: refilled by a (W - m)
     const f64 standard_mass_kg = decision->animal->standard_mass_kg;
     const f64 body_mass_kg = inputs->refilling && conditions.drinking_water_available > 0.0
                                  ? hour_state->body_mass_kg + refill_kg(conditions.drinking_water_available,
                                                                         standard_mass_kg, hour_state->body_mass_kg)
                                  : hour_state->body_mass_kg;
     const ConditionsTerms terms = conditions_terms(decision->animal, &conditions, &choice->posture);
-    // the shell and the limbs at their steady state for the core: tau takes them as conductances in
-    // series without heat capacity, so the rate takes their flows as those of that state (taken at
-    // their temperatures of the moment, the rate and tau would not belong together: limbs far from it
-    // send the target far beyond any temperature of the place)
+    // shell and limbs at their steady state for the core: tau treats them as series conductances
+    // without heat capacity, so the rate must too
     const Fluxes now = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact,
                                            hour_state->temperature_core_C, body_mass_kg, &choice->posture, true);
     const f64 tau = now.time_constant_s;
@@ -94,9 +86,8 @@ static PredictedChoice predict_option(Decision *decision, const HourState *hour_
     option.choice = *choice;
     option.temperature_predicted_C = end_temperature;
     option.temperature_steady_C = steady_temperature;
-    // at most full: the run holds the body at m = W (urination)
+    // at most full: the run holds m = W (urination)
     option.hydration_predicted = minimum((body_mass_kg + mean.storage_kg_s * dt) / standard_mass_kg, 1.0);
-    // zero when the regulation is off
     option.temperature_shortfall_C = decision->rules->thermoregulation
                                          ? maximum(maximum(decision->rules->target_low_C - end_temperature, 0.0),
                                                    end_temperature - decision->rules->target_high_C)
@@ -173,7 +164,7 @@ static LongText describe_period(Decision *decision, u64 hour)
 static bool is_better(Decision *decision, const PredictedChoice *a, const PredictedChoice *b)
 {
     const bool hydration_first = decision->animal->parameters.regulation_priority == RegulationPriority_hydration;
-    // the shortfall of the need with priority, then of the other
+    // the need with priority first, then the other
     const f64 first_tie = hydration_first ? hydric_tie : thermal_tie_C;
     const f64 second_tie = hydration_first ? thermal_tie_C : hydric_tie;
     const f64 a_first = hydration_first ? a->hydration_shortfall : a->temperature_shortfall_C;
@@ -187,7 +178,7 @@ static bool is_better(Decision *decision, const PredictedChoice *a, const Predic
     return a_second < b_second - second_tie;
 }
 
-// the option of a choice predicted before in the search, or 0
+// or 0
 static const PredictedChoice *predicted_before(const OptionSearch *search, const Choice *choice)
 {
     for (u64 i = 0; i < search->predicted_count; ++i)
@@ -207,9 +198,9 @@ static bool consider_choice(Decision *decision, OptionSearch *search, const Hour
     PredictedChoice option;
     if (before)
     {
-        // counted and explained as a prediction: the same as predicting it again
+        // counted and explained as if predicted again
         option = *before;
-        option.choice = *choice; // as asked (a retreat's shade, which does not count, may differ)
+        option.choice = *choice; // a retreat's shade, which does not count, may differ
         ++decision->memory->prediction_count;
         record_option(decision, &option);
     }
@@ -279,7 +270,7 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     hour_state.temperature_core_C = temperature_core_C;
     hour_state.body_mass_kg = body_mass_kg;
     hour_state.hydration = body_mass_kg / decision->animal->standard_mass_kg;
-    // hysteresis: theta_resume from when theta falls below theta_min until it is back there
+    // hysteresis: target theta_resume from when theta falls below theta_min until it is back there
     if (hour_state.hydration < decision->animal->parameters.hydration_voluntary_min)
     {
         decision->memory->recovering = true;

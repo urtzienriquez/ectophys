@@ -1,25 +1,8 @@
-// ectophys: the water and energy model of Tracy (1976) for a terrestrial amphibian, with
-// formulations of NicheMapR's ectotherm model (Kearney and Porter 2020) and the sources it cites;
-// other shapes and formulations, chosen by the parameters, simulate frogs, newts and lizards.
-//
-// Usage (the full text: ectophys with no arguments; docs/reference.md):
-//   ectophys PARAMETER_FILE ENVIRONMENT OUTPUT_CSV [SETTINGS_FILE] [key=value ...]   a run
-//   ectophys CALCULATION PARAMETER_FILE ENVIRONMENT OUTPUT_CSV [SETTINGS_FILE] [key=value ...]
-//     geometry (ENVIRONMENT '-': the mass of the parameters), core_from_skin, deb, place, explain
-//   ectophys batch BATCH_FILE [threads=N]   a call per line, on N threads
-//   ectophys --defaults                     every parameter, setting and condition, with its default
-//
-// PARAMETER_FILE: "key = value" lines ("-" = built-in Rana pipiens defaults), or a life cycle file
-// (sections [stage ...] and [period ...]). ENVIRONMENT: an environment table (CSV), or a
-// microclimate folder written by write_model_input() in R or Julia (environment/
-// microclimate_input.h), whose environment.txt is read after the parameters; from a
-// microclimate the animal has its places, behaviour and pond. key=value: any value, for every
-// stage and period (now.<name> for the moment of explain). OUTPUT_CSV.info records the
-// parameters of the first stage and how the run ended.
+// ectophys: the command line front end of the amphibian heat and water model (Tracy 1976).
+// Run with no arguments for the usage; docs/reference.md documents it.
 
-#include "../model.cpp" // the whole model (a unity build)
+#include "../model.cpp" // unity build
 
-// prints the error of the call and gives the exit status of a failed call
 static s32 exit_with_error()
 {
     char message[sizeof(global_error.message)];
@@ -30,14 +13,13 @@ static s32 exit_with_error()
 
 // ---- a call: its files read, its calculation made and its result written ----
 
-// The calculations of a call: a run (named by nothing), or one named first.
+// A run is named by nothing; any other calculation is named first.
 #define CALCULATION_VALUES(X)                                                                                          \
     X(Calculation, run)                                                                                                \
     X(Calculation, geometry)                                                                                           \
     X(Calculation, core_from_skin) X(Calculation, deb) X(Calculation, place) X(Calculation, explain)
 KEYWORD_FAMILY(Calculation, CALCULATION_VALUES)
 
-// the calculation a call names first (a run when it names none)
 static Calculation named_calculation(const char *name)
 {
     for (u64 i = Calculation_run + 1; i < Calculation_count; ++i)
@@ -50,7 +32,7 @@ static Calculation named_calculation(const char *name)
     return Calculation_run;
 }
 
-// the calculation of a call; false on an error
+// false on an error
 static bool run_call(s32 argc, const char *const *argv, Arena *arena)
 {
     const Calculation calculation = argc > 0 ? named_calculation(argv[0]) : Calculation_run;
@@ -62,7 +44,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     }
     const char *environment_path = argv[first + 1];
     const char *output_path = argv[first + 2];
-    // a parameter file, or a life cycle file (animal/life_cycle.h); '-' (no file): the built-in animal
+    // '-': the built-in animal
     const LifeCycleFile file = same_text(argv[first], "-") ? LifeCycleFile{} : read_life_cycle_file(argv[first], arena);
     LifeCycle cycle = failed() ? LifeCycle{} : life_cycle_of_file(&file, argv[first], arena);
     const bool from_microclimate = !same_text(environment_path, "-") && is_microclimate_folder(environment_path, arena);
@@ -80,8 +62,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     }
     if (from_microclimate)
     {
-        // its environment conditions (the latitude, ...) for every set, when the folder has them
-        // (optional, as in R and Julia)
+        // optional, as in R and Julia
         const char *conditions_path = path_in_folder(environment_path, folder_conditions_file, arena);
         if (can_open_file(conditions_path))
         {
@@ -104,7 +85,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
             return false;
         }
         const char *key = copy_part(arena, argument, (u64)(equals - argument));
-        if (strncmp(key, "now.", 4) == 0) // the moment of an explained decision
+        if (strncmp(key, "now.", 4) == 0)
         {
             if (calculation != Calculation_explain)
             {
@@ -120,8 +101,8 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     {
         return false;
     }
-    const Parameters *pars = &cycle.stages[0]; // the animal of a calculation other than a run
-    // the environment: a table's columns or a microclimate folder's values ('-': none, geometry)
+    const Parameters *pars = &cycle.stages[0]; // for calculations other than a run
+    // '-': none (geometry)
     const bool from_table = !from_microclimate && !same_text(environment_path, "-");
     const NamedColumns columns = from_table ? read_csv_columns(environment_path, "environment", arena) : NamedColumns{};
     const ClimateValues values =
@@ -136,7 +117,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
     {
         case Calculation_geometry:
         {
-            // the masses of a table's rows (none, or '-': the parameters'; R and Julia give numbers)
+            // no table: the parameters' mass
             const EnvironmentTable table =
                 from_table ? environment_table(&columns, false, false, arena) : EnvironmentTable{};
             const F64Array masses =
@@ -181,7 +162,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         return false;
     }
     write_result_files(output_path, pars, &result, arena);
-    const char *notice = info_value(&result, "stop_notice"); // a run stopped early says so
+    const char *notice = info_value(&result, "stop_notice");
     if (notice && !failed())
     {
         fprintf(stderr, "ectophys: %s: %s\n", output_path, notice);
@@ -194,10 +175,10 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
 struct BatchCalls
 {
     const char *path;
-    ContentLines calls; // a call per line
+    ContentLines calls;
 };
 
-// the call of a line of the batch (BatchCalls); true when it failed, its error printed
+// true when it failed, its error printed
 static bool run_batch_call(void *data, u64 item)
 {
     BatchCalls *batch = (BatchCalls *)data;
@@ -207,7 +188,7 @@ static bool run_batch_call(void *data, u64 item)
     if (failed_call)
     {
         char message[sizeof(global_error.message)];
-        take_error(message, sizeof(message)); // and the next call starts without it
+        take_error(message, sizeof(message)); // so the next call starts without it
         fprintf(stderr, "ectophys: %s:%d: %s\n", batch->path, batch->calls.lines[item].number, message);
     }
     free_arena(&arena);
@@ -216,7 +197,6 @@ static bool run_batch_call(void *data, u64 item)
 
 int main(s32 argc, char **argv)
 {
-    // the memory of the call, freed when the run is written
     Arena call = {};
     s32 status = 0;
     if (argc == 2 && same_text(argv[1], "--defaults"))
@@ -240,8 +220,7 @@ int main(s32 argc, char **argv)
                      argv[3]);
             }
         }
-        // a call per line, its arguments as on the command line ("#" starts a comment), each writing its
-        // own files; at most max_worker_count threads (capped before it becomes a count)
+        // threads capped before the conversion to a count
         BatchCalls batch = {argv[2], {}};
         if (!failed() && !read_content_lines(argv[2], &call, &batch.calls))
         {

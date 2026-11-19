@@ -4,7 +4,7 @@ static bool body_state_unchanged(const BodyState *state)
            isnan(state->solar_absorptivity) && isnan(state->skin_resistance_s_m) && isnan(state->skin_wet_fraction);
 }
 
-// the factors and values a body state may give, each from 0 (or above it) to highest
+// each from 0 (or above 0 if !zero_allowed) to highest
 struct BodyStateField
 {
     const char *name;
@@ -21,10 +21,9 @@ const BodyStateField body_state_fields[] = {
     {"skin_wet_fraction", &BodyState::skin_wet_fraction, true, 1.0},
 };
 
-// Fails naming the field that is wrong.
 static BodyState parse_body_state(const char *text)
 {
-    // the words, in place (a name and at most a field=value of each field of BodyState)
+    // a name and at most one field=value per field of BodyState
     char words[8][128];
     u64 word_count = 0;
     for (const char *at = text; *at;)
@@ -62,7 +61,6 @@ static BodyState parse_body_state(const char *text)
         fail("body_states: the name of %s is longer than %d characters", text, (s32)max_name_size - 1);
         return {};
     }
-    // a name is a word: a letter, then letters, digits and _
     bool is_word = isalpha((u8)state.name[0]) != 0;
     for (const char *c = state.name; is_word && *c; ++c)
     {
@@ -85,7 +83,7 @@ static BodyState parse_body_state(const char *text)
             return {};
         }
         const char *field = word, *value = equals + 1;
-        word[equals - word] = 0; // the field ends at the =
+        word[equals - word] = 0;
         u64 f = 0;
         while (f < array_count(body_state_fields) && !same_text(field, body_state_fields[f].name))
         {
@@ -112,7 +110,6 @@ static BodyState parse_body_state(const char *text)
         }
         else if (same_text(field, "when"))
         {
-            // the needs joined by +, split in place in the word
             for (char *need = word + (value - word); need;)
             {
                 char *plus = strchr(need, '+');
@@ -151,7 +148,6 @@ static BodyState parse_body_state(const char *text)
     return state;
 }
 
-// the index of the body state of the name (states->count: none)
 static u64 find_body_state(const BodyStates *states, const char *name)
 {
     for (u64 i = 0; i < states->count; ++i)
@@ -167,7 +163,6 @@ static u64 find_body_state(const BodyStates *states, const char *name)
 static BodyStates read_body_states(const Parameters *pars)
 {
     BodyStates read = {};
-    // usual, those of body_states, and pressed (contact x 1.2, NicheMapR) unless defined
     BodyState usual = default_body_state();
     copy_name(usual.name, max_name_size, "usual");
     read.states[read.count++] = usual;
@@ -188,7 +183,7 @@ static BodyStates read_body_states(const Parameters *pars)
             fail("body_states: %s is defined twice", state.name);
             return {};
         }
-        // room for usual, the states given and pressed
+        // keep room for pressed
         if (read.count + 1 >= max_body_states)
         {
             fail("body_states: at most %d states", (s32)max_body_states - 2);

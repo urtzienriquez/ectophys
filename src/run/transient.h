@@ -1,6 +1,5 @@
-// Mode transient: the body temperature and water integrated through time (numerics/ode_solver.h),
-// hour by hour: at every hour the animal of the life cycle, thirst, the place (behaviour, from
-// a microclimate) and the energy budget; events stop a run or rehydrate the animal.
+// Mode transient: body temperature and water integrated through time, with animal, thirst, place
+// and energy budget settled hourly; events stop the run or rehydrate the animal.
 
 #ifndef ECTOPHYS_RUN_TRANSIENT_H
 #define ECTOPHYS_RUN_TRANSIENT_H

@@ -80,7 +80,7 @@ static Posture posture_after(const Animal *animal, const Animal *other, const Po
     like.orientation = posture->orientation;
     assert(posture->body_state < other->body_states.count);
     const u64 same_state = find_body_state(&animal->body_states, other->body_states.states[posture->body_state].name);
-    *forced = same_state == animal->body_states.count; // this animal has no state of that name
+    *forced = same_state == animal->body_states.count;
     like.body_state = *forced ? like.body_state : same_state;
     return like;
 }

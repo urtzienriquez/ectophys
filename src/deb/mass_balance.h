@@ -1,14 +1,5 @@
-// Mass and heat balance of the standard DEB model (Kooijman 2010, chapter 4).
-//
-// Organic fluxes (C-mol; produced > 0, used < 0), section 4.3.1, with the Add-my-Pet
-// efficiencies eta_XA = 1 / (kappa_X mu_X) and y_PX = kappa_P mu_X / mu_P:
-//   J_X = -p_A / (kappa_X mu_X),  J_P = y_PX (-J_X),  J_E = (dE + dE_R) / mu_E,  J_V = M_V dV
-// Minerals (CO2, H2O, O2, N-waste), Eq. 4.35:  J_M = -n_M^-1 n_O J_O  (rows C, H, O, N)
-// Heat, Eq. 4.77, 0 = p_T+ + h_M^T J_M + h_O^T J_O; in the combustion frame (h of CO2, H2O, O2
-// zero):  p_T+ = -sum(h_O J_O) - h_N J_N,
-//   h = 10^5 (4.3284 n_C + 1.0994 n_H - 2.0915 n_O - 0.1510 n_N) J/C-mol (as NicheMapR)
-// deb_hydrogen_from_potential (NicheMapR stoich_mode 0) first sets
-//   n_H = (mu / 10^5 - 4.3842 n_C + 1.8176 n_O - 0.0593 n_N) / 0.9823
+// Mass and heat balance of the standard DEB model (Kooijman 2010, chapter 4); fluxes in C-mol,
+// produced > 0, used < 0. Science in docs/processes.md.
 
 #ifndef ECTOPHYS_DEB_MASS_BALANCE_H
 #define ECTOPHYS_DEB_MASS_BALANCE_H
@@ -45,9 +36,7 @@ static MassBalance make_mass_balance(const Parameters *pars);
 static MassFluxes mass_fluxes(const MassBalance *balance, f64 assimilated_J, f64 reserve_change_J,
                               f64 structure_change_cm3);
 
-// The fluxes in the units of the body, over the same time: the gases in ml at 0 C and 101.325 kPa
-// (oxygen consumed, carbon dioxide produced), the dry masses (g) of the food processed, the
-// faeces and the nitrogenous waste, and the metabolic water (g).
+// Gases in ml at 0 C and 101.325 kPa (oxygen consumed, carbon dioxide produced); masses in g.
 struct MassAmounts
 {
     f64 oxygen_ml, carbon_dioxide_ml;

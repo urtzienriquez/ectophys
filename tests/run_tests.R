@@ -1,10 +1,5 @@
-# Regression tests: reruns every case of cases.R and compares with reference/.
+# Regression tests: every case of cases.R against reference/ (relative tolerance 1e-12), and more.
 #   Rscript tests/run_tests.R
-# Outputs must agree to a relative tolerance of 1e-12 (a change of the code must not change
-# any result unless intended); the parameter table must be identical; behaviour that never
-# moves must give exactly the run without behaviour; food given hourly must follow its rule; a
-# missing value in a microclimate must be refused; the times of year-long runs are reported
-# against the reference.
 script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 test_dir <- normalizePath(dirname(sub("^--file=", "", script)))
 source(file.path(test_dir, "..", "r", "R", "ectophys.R"))
@@ -12,11 +7,8 @@ source(file.path(test_dir, "cases.R"))
 reference <- readRDS(file.path(test_dir, "reference", "outputs.rds"))
 cases <- test_cases()
 tolerance <- 1e-12
-# The references hold only with the compiler they were made with: another rounds a last digit
-# differently, which the integrator's step control carries up to its own tolerance, a choice of
-# place can then flip, and the solver's counts in the run information change. The continuous
-# integration (several compilers) skips them: ECTOPHYS_REFERENCES = skip. The checks below them
-# need no reference.
+# The references hold only with the compiler that made them (a last digit can flip a choice of
+# place); CI sets ECTOPHYS_REFERENCES = skip.
 compare_references <- Sys.getenv("ECTOPHYS_REFERENCES", "compare") != "skip"
 failures <- character()
 compare <- function(name, new, old) {
@@ -32,7 +24,7 @@ compare <- function(name, new, old) {
     }
     ok <- !is.na(b)
     if (any(ok)) {
-      # equal values (infinite ones too, e.g. a soil that never limits uptake) differ by 0
+      # equal infinities (a soil that never limits uptake) would give NaN
       difference <- ifelse(a[ok] == b[ok], 0, abs(a[ok] - b[ok]) / pmax(abs(b[ok]), 1))
       worst <- max(worst, difference)
     }
@@ -46,8 +38,8 @@ for (name in if (compare_references) names(reference)) {
   if (message == "" && !identical(attr(out, "info"), reference[[name]]$info)) message <- "run info differs"
   if (message != "") failures[name] <- message
 }
-# behaviour that never needs to move must give exactly the run without behaviour
-# (the run without behaviour uses the surface environment built from the same microclimate)
+# behaviour that never needs to move must give exactly the run without behaviour, on the
+# surface environment built from the same microclimate
 still_case <- cases$lizard_year_never_moves
 still <- as.data.frame(run_case(still_case))
 plain_case <- still_case
@@ -61,17 +53,14 @@ common <- intersect(names(plain), names(still))
 if (!all(vapply(common, function(k) identical(plain[[k]], still[[k]]), TRUE))) {
   failures["never_moves"] <- "behaviour that never moves differs from the run without behaviour"
 }
-# a male from an Add-my-Pet entry with z_m (amp_parameters): {p_Am} = z_m [p_M] / kappa,
-# the puberty threshold E_Hpm and the buffer released continuously
+# male from an Add-my-Pet entry: {p_Am} = z_m [p_M] / kappa, puberty at E_Hpm, continuous release
 entry <- list(z = 2, z.m = 1.5, p.M = 20, kap = 0.8, E.Hp = 1000, E.Hpm = 600)
 female <- amp_parameters(entry, base = "newt")
 male <- amp_parameters(entry, base = "newt", sex = "male")
 male_ok <- isTRUE(all.equal(c(female$deb_p_Am, male$deb_p_Am, male$deb_E_Hp), c(50, 37.5, 600))) &&
   male$deb_reproduction == "continuous"
 if (!male_ok) failures["male"] <- "amp_parameters(sex = \"male\") does not give the male"
-# food given hourly goes, under its name, to the model, which takes that of the kind of place
-# before deb_X (food_density): an hourly deb_X_surface equal to the constant deb_X gives the
-# run with deb_X alone, and a constant deb_X_surface comes before an hourly deb_X
+# food of the kind of place (deb_X_surface) takes precedence over deb_X, hourly or constant
 fed_hours <- 24 * 60
 fed <- data.frame(time_s = 3600 * (seq_len(fed_hours) - 1), temperature_core_C = 25, foraging = 1)
 fed_reserve <- function(...) {
@@ -81,20 +70,12 @@ fed_reserve <- function(...) {
 food_ok <- identical(fed_reserve(deb_X = 2, deb_X_surface = rep(2, fed_hours)), fed_reserve(deb_X = 2)) &&
   identical(fed_reserve(deb_X = rep(2, fed_hours), deb_X_surface = 3), fed_reserve(deb_X_surface = 3))
 if (!food_ok) failures["hourly_food"] <- "food given hourly is not that of the kind of place before deb_X"
-# a missing value in a microclimate is refused at the start, not a NaN deep in the run
+# a missing value must be refused at the start, not become a NaN deep in the run
 holed_case <- still_case
 holed_case$microclimate$open_temperature_air_C[10] <- NA
 holed_ok <- grepl("must be a finite number", tryCatch({run_case(holed_case); ""}, error = conditionMessage))
 if (!holed_ok) failures["missing_value"] <- "a missing value in a microclimate is not refused"
-# values the model refuses rather than run with: a fraction above 1, a key repeated in a file, a
-# value of a microclimate given with a table, an impossible food density of a place, a shade
-# limit out of order in an hour, a Campbell soil without pores or with b = 0, days without end,
-# a period given twice in a life cycle file, a period's hours other than 0 or 1, a continuous
-# release with a batch buffer, a negative skin resistance, oxygen extraction above 100%, a
-# table's cover transmissivity below 0, a table's soil without pores, a day of the year or an
-# hour out of range, a negative dew drinking time, text in a column of numbers, a missing body
-# mass, a decision to explain with an impossible hydration, an unknown value of the moment or an
-# energy budget, and the core from the skin of an animal with limbs
+# inputs the model must refuse rather than run with
 refused <- function(expr) inherits(tryCatch({ force(expr); NULL }, error = function(e) e), "error")
 week <- read_environment("madison_year_open.csv")[1:48, ]
 checks_ok <- refused(run_model(model_environment(week), model_parameters(skin_wet_fraction = 3), model_settings())) &&

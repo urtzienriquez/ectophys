@@ -1,7 +1,6 @@
-// The declarations of the whole model (a unity build): every system header, then every module's
-// header (its types and declarations), each after those it uses. model.cpp includes this, then every
-// module's code; a module includes nothing (only a platform's own system header, where it is chosen).
-// .clangd reads this file before each file, so that the editor sees what the build sees.
+// Declarations of the whole model (unity build): system headers, then each module's header after
+// those it uses. A module includes nothing (except a platform's own system header where it is chosen).
+// .clangd reads this file before each file, so the editor sees what the build sees.
 
 #ifndef ECTOPHYS_MODEL_H
 #define ECTOPHYS_MODEL_H

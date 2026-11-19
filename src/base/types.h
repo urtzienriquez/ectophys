@@ -1,5 +1,4 @@
-// The sized types, with short names, built on <stdint.h> (the same sizes everywhere). Then the few
-// small functions every module uses.
+// Short names for the sized types, and the small functions every module uses.
 
 #ifndef ECTOPHYS_BASE_TYPES_H
 #define ECTOPHYS_BASE_TYPES_H
@@ -13,10 +12,10 @@ typedef int64_t s64;
 
 typedef double f64;
 
-// the number of elements of an array whose size is known where it is used
+// only for arrays whose size is known where it is used
 #define array_count(array) (sizeof(array) / sizeof((array)[0]))
 
-// b < a and a < b, so that with a NaN the result is the first value
+// with a NaN the result is the first value
 inline f64 minimum(f64 a, f64 b)
 {
     return b < a ? b : a;
@@ -49,7 +48,7 @@ inline void swap(f64 *a, f64 *b)
     *b = value;
 }
 
-// the index of the first of count sorted values not below value (count when none), by bisection
+// first of count sorted values not below value (count when none), by bisection
 inline u64 first_not_below(const f64 *values, u64 count, f64 value)
 {
     u64 first = 0;
@@ -69,7 +68,7 @@ inline u64 first_not_below(const f64 *values, u64 count, f64 value)
     return first;
 }
 
-// heap sort: n log n in every case (the times of a run are two sorted lists one after the other)
+// heap sort: n log n in every case (a run's times are two sorted lists one after the other)
 inline void sift_down(f64 *values, u64 root, u64 count)
 {
     for (;;)
@@ -104,9 +103,8 @@ inline void sort_increasing(f64 *values, u64 count)
     }
 }
 
-// An array of numbers, one of texts and one of keywords (the enum values of one family,
-// parameters/allowed.h), held elsewhere (in an arena, or in static memory), of a fixed count, read
-// only (a list grows: F64List): what a parameter of several values holds.
+// Read-only views of fixed count over memory held elsewhere (arena or static); what a parameter of
+// several values holds. Keywords are enum values of one family (parameters/allowed.h).
 struct F64Array
 {
     const f64 *numbers;

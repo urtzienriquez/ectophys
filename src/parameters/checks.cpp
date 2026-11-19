@@ -1,7 +1,6 @@
 static void check_each_value(const Parameters *pars)
 {
-    // the values of a microclimate (R moves them there from a micro output): given elsewhere,
-    // they would be ignored
+    // microclimate values (R moves them there from a micro output): given elsewhere they would be ignored
     const char *microclimate_value = pars->solar_diffuse_fraction != default_parameters().solar_diffuse_fraction
                                          ? "solar_diffuse_fraction"
                                      : pars->temperature_water_profile_C.count > 0 ? "temperature_water_profile_C"
@@ -15,7 +14,6 @@ static void check_each_value(const Parameters *pars)
              microclimate_value);
         return;
     }
-    // the compositions: the indices of C, H, O and N
     const F64Array *const compositions[] = {&pars->deb_n_X, &pars->deb_n_V, &pars->deb_n_E, &pars->deb_n_P,
                                             &pars->deb_n_N};
     const char *const composition_names[] = {"deb_n_X", "deb_n_V", "deb_n_E", "deb_n_P", "deb_n_N"};
@@ -27,7 +25,6 @@ static void check_each_value(const Parameters *pars)
             return;
         }
     }
-    // whole numbers, and lists of their own shape
     if (!(pars->substrate_soil_node >= 1.0 && pars->substrate_soil_node == floor(pars->substrate_soil_node)))
     {
         fail("substrate_soil_node must be a whole number from 1 (the soil surface)");
@@ -64,8 +61,7 @@ static void check_each_value(const Parameters *pars)
     }
 }
 
-// The energy budget's parameters that must go together (with deb): what each keyword needs. Its
-// constants and the egg are made with the budget (make_energy_budget), and checked there.
+// Constants and the egg are checked in make_energy_budget.
 static void check_energy_budget_values(const Parameters *pars)
 {
     if (!(pars->deb_E_Hp > pars->deb_E_Hb))
@@ -89,8 +85,7 @@ static void check_energy_budget_values(const Parameters *pars)
         fail("deb_del_s0 (hungry again below it) must be at most deb_del_s1 (satiated above it)");
         return;
     }
-    // the minerals CO2, H2O, O2 and the nitrogenous waste: a matrix that is singular when the
-    // waste holds no nitrogen (its determinant is 4 n_N)
+    // the mineral matrix (CO2, H2O, O2, nitrogenous waste) has determinant 4 n_N: singular without nitrogen
     if (!(fabs(pars->deb_n_N.numbers[3]) >= 1e-12))
     {
         fail("deb_n_N: the mineral composition matrix is singular");
@@ -102,7 +97,6 @@ static void check_energy_budget_values(const Parameters *pars)
              "urea (1, 4, 1, 2) or uric acid (1, 0.8, 0.6, 0.8)");
         return;
     }
-    // the cues: a day of the year, or a temperature
     const CueKind cues[] = {pars->deb_breeding_start, pars->deb_breeding_end};
     const char *const cue_names[] = {"deb_breeding_start", "deb_breeding_end"};
     const f64 days[] = {pars->deb_breeding_start_day, pars->deb_breeding_end_day};
@@ -132,7 +126,7 @@ static void check_energy_budget_values(const Parameters *pars)
     }
     const Cue start = cue_of(pars->deb_breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
     const Cue end = cue_of(pars->deb_breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
-    // a solstice or an equinox needs the latitude (the hemisphere)
+    // the latitude gives the hemisphere
     if (((is_calendar(&start) && start.kind != CueKind_day) || (is_calendar(&end) && end.kind != CueKind_day)) &&
         isnan(pars->latitude_deg))
     {
@@ -140,13 +134,12 @@ static void check_energy_budget_values(const Parameters *pars)
         return;
     }
     const bool south = pars->latitude_deg < 0.0;
-    // a calendar season that opens and closes on the same day is no season
     if (is_calendar(&start) && is_calendar(&end) && calendar_day(&start, south) == calendar_day(&end, south))
     {
         fail("deb_breeding_start and deb_breeding_end fall on the same day of the year");
         return;
     }
-    // lambda: given, or that of a calendar season or of one always open
+    // lambda is derived only for a calendar season or one always open
     if (!(pars->deb_lambda > 0.0) && start.kind != CueKind_always && !(is_calendar(&start) && is_calendar(&end)) &&
         pars->deb_batch == BatchRule_pecquerie)
     {
@@ -159,7 +152,7 @@ static void check_energy_budget_values(const Parameters *pars)
         fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
         return;
     }
-    // a batch buffer is emptied in clutches: a continuous release (a male) would never empty it
+    // a continuous release (a male) would never empty a batch buffer
     if (pars->deb_batch == BatchRule_pecquerie && continuous)
     {
         fail("deb_reproduction continuous needs deb_batch none (a batch is released in clutches)");
@@ -167,17 +160,16 @@ static void check_energy_budget_values(const Parameters *pars)
     }
 }
 
-// The behaviour's parameters that must go together: what regulation and its rules need.
 static void check_behaviour_values(const Parameters *pars, const NamedPlace *usual_place)
 {
     const bool regulates = pars->regulation.count > 0;
-    // behaviour, which moves the animal, has every surface place on the soil surface
+    // behaviour moves the animal, so every surface place is on the soil surface
     if (regulates && pars->substrate_soil_node != 1.0)
     {
         fail("with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)");
         return;
     }
-    // the threshold rules are thresholds on the temperature (water only through a body state for dry)
+    // threshold rules act on temperature (water only through a body state for dry)
     const bool thresholds = pars->behaviour_active == BehaviourActive_thresholds;
     if (thresholds && !has_keyword(&pars->regulation, Regulation_temperature))
     {
@@ -196,7 +188,7 @@ static void check_behaviour_values(const Parameters *pars, const NamedPlace *usu
         fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
         return;
     }
-    const F64Array *range = &pars->water_depth_range; // two fractions (check_each_value)
+    const F64Array *range = &pars->water_depth_range; // two fractions, by check_each_value
     if (!(pars->water_depth_fraction >= range->numbers[0] && pars->water_depth_fraction <= range->numbers[1]))
     {
         fail("water_depth_fraction must be within water_depth_range");
@@ -215,7 +207,6 @@ static void check_behaviour_values(const Parameters *pars, const NamedPlace *usu
     }
 }
 
-// a breeding cue among those allowed (start_cues or end_cues)
 static void check_cue(const char *key, CueKind cue, const CueKind *allowed, u64 count)
 {
     const char *names[CueKind_count];
@@ -232,13 +223,12 @@ static void check_cue(const char *key, CueKind cue, const CueKind *allowed, u64 
 
 static void check_parameters(const Parameters *pars)
 {
-    // each value alone first: the checks below assume it
+    // the checks below assume each value is valid alone
     check_each_value(pars);
     if (failed())
     {
         return;
     }
-    // the body: its layers, appendages and silhouette
     if (pars->thermal_layers == ThermalLayers_core_shell &&
         !(pars->shell_mass_fraction > 0.0 && pars->shell_position > 0.0 && pars->shell_position < 1.0))
     {
@@ -278,7 +268,6 @@ static void check_parameters(const Parameters *pars)
         fail("retreat_ground must name a ground: open and/or shaded");
         return;
     }
-    // the metabolism and the energy budget
     const bool deb = pars->deb != DebModel_none;
     if (pars->metabolism == Metabolism_deb && !deb)
     {
@@ -296,7 +285,7 @@ static void check_parameters(const Parameters *pars)
     {
         check_energy_budget_values(pars);
     }
-    // the texts read with the whole set: the body states, the usual place (animal/animal.cpp keeps them)
+    // animal/animal.cpp reads them again and keeps them
     read_body_states(pars);
     const NamedPlace usual_place = parse_place_name(pars->microhabitat);
     if (failed())
@@ -308,7 +297,6 @@ static void check_parameters(const Parameters *pars)
     {
         return;
     }
-    // the pond and drinking
     if (pars->water_light == WaterLight_attenuated &&
         !(pars->water_light_attenuation_per_m >= 0.0 && isfinite(pars->water_light_attenuation_per_m)))
     {

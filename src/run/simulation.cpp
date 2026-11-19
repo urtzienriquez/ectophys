@@ -30,7 +30,7 @@ static SimulationResult run_place_environment(const Parameters *pars, const Micr
     return columns_result(&table, arena);
 }
 
-// The run of a mode in its environment (a table or a habitat), its rows each of the hour that starts at it
+// Each row of the result is of the hour that starts at it.
 static SimulationResult run_in_mode(RunMode mode, const LifeCycle *cycle, RunEnvironment environment, Arena *arena)
 {
     SimulationResult result = {};
@@ -77,7 +77,7 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
         fail("behaviour (regulation) chooses among the places of a microclimate; a table is one place");
         return {};
     }
-    // every parameter set prepared, once; the hours of the periods, from the calendar of the table, below
+    // every parameter set prepared once; the periods' hours from the table's calendar, below
     LifeCycle resolved = *given_cycle;
     const LifeCycle *cycle = &resolved;
     check_life_cycle(&resolved);
@@ -87,8 +87,8 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
     }
     const RunMode mode = pars->mode;
     const bool water_available = needs_surface_water(drinks_at_all(cycle), pars);
-    // time is needed by a transient run, mode given, the energy budget (its rows are a time series) and
-    // water after rain or dew (for its hours); the weather is optional in mode given
+    // time is needed by transient, given, the energy budget (a time series) and water after rain or
+    // dew; the weather is optional in mode given
     const bool needs_time = mode != RunMode_steady_state || pars->deb != DebModel_none ||
                             (water_available && (has_keyword(&pars->drinking_water, DrinkingWater_rain) ||
                                                  has_keyword(&pars->drinking_water, DrinkingWater_dew)));
@@ -115,7 +115,7 @@ static SimulationResult run_simulation(const LifeCycle *given_cycle, const Named
     return run_in_mode(mode, cycle, from_table, arena);
 }
 
-// The habitat of a microclimate as a run sees it: with the water at the surface when it needs it.
+// With the water at the surface when the run needs it.
 static Habitat habitat_of_run(const Microclimate *microclimate, const Parameters *pars, bool drinks, Arena *arena)
 {
     Habitat habitat = make_habitat(microclimate, pars->water_properties, arena);
@@ -129,7 +129,7 @@ static Habitat habitat_of_run(const Microclimate *microclimate, const Parameters
 static SimulationResult run_simulation(const LifeCycle *given_cycle, const Microclimate *microclimate, Arena *arena)
 {
     const Parameters *pars = &given_cycle->stages[0];
-    // every parameter set prepared, once; the hours of the periods, from the calendar of the microclimate
+    // every parameter set prepared once; the periods' hours from the microclimate's calendar
     LifeCycle resolved = *given_cycle;
     const LifeCycle *cycle = &resolved;
     check_life_cycle(&resolved);
@@ -251,7 +251,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
         fail("the last hour of the microclimate has no hour after it to decide for");
         return {};
     }
-    // the decision's temporary memory in an arena of its own; the steps, in the result's, outlive it
+    // temporary memory in its own arena; the steps, in the result's, outlive it
     BehaviourExplanation *explanation = push_array(arena, BehaviourExplanation, 1);
     *explanation = {};
     explanation->arena = arena;
@@ -261,7 +261,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     memory.explanation = explanation;
     memory.recovering = now->recovering == 1.0;
     ConditionsCache cache = {};
-    // thirst as a run plans it at the hour, from the thirst of the hour before (now.thirsty)
+    // thirst as a run plans it, from the hour before (now.thirsty)
     BodyInputs inputs = default_body_inputs();
     const bool thirsty = is_thirsty(pars, now->thirsty == 1.0, now->hydration, now->temperature_core_C);
     set_drinking_inputs(&inputs, pars->drinking, thirsty, true);
@@ -275,7 +275,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     {
         return {};
     }
-    // the options, a row each; of a place predicted twice, the last prediction is the one chosen
+    // of a place predicted twice, the last prediction is the one chosen
     u64 chosen_row = explanation->option_count;
     for (u64 i = 0; i < explanation->option_count; ++i)
     {
@@ -294,7 +294,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     }
     result.steps = explanation->steps;
     result.step_count = explanation->step_count;
-    // as the run takes it: a dry pond's bed, where it is when ice closes the pond, the hour's shade (settle_choice)
+    // as the run settles it: a dry pond's bed, ice closing the pond, the hour's shade (settle_choice)
     Choice settled = chosen;
     BehaviourCounts not_counted = {};
     if (!settle_choice(&rules, &animal, climate, hour, 0.0, &current, &settled, &not_counted))
@@ -306,8 +306,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     add_info(&result, "chosen", describe_choice(&settled, climate, &animal).chars);
     if (!same_choice(&settled, &chosen))
     {
-        add_info(&result, "decided",
-                 describe_choice(&chosen, climate, &animal).chars); // before the pond or the hour's shade settled it
+        add_info(&result, "decided", describe_choice(&chosen, climate, &animal).chars); // before settle_choice
     }
     return result;
 }
@@ -324,7 +323,6 @@ static SimulationResult run_energy_budget(const Parameters *pars, const NamedCol
     return run_simulation(&cycle, columns, arena);
 }
 
-// the geometry of one standard mass, as columns
 static void body_geometry_row(const Parameters *pars, const BodyState *body_state, f64 standard_mass_g, ColumnSink *out)
 {
     const BodyGeometry geometry = compute_body_geometry(pars, standard_mass_g, body_state);
@@ -361,7 +359,7 @@ static SimulationResult run_body_geometry(const Parameters *pars, const F64Array
     return result;
 }
 
-// T_c from the measured skin temperature of one row, as columns (the animal at the row's mass)
+// the animal at the row's mass
 static void core_from_skin_row(Animal *animal, const Conditions *conditions, ColumnSink *out)
 {
     const Parameters *pars = &animal->parameters;

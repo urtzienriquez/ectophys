@@ -1,8 +1,4 @@
-/* Test of the C library (src/apps/ectophys.h), in plain C: a run of the default frog from an
- * environment CSV, written as the command-line program writes its output, so that the two can
- * be compared byte for byte; then the errors, the life cycle, the parameter table and a call
- * ended after an error. Built with the sanitizers by ./build.sh library_test, which also runs
- * it and compares its CSV with bin/ectophys's:
+/* Test of the C library; its run is written as the command line's, for ./build.sh library_test.
  *   bin/library_test ENVIRONMENT_CSV OUTPUT_CSV */
 
 #include <math.h>
@@ -23,7 +19,7 @@ static void expect(int condition, const char *what)
     }
 }
 
-/* the columns of a CSV file of numbers (names in quotes or not; NA = NaN), given to the call */
+/* NA reads as NaN */
 static int give_csv(EctophysCall *call, const char *path)
 {
     FILE *file = fopen(path, "rb");
@@ -43,7 +39,6 @@ static int give_csv(EctophysCall *call, const char *path)
         return 0;
     }
     text[size] = 0;
-    /* the names */
     char *names[64];
     int columns = 0;
     char *at = text;
@@ -64,14 +59,13 @@ static int give_csv(EctophysCall *call, const char *path)
         names[columns++] = start;
         if (end)
         {
-            ++at; /* past the comma, or the end of the line */
+            ++at;
         }
         if (end != ',')
         {
             break;
         }
     }
-    /* the values, row after row, into one array per column */
     uint64_t rows = 0, capacity = 1024;
     double *values[64];
     for (int j = 0; j < columns; ++j)
@@ -113,8 +107,7 @@ static int give_csv(EctophysCall *call, const char *path)
     return 1;
 }
 
-/* the result as the command line writes it: a header, numbers with 10 significant digits,
- * texts as they are, NA */
+/* in the command line's format */
 static int write_csv(const EctophysCall *call, const char *path)
 {
     FILE *file = fopen(path, "wb");
@@ -168,7 +161,6 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    /* a run, written for comparison with the command line's */
     EctophysCall *call = ectophys_begin();
     expect(give_csv(call, argv[1]), "the environment file is read");
     expect(ectophys_run(call) == 0, "a run of the default frog");
@@ -181,7 +173,7 @@ int main(int argc, char **argv)
     expect(write_csv(call, argv[2]), "the output file is written");
     ectophys_end(call);
 
-    /* many runs at once: each keeps its own result or error */
+    /* runs on several threads keep their own result or error */
     EctophysCall *calls[3] = {ectophys_begin(), ectophys_begin(), ectophys_begin()};
     give_csv(calls[0], argv[1]);
     ectophys_parameter(calls[1], "standard_mass_g", "-1");
@@ -197,7 +189,7 @@ int main(int argc, char **argv)
         ectophys_end(calls[i]);
     }
 
-    /* an error is kept, every later function does nothing, and the call ends without a leak */
+    /* after an error every later function does nothing and the first error stays */
     call = ectophys_begin();
     const char *const given_names[] = {"standard_mass_g", "skin_wet_fraction"};
     expect(ectophys_check_values(call, "animal_parameters", given_names, 2, "model_parameters()") == 0,
@@ -232,7 +224,6 @@ int main(int argc, char **argv)
            "a keyword is checked where it is read");
     ectophys_end(call);
 
-    /* the life cycle */
     call = ectophys_begin();
     expect(ectophys_period_parameter(call, "standard_mass_g", "8") == 1 &&
                strcmp(ectophys_error(call), "life cycle: no period given yet (ectophys_period)") == 0,
@@ -244,7 +235,6 @@ int main(int argc, char **argv)
            "an unknown stage");
     ectophys_end(call);
 
-    /* the microclimate is checked when it is used */
     call = ectophys_begin();
     const double one = 1.0;
     expect(ectophys_microclimate(call, "elevation_m", &one, 1, 1) == 0, "a number of the microclimate");
@@ -264,7 +254,6 @@ int main(int argc, char **argv)
            "a microclimate without its numbers");
     ectophys_end(call);
 
-    /* the parameter table: texts, eight columns */
     call = ectophys_begin();
     expect(ectophys_parameter_table(call) == 0, "the parameter table");
     expect(ectophys_result_columns(call) == 8 && ectophys_result_is_text(call, 0) &&
@@ -272,7 +261,7 @@ int main(int argc, char **argv)
                strcmp(ectophys_result_name(call, 7), "description") == 0 && ectophys_result_rows(call) > 100,
            "its columns");
     expect(strcmp(ectophys_result_text(call, 1, 0), "") != 0, "its kinds are given");
-    /* a geometry after it replaces the result */
+    /* a later call replaces the result */
     const double masses[] = {2, 8, 60};
     expect(ectophys_body_geometry(call, masses, 3) == 0 && ectophys_result_rows(call) == 3 &&
                !ectophys_result_is_text(call, 0),
@@ -281,7 +270,7 @@ int main(int argc, char **argv)
     ectophys_result_numbers(call, 0, mass_column);
     expect(mass_column[0] == 2 && mass_column[2] == 60, "the masses come back");
     ectophys_end(call);
-    ectophys_end(0); /* nothing to end */
+    ectophys_end(0); /* null is allowed */
 
     if (failures)
     {

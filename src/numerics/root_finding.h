@@ -3,12 +3,9 @@
 #ifndef ECTOPHYS_NUMERICS_ROOT_FINDING_H
 #define ECTOPHYS_NUMERICS_ROOT_FINDING_H
 
-// A scalar function and its data. Each finder is compiled once and calls the function through
-// the pointer.
-
+// Each finder is compiled once and calls the function through the pointer.
 typedef f64 RootFunction(void *data, f64 x);
 
-// error of a function that is not a number (cold)
 __attribute__((cold, noinline)) static void fail_not_a_number(f64 x)
 {
     fail("root search: the function is not a number at %g", x);
@@ -100,13 +97,12 @@ static f64 brent_root(RootFunction *function, void *data, f64 a, f64 fa, f64 b, 
     return b;
 }
 
-// error of a bracket that does not change sign (cold)
 __attribute__((cold, noinline)) static void fail_to_bracket(f64 a, f64 fa, f64 b, f64 fb)
 {
     fail("could not bracket a root: f(%f) = %f, f(%f) = %f", a, fa, b, fb);
 }
 
-// Root between lower and upper; the bracket is widened if needed.
+// The bracket [lower, upper] is widened if needed.
 static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f64 tolerance)
 {
     assert(!(lower > upper)); // a NaN is handled below
@@ -128,19 +124,16 @@ static f64 find_root(RootFunction *function, void *data, f64 lower, f64 upper, f
     return brent_root(function, data, a, fa, b, fb, tolerance);
 }
 
-// the secant method gives up: root between the limits, no slope
+// root between the limits, no slope
 static f64 secant_fallback(RootFunction *function, void *data, f64 lower, f64 upper, f64 tolerance, f64 *slope)
 {
     *slope = NAN;
     return find_root(function, data, lower, upper, tolerance);
 }
 
-// Root near x0 by the secant method, x_{n+1} = x_n - f_n (x_n - x_{n-1}) / (f_n - f_{n-1}),
-// second point x1 = x0 - f(x0) / slope if slope is known, else x0 + step. Once bracketed, a
-// step leaving the bracket becomes bisection. Returns x_n when the next step is below the
-// tolerance. Non-smooth (last two secant slopes differ by > 2x): Brent finishes in the bracket.
-// Steps stop at the limits. *slope is the last secant slope. Falls back on find_root after 30
-// steps or a non-finite value.
+// Secant method from x0, x_{n+1} = x_n - f_n (x_n - x_{n-1}) / (f_n - f_{n-1}); bisection once
+// bracketed, Brent if the last two slopes differ by > 2x, find_root after 30 steps or a non-finite
+// value. *slope returns the last secant slope.
 static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slope_guess, f64 step, f64 lower, f64 upper,
                             f64 tolerance, f64 *slope)
 {

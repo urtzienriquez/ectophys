@@ -5,7 +5,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     const EnvironmentTable *table = environment.table;
     EnergyBudget energy_budget = {};
     DebState deb_state = {};
-    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &deb_state); // with DEB
+    EnergyBudget *budget = set_up_budget(pars, &energy_budget, &deb_state); // null without DEB
     if (failed())
     {
         return;
@@ -30,7 +30,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     bool foraging = false; // over the interval that ended at the row
     const DebOutput deb_output = {budget, &deb_state, &deb_step, 0.0, false};
     const LifeOutput first_life = life_output(&life, budget, &deb_state);
-    // the hydration is fixed: the animal drinks at a rate when it makes it thirsty
+    // hydration is fixed: the animal drinks at a rate while thirsty
     const bool drinking = drinks_at_all(cycle);
     const DrinkingOutput drank = {NAN};
     const DrinkingOutput *with_drinking = drinking ? &drank : 0;
@@ -40,7 +40,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     Choice choice = start_choice(behaviour, animal);
     f64 temperature_core_C = pars->temperature_initial_C;
     BehaviourCounts counts = {};
-    bool posture_forced = false; // in the row, by a new animal without the body state
+    bool posture_forced = false; // this row, by a new animal without the body state
     const char *stop_reason = "none";
     f64 stop_time_s = 0.0;
     const f64 contact_at_equilibrium_s = INFINITY;
@@ -51,10 +51,9 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
         const f64 next = time_index + 1 < times->count
                              ? times->numbers[time_index + 1]
                              : time_s + (time_index > 0 ? time_s - times->numbers[time_index - 1] : seconds_per_hour);
-        // the last row ends the run, as in transient: its hour is predicted (the decision) but not
-        // counted, and the energy budget does not advance past it
+        // as in transient, the last row's hour is predicted (the decision) but not counted, and the
+        // energy budget does not advance past it
         const bool last_row = time_index + 1 == times->count;
-        // the row ends the run (the last, or a stop by starvation or ageing, known from the state now)
         const char *death = budget_stop_reason(budget, &deb_state);
         const bool dies = death != 0;
         const bool ends = last_row || dies;
@@ -67,14 +66,13 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
             animal_pars = current_parameters(&life);
             ++animal_changes;
         }
-        // the coming interval at each kind of place, from the state at the row (the last steady state, or
-        // without temperature_initial_C the air temperature; kappa(T), romoli at its temperature), as in a
-        // transient run
+        // the coming interval at each kind of place from the state at the row (the last steady state, or
+        // without temperature_initial_C the air temperature; romoli's kappa(T) at it), as in transient
         const Conditions at_row =
             behaviour ? conditions_at(habitat, &conditions_cache, &choice.place, time_s) : table->rows[time_index];
         const f64 last_core_C = row_or_default(temperature_core_C, at_row.temperature_air_C);
         const bool satiated = is_satiated(budget, &deb_state);
-        // the hydration is fixed: the table's, or the parameters'
+        // the table's, or the parameters'
         const f64 hydration = behaviour ? pars->hydration_initial
                                         : row_or_default(table->rows[time_index].hydration, pars->hydration_initial);
         if (drinking)
@@ -132,11 +130,11 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
         // the interval of the place chosen: its inputs here, its foraging and food in the budget's step
         const MicrohabitatKind kind = choice.place.microhabitat.kind;
         inputs = plans.inputs.of_kind[kind];
-        // searched from the previous steady state (none at the start: from the air temperature)
+        // searched from the previous steady state (at the start, from the air temperature)
         Fluxes fluxes = fluxes_at_steady_state(animal, &inputs, &conditions, hydration, contact, &choice.posture,
                                                temperature_core_C);
-        // the hour's foraging is decided at its own steady state (the plan above, from the last one, is
-        // the choice's); when that changes it, the hour's balance with the inputs of the new plan
+        // the hour's foraging is decided at its own steady state (the plan above served the choice);
+        // if that changes it, the balance is redone with the new plan's inputs
         const IntervalPlans own = plan_interval(animal_pars, pars, budget, &deb_state, &conditions,
                                                 fluxes.temperature_core_C, hydration, satiated, &inputs);
         if (own.foraging[kind] != plans.foraging[kind])
@@ -159,7 +157,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
         }
         append_result_row(result, time_s, standard_mass_g, &fluxes, &conditions, 0, NAN, NAN, behaviour ? &where : 0,
                           budget ? &deb : 0, &where_in_life, with_drinking, &nodes);
-        // starved or dead of ageing at the row just written: the run stops there (as in given)
+        // starved or aged: the run stops at the row just written, as in given
         if (dies)
         {
             stop_reason = death;

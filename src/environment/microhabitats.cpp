@@ -1,10 +1,9 @@
-// the food density of each kind of place in the conditions of the hour (deb_X_of_kind,
-// microhabitats.h)
+// as deb_X_of_kind (microhabitats.h), for the conditions
 #define DEB_X_OF_KIND_CONDITIONS(type, kind) &Conditions::deb_X_##kind,
 f64 Conditions::*const deb_X_of_kind_conditions[] = {MICROHABITAT_KIND_VALUES(DEB_X_OF_KIND_CONDITIONS)};
 #undef DEB_X_OF_KIND_CONDITIONS
 
-// a value the microclimate gives (its hourly or per-depth values; none: to is kept)
+// *to is kept when values is empty
 static void take_value(f64 *to, const F64Array *values, u64 index)
 {
     if (values->count > 0)
@@ -12,13 +11,13 @@ static void take_value(f64 *to, const F64Array *values, u64 index)
         *to = values->numbers[index];
     }
 }
-// a soil table given (one is empty or hours x depths, and a place's depth is one of them)
+// a table is empty or hours x depths
 static bool has_depth_values(const DepthTable *table)
 {
     return table->depth_count > 0;
 }
 
-// shaded soil exists only with a shade run (checked by require_shaded_ground)
+// shaded soil exists only with a shade run (require_shaded_ground)
 static const SoilProfile *soil_under(const Microclimate *climate, bool shaded_ground)
 {
     if (!shaded_ground)
@@ -53,7 +52,7 @@ static bool require_shaded_ground(const Microclimate *climate)
     return true;
 }
 
-// retreat_open_<depth>cm or retreat_shade_<depth>cm: the depth and whether the ground is shaded
+// retreat_open_<depth>cm or retreat_shade_<depth>cm
 static bool parse_retreat_name(const char *name, f64 *depth, bool *shaded)
 {
     const char *open = "retreat_open_", *shade = "retreat_shade_";
@@ -71,7 +70,6 @@ static bool parse_retreat_name(const char *name, f64 *depth, bool *shaded)
            parse_decimal(depth_text, false, depth);
 }
 
-// the name of a retreat, as parse_retreat_name reads it: retreat_open_<depth>cm or retreat_shade_<depth>cm
 static ShortText retreat_name(bool shaded_ground, f64 depth_cm)
 {
     ShortText name = {};
@@ -79,7 +77,6 @@ static ShortText retreat_name(bool shaded_ground, f64 depth_cm)
     return name;
 }
 
-// a retreat by its name with ground and depth, any other kind by its own name
 static NamedPlace parse_place_name(const char *name)
 {
     NamedPlace place = {};
@@ -96,7 +93,7 @@ static NamedPlace parse_place_name(const char *name)
             return place;
         }
     }
-    const char *forms[MicrohabitatKind_count]; // "surface, retreat_open_<depth>cm, ... or water"
+    const char *forms[MicrohabitatKind_count];
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
         forms[kind] = kind == MicrohabitatKind_retreat ? "retreat_open_<depth>cm, retreat_shade_<depth>cm"
@@ -258,7 +255,6 @@ static void check_shade(const Microclimate *climate, f64 shade_percent)
     }
 }
 
-// the soil's hydraulics at a depth, those the microclimate gives
 static void soil_hydraulics_at(Conditions *conditions, const CampbellSoil *soil, u64 depth_index)
 {
     take_value(&conditions->soil_air_entry_J_kg, &soil->air_entry_J_kg, depth_index);
@@ -269,25 +265,20 @@ static void soil_hydraulics_at(Conditions *conditions, const CampbellSoil *soil,
     take_value(&conditions->soil_mineral_density_Mg_m3, &soil->mineral_density_Mg_m3, depth_index);
 }
 
-// The members a microclimate gives the conditions of a place at an hour. Each kind of place writes
-// its own; the caller starts from the defaults (conditions_of_place) or from missing values
-// (place_environment: the columns with a value are those the microclimate gives).
+// Each kind of place writes only the members the microclimate gives it; the caller starts from the
+// defaults (conditions_of_place) or from missing values (place_environment).
 
 static void surface_conditions(Conditions *conditions, const Microclimate *climate, u64 hour, f64 shade_wanted,
                                u64 substrate_depth_index)
 {
-    // the shade limits change from hour to hour: take the nearest this hour has
     const f64 shade_min = climate->shade_min_percent.numbers[hour],
               shade_max = climate->shade_max_percent.numbers[hour];
     const f64 shade = shade_of_hour(climate, hour, shade_wanted);
-    // w = (s_max - s) / (s_max - s_min), x = w x_open + (1 - w) x_shaded (NicheMapR's ectotherm
-    // takes (s_max - s) / s_max, the same when the minimum shade is 0; for the humidity it keeps the
-    // open vapour pressure at the mixed temperature, about 1% of humidity apart at half shade)
+    // x = w x_open + (1 - w) x_shaded, w = (s_max - s) / (s_max - s_min); NicheMapR's ectotherm
+    // divides by s_max (same when s_min = 0) and keeps open vapour pressure (about 1% RH apart)
     const f64 weight = shade_max > shade_min ? (shade_max - shade) / (shade_max - shade_min) : 1.0;
-    // direct normal S = SOLR (1 - d) / cos(z) (at most 1367 W/m2), scattered SOLR d, both
-    // x (1 - shade/100); sky sigma T_sky^4. The beam itself is bounded by the solar constant;
-    // NicheMapR (SOLAR.f) bounds SOLR (1 - shade/100) / cos(z) and then takes out d, which differs
-    // only when the sun is low enough for SOLR / cos(z) to exceed 1367 W/m2
+    // S = min(SOLR (1 - d) / cos(z), 1367), s = SOLR d, both x (1 - shade/100); sky sigma T_sky^4.
+    // NicheMapR (SOLAR.f) caps before taking out d: differs only at a low sun.
     const f64 zenith = minimum(climate->zenith_deg.numbers[hour], 90.0);
     const f64 cos_zenith = cos(zenith * pi / 180.0);
     const f64 solar = climate->solar_global_W_m2.numbers[hour];
@@ -299,13 +290,13 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
 
     conditions->time_s = (f64)hour * seconds_per_hour;
     conditions->temperature_air_C = mix_shade(weight, hour, &open->temperature_air_C, &shaded->temperature_air_C);
-    // at most saturation (a microclimate's 100% may come a hair above it)
+    // a microclimate's 100% may come slightly above saturation
     conditions->humidity_air_percent = minimum(
         maximum(mix_shade(weight, hour, &open->humidity_air_percent, &shaded->humidity_air_percent), 0.0), 100.0);
     conditions->wind_speed_m_s = maximum(mix_shade(weight, hour, &open->wind_speed_m_s, &shaded->wind_speed_m_s), 0.01);
     conditions->temperature_substrate_C =
         mix_soil_shade(weight, substrate_depth_index, hour, &open_soil->temperature_C, &shaded_soil->temperature_C);
-    // the ground radiates from its surface, whatever the node it conducts through (as NicheMapR)
+    // the ground radiates from its surface, whatever node it conducts through (as NicheMapR)
     conditions->temperature_ground_C =
         mix_soil_shade(weight, 0, hour, &open_soil->temperature_C, &shaded_soil->temperature_C);
     conditions->pressure_Pa = climate->pressure_Pa;
@@ -332,7 +323,7 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
     take_value(&conditions->drinking_water_available, &climate->drinking_water_available, hour);
 }
 
-// a retreat: the soil around it is the air, the ground and the sky; still air, no sun
+// the surrounding soil is the air, the ground and the sky; still air, no sun
 static void retreat_conditions(Conditions *conditions, const Microclimate *climate, u64 hour, u64 depth_index,
                                bool shaded_ground)
 {
@@ -345,13 +336,13 @@ static void retreat_conditions(Conditions *conditions, const Microclimate *clima
     conditions->time_s = (f64)hour * seconds_per_hour;
     conditions->temperature_air_C = temperature;
     conditions->humidity_air_percent = humidity;
-    conditions->wind_speed_m_s = 0.01; // still air (the surface minimum)
+    conditions->wind_speed_m_s = 0.01; // the surface minimum
     conditions->temperature_substrate_C = temperature;
     conditions->pressure_Pa = climate->pressure_Pa;
     conditions->solar_direct_W_m2 = 0.0;
     conditions->solar_scattered_W_m2 = 0.0;
     conditions->zenith_deg = 90.0;
-    conditions->longwave_sky_W_m2 = soil_radiation; // enclosed by soil
+    conditions->longwave_sky_W_m2 = soil_radiation;
     conditions->longwave_ground_W_m2 = soil_radiation;
     conditions->ground_reflectivity = climate->ground_reflectivity;
     if (has_depth_values(&soil->water_potential_J_kg))
@@ -385,7 +376,7 @@ static f64 water_temperature_C(const Microclimate *climate, u64 hour, f64 depth_
 static void water_conditions(Conditions *conditions, const Microclimate *climate, u64 hour, f64 depth_fraction,
                              WaterProperties water_properties)
 {
-    // a place in water is only made where the pond has a temperature every hour (microclimate_from_values,
+    // places in water exist only where the pond has a temperature every hour (microclimate_from_values,
     // place_microhabitat, behaviour)
     assert(climate->temperature_water_profile_C.depth_count > 0 &&
            climate->temperature_water_profile_C.hour_count == climate_hour_count(climate));
@@ -394,8 +385,7 @@ static void water_conditions(Conditions *conditions, const Microclimate *climate
     conditions->temperature_substrate_C = water;
     conditions->temperature_ground_C = NAN;      // the ground is the water
     conditions->soil_water_potential_J_kg = 0.0; // free water
-    // around the skin: its uptake is limited by the skin alone, at once (Eq. 2 with k_soil
-    // unlimited and D = 0, the equilibrium flux), not by the hydraulics of a soil
+    // uptake limited by the skin alone (Eq. 2 with k_soil unlimited and D = 0, the equilibrium flux)
     conditions->soil_conductivity_kg_s_per_m3 = INFINITY;
     conditions->soil_diffusivity_m2_s = 0.0;
     conditions->substrate_conductivity_W_m_K = liquid_water(water_properties, water).conductivity_W_m_K;
@@ -435,8 +425,8 @@ static void microclimate_conditions(Conditions *conditions, const Microclimate *
             break;
         }
     }
-    // the food of everywhere and of each kind of place, as a table gives them (a kind takes only its
-    // own: food_density; in water, not the surface's above), for the plans of every kind
+    // food everywhere and of every kind of place, as a table gives them, for the plans of every kind
+    // (food_density picks the place's own; in water, not the surface's above)
     take_value(&conditions->deb_X, &climate->deb_X, hour);
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
@@ -458,11 +448,11 @@ static NamedColumns place_environment(const Microclimate *climate, const Place *
     {
         return {};
     }
-    // every hour from missing conditions: the columns the microclimate gives are those with a value
+    // from missing conditions, so the columns with a value are those the microclimate gives
     u64 hours = climate_hour_count(climate);
     Conditions *rows = push_array(arena, Conditions, hours);
     const Conditions none_given = missing_conditions();
-    Place dry_bed = {}; // its shade within each hour's limits, as in the run (shade_of_hour)
+    Place dry_bed = {}; // shade clamped per hour, as in the run (shade_of_hour)
     dry_bed.microhabitat.kind = MicrohabitatKind_surface;
     dry_bed.shade_percent = place->shade_percent;
     bool on_bed = false;
@@ -471,9 +461,9 @@ static NamedColumns place_environment(const Microclimate *climate, const Place *
         const bool dry = place->microhabitat.kind == MicrohabitatKind_water && !pond_has_water(climate, i);
         if (dry && on_dry_pond == OnDryPond_stop)
         {
-            hours = i + 1; // the run stops at this hour: its last row, in the water
+            hours = i + 1; // the run stops here: its last row, in the water
         }
-        // on the bed while dry, and while the refilled pond is under ice it does not enter (settle_choice)
+        // on the bed while dry, and while the refilled pond is iced and not entered (settle_choice)
         on_bed = on_dry_pond == OnDryPond_surface &&
                  (dry || (on_bed && pond_is_iced(climate, i) && !enters_water_under_ice));
         rows[i] = none_given;
@@ -496,14 +486,13 @@ static Habitat make_habitat(const Microclimate *microclimate, WaterProperties wa
     return habitat;
 }
 
-// The conditions of a place at an hour of the habitat.
 static Conditions conditions_of_place(const Habitat *habitat, const Place *place, u64 hour)
 {
-    // from the defaults: what the microclimate writes is a number (microclimate_from_values; the
-    // food may be infinite), or NaN where the default is NaN, so no default needs filling in again
+    // the microclimate writes numbers (food may be infinite), or NaN where the default is NaN, so no
+    // default needs filling in again
     Conditions conditions = default_conditions();
     microclimate_conditions(&conditions, habitat->microclimate, habitat->water_properties, place, hour);
-    if (!check_conditions(&conditions)) // the microclimate's values as they reach the animal
+    if (!check_conditions(&conditions))
     {
         add_to_error(" (in hour %s of the microclimate)", count_text(hour + 1).chars);
     }
@@ -518,7 +507,7 @@ static Conditions conditions_of_place(const Habitat *habitat, const Place *place
 static const Conditions *cached_conditions(const Habitat *habitat, ConditionsCache *cache, const Place *place, u64 hour)
 {
     const u64 kept = cache->count;
-    // the conditions found last first (a place-hour is kept once, so the order does not change the result)
+    // the last found first; a place-hour is kept once, so the order does not change the result
     if (kept > 0 && cache->hours[cache->last] == hour && same_place(&cache->places[cache->last], place))
     {
         return &cache->conditions[cache->last];
@@ -577,7 +566,6 @@ static f64 food_density(const Parameters *pars, const Conditions *conditions, Mi
     return row_or_default(conditions->deb_X, pars->deb_X);
 }
 
-// the hour of the microclimate at a day of the year and an hour of the day
 static u64 hour_at(const Microclimate *climate, f64 day_of_year, f64 hour)
 {
     if (climate->day_of_year.count == 0 || climate->hour.count == 0)

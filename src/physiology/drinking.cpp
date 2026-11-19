@@ -110,7 +110,7 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWea
                 const bool hourly = has_hourly_values(&weather->drinking_water_available, hours);
                 for (u64 i = 0; i < hours; ++i)
                 {
-                    // each value 0-1 where it is read (the parameter's range, check_conditions for the hours)
+                    // 0-1, checked where read (the parameter's range; check_conditions for the hours)
                     const f64 value = hourly && !isnan(weather->drinking_water_available.numbers[i])
                                           ? weather->drinking_water_available.numbers[i]
                                           : pars->drinking_water_available;
@@ -150,7 +150,7 @@ static f64 drinking_kg_s(const Parameters *pars, f64 available, f64 hydration, f
     {
         return 0.0;
     }
-    // m_d = a r W min(1, (1 - theta) / 0.01), r per hour
+    // m_d = a r W min(1, (1 - theta) / 0.01) in Eq. 1, r per hour; taper avoids chatter at theta = 1
     return available * pars->drinking_rate_per_h / seconds_per_hour * standard_mass_kg *
            minimum(1.0, (1.0 - hydration) / taper_hydration);
 }
@@ -167,8 +167,6 @@ static bool needs_surface_water(bool drinks, const Parameters *pars)
 
 static EnvironmentTable table_with_drinking_water(const Parameters *pars, const EnvironmentTable *table, Arena *arena)
 {
-    // at the surface: the place of the hour takes its share where a row reaches the animal
-    // (drinking_water_in), as in a microclimate
     DrinkingWeather weather = {};
     weather.time_s = table->times_s;
     weather.hour = table_column(table, &Conditions::hour, false, arena);

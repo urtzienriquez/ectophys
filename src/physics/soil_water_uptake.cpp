@@ -2,7 +2,6 @@
 // 12-28 C and 4e-6 at 6 C, linear in between (Fig. 13), constant outside.
 static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)
 {
-    // Tracy Fig. 13: K_cold at T_c <= T_cold, K_warm at T_c >= T_warm, linear in between
     const f64 cold = pars->uptake_cold_C;
     const f64 warm = pars->uptake_warm_C;
     if (temperature_core_C <= cold)
@@ -39,7 +38,6 @@ static f64 scaled_erfc(f64 x)
     return sum / (x * sqrt(pi));
 }
 
-// the soil of the place where it gives it, else the parameter
 static SoilProperties campbell_soil_hydraulics(const Parameters *pars, const Conditions *conditions,
                                                f64 soil_water_potential_J_kg)
 {
@@ -54,8 +52,7 @@ static SoilProperties campbell_soil_hydraulics(const Parameters *pars, const Con
     const f64 air_entry_given = row_or_default(conditions->soil_air_entry_J_kg, pars->soil_air_entry_J_kg);
     const f64 air_entry = -fabs(air_entry_given); // psi_e
     const f64 b = row_or_default(conditions->soil_campbell_b, pars->soil_campbell_b);
-    // the soil of the place, else the parameters, as Campbell's relations need it (they divide by b,
-    // by psi_e and by the pores): checked here, where every route's values meet
+    // checked here, where every route's values meet: Campbell's relations divide by b, psi_e and the pores
     if (!(b > 0.0 && air_entry != 0.0 && saturated_conductivity >= 0.0 && bulk_density >= 0.0 &&
           mineral_density > bulk_density))
     {
@@ -82,9 +79,8 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const BodyGeometry *
                                     f64 time_since_contact_s, f64 water_potential_body_J_kg, f64 temperature_core_C)
 {
     SoilUptake result = {};
-    // free water: in water (its temperature given; a table may interpolate the soil's potential into
-    // the hour it reaches the water), and on wet ground (wet_ground = water_available) where water is
-    // available to drink
+    // free water: in water (a table may interpolate the soil's potential into the hour it reaches the
+    // water), or on wet ground with water to drink (wet_ground = water_available)
     const bool free_water = !isnan(conditions->temperature_water_C) || (pars->wet_ground == WetGround_water_available &&
                                                                         conditions->drinking_water_available > 0.0);
     const f64 soil_water_potential_J_kg = free_water ? 0.0 : conditions->soil_water_potential_J_kg;
@@ -130,7 +126,7 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const BodyGeometry *
                                                             : sqrt(geometry->contact_area_m2 / (2.0 * pi));
     if (!(r0 > 0.0))
     {
-        return result; // no contact: no uptake
+        return result;
     }
     const f64 k_frog = uptake_conductance(pars, temperature_core_C);
     const f64 potential_difference = soil_water_potential_J_kg - water_potential_body_J_kg;
@@ -139,7 +135,7 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const BodyGeometry *
 
     if (k_soil <= 0.0)
     {
-        return result; // soil cannot conduct
+        return result;
     }
     if (isinf(k_soil))
     {
@@ -148,19 +144,13 @@ static SoilUptake soil_water_uptake(const Parameters *pars, const BodyGeometry *
         result.uptake_kg_s = result.uptake_equilibrium_kg_s;
         return result;
     }
-    // skin and soil in series. Tracy Eq. 2 (p. 294), as printed:
-    //   m_eq = (Psi_soil - Psi_frog) {1 / (A_v K_frog) + 1 / [(2 pi A_v)^(1/2) k_soil]}
-    // multiplies by the resistances (a misprint); evaluated as Eq. I-13 (p. 326):
+    // Tracy Eq. I-13 (p. 326; Eq. 2 as printed multiplies the resistances, a misprint):
     //   m_eq = (Psi_soil - Psi_frog) / [1 / (2 pi r0^2 K_frog) + 1 / (2 pi r0 k_soil)]
     result.uptake_equilibrium_kg_s = potential_difference / (skin_resistance + 1.0 / (2.0 * pi * r0 * k_soil));
-    // transient from t = 0. Eq. I-13 prints exp(s)^2; evaluated with exp(s^2), as Eq. 2 and the
-    // heat-equation solution (Carslaw and Jaeger 1959):
+    // Tracy Eq. I-13 with exp(s^2) for the printed exp(s)^2 (Carslaw and Jaeger 1959):
     //   m_s = m_eq [1 + (K_frog r0 / k_soil) exp(s^2) erfc(s)],  s = (1 + K_frog r0 / k_soil) (D t / r0^2)^(1/2)
-    // The factor starts at 1 + K_frog r0 / k_soil (the skin alone) and falls, within about 1 / a^2
-    // (a = s / t^(1/2); 3e-11 s in dry soil), to a tail in 1 / sqrt(t). A solver's stage at t = 0
-    // would hold that start over a whole step, so over the first contact_head_s the factor is the
-    // line that takes in exactly its water, int_0^tau exp(a^2 t) erfc(a t^(1/2)) dt
-    // = (exp(x^2) erfc(x) - 1 + 2 x / sqrt(pi)) / a^2 (x = a tau^(1/2)), and meets it at tau.
+    // Over the first contact_head_s the factor is a line taking in exactly the water of the curve, so a
+    // solver stage at t = 0 does not hold the skin-alone start over a whole step.
     const f64 ratio = k_frog * r0 / k_soil;
     f64 factor = 1.0;
     if (diffusivity > 0.0 && isfinite(time_since_contact_s) && time_since_contact_s >= 0.0)

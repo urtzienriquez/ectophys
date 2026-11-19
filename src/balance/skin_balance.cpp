@@ -52,7 +52,7 @@ static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const BodyGe
             {
                 fail("water_light = attenuated needs the depth of the animal under water: the pond "
                      "depth (water_depth_cm) or the environment column submersion_depth_m");
-                return in; // the same object as the other return: built in place
+                return in; // same object as the other return, so it is built in place
             }
             in.radiation = radiation_under_water(&above, submerged, depth, pars->water_light_attenuation_per_m,
                                                  &in.submerged_solar_share);
@@ -119,7 +119,7 @@ struct SkinResidual
     s32 next;
 };
 
-// Eq. 6 as a residual, zero at T_s:
+// Tracy 1976 Eq. 6 (p. 297) as a residual, zero at T_s, K_cs for J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t:
 //   Q_abs + K_cs (T_c - T_s) + h_w A_w (T_w - T_s)
 //     - epsilon sigma F A_s T_s^4 - h_c A_s (T_s - T_a) - L h_D A_s (rho_s - rho_a)
 static f64 surface_net_W(const SkinBalance *balance, bool with_inner)

@@ -1,7 +1,4 @@
-// The definition of a column ectophys knows (no data): its name, the member of Conditions it
-// fills, its default when the column is absent, and whether a run with the weather needs it;
-// made from CONDITIONS_COLUMNS (conditions.h), in the order of the members (the order of the
-// checks, so the first missing column is named)
+// In the order of the members, which is the order of the checks, so the first missing column is named.
 struct ColumnDefinition
 {
     const char *name;
@@ -13,7 +10,6 @@ struct ColumnDefinition
 const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER)};
 #undef COLUMN_OF_MEMBER
 
-// the range of a value of the conditions
 struct ConditionsRange
 {
     f64 Conditions::*conditions_member;
@@ -53,8 +49,7 @@ static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *h
     {
         return {time_count - 1, false};
     }
-    // first row with time_s >= the requested time: that of the last search, the one after it, or
-    // searched
+    // first row with time_s >= the requested time: the hint, the row after it, or a search
     u64 upper = *hint;
     if (!(upper >= 1 && upper < time_count && values[upper - 1] < time_s && time_s <= values[upper]))
     {
@@ -65,7 +60,7 @@ static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *h
         }
     }
     *hint = upper;
-    return {upper, time_s != values[upper]}; // at a row: its own values, not interpolated to them
+    return {upper, time_s != values[upper]}; // exactly at a row: not interpolated
 }
 
 static bool check_conditions(const Conditions *conditions)
@@ -74,7 +69,7 @@ static bool check_conditions(const Conditions *conditions)
     {
         const ConditionsRange *range = &conditions_ranges[i];
         const f64 value = conditions->*(range->conditions_member);
-        if (value < range->lowest || value > range->highest) // NaN (not given) passes
+        if (value < range->lowest || value > range->highest) // NaN passes
         {
             fail("%s must be from %g to %g, not %g", range->name, range->lowest, range->highest, value);
             return false;
@@ -90,7 +85,7 @@ static bool check_conditions(const Conditions *conditions)
         fail("pressure_Pa must be positive, not %g", conditions->pressure_Pa);
         return false;
     }
-    // a body's hydration (m / W) as hydration_initial; foraging 0 or 1
+    // hydration m / W, as hydration_initial
     if (conditions->hydration <= 0.0 || conditions->hydration > 1.0)
     {
         fail("hydration must be above 0 and at most 1, not %g", conditions->hydration);
@@ -119,7 +114,7 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
         f64 value;
         if (!isfinite(va) || !isfinite(vb))
         {
-            value = weight < 0.5 ? va : vb; // missing and infinite values are not interpolated (the nearer row)
+            value = weight < 0.5 ? va : vb;
         }
         else
         {
@@ -128,13 +123,12 @@ static Conditions interpolate_conditions(const Conditions *a, const Conditions *
         result.*conditions_member = value;
     }
     result.time_s = time_s;
-    // the water to drink holds over the hour that starts at the row (not interpolated), and so
-    // does the hour of the day (23 h is followed by 0 h)
+    // held over the hour that starts at the row, not interpolated: drinking water, the hour of the
+    // day (23 h is followed by 0 h), the start of soil contact (a new contact starts at its row), the day
     result.drinking_water_available = weight < 1.0 ? a->drinking_water_available : b->drinking_water_available;
     result.hour = weight < 1.0 ? a->hour : b->hour;
-    // and so does the start of the contact with the soil (a new contact starts at its row)
     result.soil_contact_start_s = weight < 1.0 ? a->soil_contact_start_s : b->soil_contact_start_s;
-    result.day_of_year = weight < 1.0 ? a->day_of_year : b->day_of_year; // and so does the day
+    result.day_of_year = weight < 1.0 ? a->day_of_year : b->day_of_year;
     return result;
 }
 
@@ -201,14 +195,14 @@ static NamedColumns columns_with_values(const Conditions *rows, u64 row_count, A
 static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena)
 {
     EnvironmentTable table = {};
-    // the number of rows is that of the known columns given; unknown columns are ignored
+    // unknown columns are ignored
     u64 row_count = 0;
     bool first = true;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
         const ColumnDefinition *definition = &column_definitions[c];
         const NamedColumn *found = given_column(data, definition->name);
-        if (found && found->text) // a column the model reads (others are skipped)
+        if (found && found->text)
         {
             fail("environment column %s is not numbers: %s", definition->name, found->text);
             return {};
@@ -238,7 +232,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
         fail("environment has no rows");
         return {};
     }
-    Conditions *rows = push_array(arena, Conditions, row_count); // every member written below (a column each)
+    Conditions *rows = push_array(arena, Conditions, row_count);
     table.rows = rows;
     table.row_count = row_count;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
@@ -256,7 +250,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
                     fail("missing value in required column %s in row %s", definition->name, count_text(i + 1).chars);
                     return {};
                 }
-                // the weather and the time are finite (Inf has a meaning elsewhere: unlimited food, ...)
+                // weather and time must be finite (Inf means something elsewhere: unlimited food, ...)
                 const bool is_time = needs_time && same_text(definition->name, "time_s");
                 if ((isinf(value) && (definition->required || is_time)) || (isnan(value) && is_time))
                 {

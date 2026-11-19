@@ -1,6 +1,5 @@
 static f64 humidity_skin_from_potential(f64 water_potential_body_J_kg, f64 temperature_skin_C)
 {
-    // Kelvin equation, Psi in J/kg, T_s in K
     const f64 relative_humidity = 100.0 * exp(water_potential_body_J_kg * molar_mass_water /
                                               (universal_gas_constant * celsius_to_kelvin(temperature_skin_C)));
     return minimum(relative_humidity, 100.0);

@@ -1,12 +1,10 @@
-// The model as a C library (ectophys.h): what a calculation is given, collected by name in the
-// call; the calculations of run/simulation.h; the result read back by column.
-// Used by R (r_glue.c, compiled with it into one shared object) and, as bin/libectophys.so,
-// by any language that calls C. Not part of the command-line program.
+// The C library (ectophys.h): inputs collected by name in the call, the calculations of
+// run/simulation.h, the result read back by column. Compiled with r_glue.c into R's shared object.
 
 #include "ectophys.h"
-#include "../model.cpp" // the whole model (a unity build)
+#include "../model.cpp" // unity build
 
-// A column of a result: numbers (the value of row i at numbers[i * stride]) or texts.
+// Numbers (row i at numbers[i * stride]) or texts.
 struct ResultColumn
 {
     const char *name;
@@ -17,10 +15,10 @@ struct ResultColumn
 
 struct EctophysCall
 {
-    Arena arena; // everything of the call, the call itself included
+    Arena arena; // the call itself included
     bool failed;
     char error[sizeof(global_error.message)];
-    // what a calculation is given
+    // inputs
     Parameters animal;
     bool is_life_cycle;
     LifeCycle cycle;
@@ -29,7 +27,7 @@ struct EctophysCall
     bool microclimate_given;
     ClimateValues climate;
     DecisionMoment moment; // of ectophys_explain_behaviour
-    // the result of the last calculation
+    // the last calculation's result
     ResultColumn columns[256];
     u64 column_count, row_count;
     InfoItem info[64];
@@ -41,20 +39,18 @@ struct EctophysCall
 
 // ---- the error of a call ----
 
-// at the start of a function of the call: false when the call has already failed; the error
-// state of the thread is cleared (an error left by another call is not this call's)
+// false when the call has already failed; clears the thread's error, which may be another call's
 static bool enter_call(EctophysCall *call)
 {
     if (call->failed)
     {
         return false;
     }
-    global_error = {}; // the thread's error: a function of the call starts without one
+    global_error = {};
     return true;
 }
 
-// at the end of a function of the call: the error of the thread, if any, becomes the call's;
-// 0, or 1 on an error
+// the thread's error, if any, becomes the call's; 0, or 1 on an error
 static s32 leave_call(EctophysCall *call)
 {
     if (!failed())
@@ -84,7 +80,7 @@ extern "C" EctophysCall *ectophys_begin(void)
     call->animal = default_parameters();
     call->moment = default_decision_moment();
     call->place = "";
-    call->arena = arena; // from here on, the call's own (the copy above is not used again)
+    call->arena = arena; // the local copy is not used again
     return call;
 }
 
@@ -94,7 +90,7 @@ extern "C" void ectophys_end(EctophysCall *call)
     {
         return;
     }
-    Arena arena = call->arena; // the call is in it
+    Arena arena = call->arena; // copied out: the call is in it
     free_arena(&arena);
 }
 
@@ -115,7 +111,7 @@ extern "C" int ectophys_parameter(EctophysCall *call, const char *key, const cha
     return leave_call(call);
 }
 
-// the first parameter of a stage or period makes the run a life cycle, its stages at the defaults
+// the first stage or period parameter makes the run a life cycle, its stages at the defaults
 static void begin_life_cycle(EctophysCall *call)
 {
     if (call->is_life_cycle)
@@ -172,7 +168,7 @@ extern "C" int ectophys_period(EctophysCall *call, const char *name, const char 
     return leave_call(call);
 }
 
-// the period given last (0: none yet, an error)
+// 0 and an error when none was given
 static Period *last_period(EctophysCall *call)
 {
     if (!call->is_life_cycle || call->cycle.period_count == 0)
@@ -246,7 +242,6 @@ extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const
         return 1;
     }
     call->microclimate_given = true;
-    // the values, R's or Julia's, copied into the call's memory
     add_climate_value(&call->climate, name, copy_numbers(&call->arena, values, rows * columns).numbers, rows, columns,
                       &call->arena);
     return leave_call(call);
@@ -268,7 +263,7 @@ extern "C" int ectophys_microclimate_folder(EctophysCall *call, const char *fold
     return leave_call(call);
 }
 
-// whether the call was given what a calculation other than a run takes (given_what_it_takes)
+// given_what_it_takes
 static bool takes(const EctophysCall *call, const char *calculation, bool microclimate)
 {
     return given_what_it_takes(calculation, microclimate,
@@ -277,7 +272,6 @@ static bool takes(const EctophysCall *call, const char *calculation, bool microc
 
 // ---- the calculations ----
 
-// the result of a run or calculation: its columns, row after row, and its reports
 static void store_result(EctophysCall *call, const SimulationResult *result)
 {
     const u64 columns = result->column_count, rows = result_rows(result);
@@ -307,7 +301,6 @@ static void store_result(EctophysCall *call, const SimulationResult *result)
     call->info_count = result->info_count;
 }
 
-// the result stored unless the calculation failed, and the call left
 static s32 leave_with_result(EctophysCall *call, const SimulationResult *result)
 {
     if (!failed())
@@ -326,9 +319,6 @@ static void add_texts(EctophysCall *call, const char *name, const char **texts)
     column->texts = texts;
 }
 
-// The lines of a parameter file (key, value) or of a life cycle file (also each line's section and
-// whether it is a key of selection), as text rows, their keys checked as the command line does
-// and their values written to be read back exactly (exact_value_text).
 static int file_rows(EctophysCall *call, const char *path, bool life_cycle)
 {
     if (!enter_call(call))
@@ -345,7 +335,7 @@ static int file_rows(EctophysCall *call, const char *path, bool life_cycle)
     {
         return leave_call(call);
     }
-    // a row per line, and one per section's header (an empty key: a section without lines is still one)
+    // one row per section header too, so a section without lines still shows
     const u64 most = file.count + file.section_count;
     const char **sections = push_array(&call->arena, const char *, most);
     const char **keys = push_array(&call->arena, const char *, most);
@@ -413,7 +403,6 @@ extern "C" int ectophys_life_cycle_rows(EctophysCall *call, const char *path)
     return file_rows(call, path, true);
 }
 
-// the parameters of the run: of the first stage of a life cycle, or of the animal
 extern "C" int ectophys_run(EctophysCall *call)
 {
     if (!enter_call(call))
@@ -461,7 +450,7 @@ extern "C" int ectophys_run_deb(EctophysCall *call)
     return leave_with_result(call, &result);
 }
 
-// the run of one of the calls; true when it failed (its error in the call)
+// true when it failed (its error in the call)
 static bool run_prepared_call(void *data, u64 item)
 {
     EctophysCall *const *calls = (EctophysCall *const *)data;
@@ -563,7 +552,7 @@ extern "C" int ectophys_explain_behaviour(EctophysCall *call)
         takes(call, "explain", true) ? microclimate_from_values(&call->climate) : Microclimate{};
     const SimulationResult result =
         failed() ? SimulationResult{} : explain_decision(&call->animal, &climate, &call->moment, &call->arena);
-    call->steps = result.steps; // none after an error
+    call->steps = result.steps;
     call->step_count = result.step_count;
     const char *chosen = info_value(&result, "chosen");
     call->place = chosen ? chosen : "";
@@ -618,7 +607,7 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     }
     for (u64 i = 0; i < rows; ++i)
     {
-        // the fields between tabs, the description last (it has no tab)
+        // the description is last (no tab after it)
         const TextArray field = split_text(arena, lines.texts[i + 1], '\t');
         assert(field.count == array_count(names));
         for (u64 j = 0; j < array_count(names); ++j)

@@ -1,10 +1,7 @@
-// The shelters of both rule sets (behaviour_shelter: first_in_range, the first refuge that meets
-// the targets, the refuges in their order and the retreats from the shallowest to the deepest;
-// wettest, when water is short; thresholds, NicheMapR's retreat by its soil temperature,
-// retreat_by_soil_temperature), and a body state for dry when the animal is still short of water
-// there.
+// Shelter for both rule sets (behaviour_shelter: first_in_range, wettest, thresholds), and a body
+// state for dry when the animal is still short of water there.
 
-const f64 wettest_tie_J_kg = 0.01;
+const f64 wettest_tie_J_kg = 0.01; // soil water potentials closer than this are ties
 
 static Choice refuge_choice(Decision *decision, const Microhabitat *refuge)
 {
@@ -21,8 +18,7 @@ static Choice refuge_choice(Decision *decision, const Microhabitat *refuge)
 static Choice retreat_by_soil_temperature(Decision *decision, u64 hour)
 {
     // NicheMapR's SELDEP.f: the shallowest retreat with soil within CT_min and
-    // CT_max - (CT_max - VT_max) / 2, else the deepest (at each depth, the grounds in the order of
-    // retreat_ground; the deepest of the last)
+    // CT_max - (CT_max - VT_max) / 2, else the deepest (grounds in retreat_ground's order)
     const f64 lowest = decision->animal->parameters.temperature_critical_min_C;
     const f64 highest = decision->animal->parameters.temperature_critical_max_C -
                         0.5 * (decision->animal->parameters.temperature_critical_max_C -
@@ -122,7 +118,7 @@ static RankedRefuge rank_refuge(Decision *decision, OptionSearch *search, const 
     return RankedRefuge{*choice, outside, potential};
 }
 
-// strictly better: closer to within the critical temperatures, then wetter
+// Strictly: closer to the critical temperature range, then wetter.
 static bool better_refuge(const RankedRefuge *a, const RankedRefuge *b)
 {
     if (fabs(a->outside_C - b->outside_C) > thermal_tie_C)
@@ -132,8 +128,8 @@ static bool better_refuge(const RankedRefuge *a, const RankedRefuge *b)
     return a->potential_J_kg > b->potential_J_kg + wettest_tie_J_kg;
 }
 
-// Sheltered in a retreat and still short of water there (no depth avoids it): its first body state
-// for dry (when=dry), when that does better (regulation_priority).
+// In a retreat and still short of water: its first body state with when=dry, if that does better
+// (regulation_priority).
 static Choice conserve_water(Decision *decision, OptionSearch *search, const HourState *hour_state,
                              const Choice *chosen)
 {
@@ -180,7 +176,6 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
     {
         note(decision, "it has no refuges (refuges is empty)");
     }
-    // its usual place first, when that is a shelter
     const bool usual_shelter_first =
         usual_first && decision->rules->usual_choice.place.microhabitat.kind != MicrohabitatKind_surface;
     switch (decision->animal->parameters.behaviour_shelter)
@@ -218,9 +213,8 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
         }
         case BehaviourShelter_wettest:
         {
-            // ranked by d_CT = max(CT_min - T(t + dt), 0, T(t + dt) - CT_max), then by -Psi_soil
-            // (no soil water given: the driest). Psi_soil, not the hour's water gain: over days
-            // the animal comes to equilibrium with its soil.
+            // ranked by d_CT = max(CT_min - T(t + dt), 0, T(t + dt) - CT_max), then by -Psi_soil, not the
+            // hour's water gain: over days the animal comes to equilibrium with its soil
             Choice *candidates = push_array(decision->memory->arena, Choice, decision->rules->refuge_count + 1);
             u64 place_count = 0;
             if (usual_shelter_first && is_available(decision, hour_state, &decision->rules->usual_choice))
@@ -302,12 +296,12 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
 
 static Choice shelter_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first)
 {
-    OptionSearch own = {}; // none given: a search of its own
+    OptionSearch own = {};
     search = search ? search : &own;
     Choice chosen = {};
     if (!choose_shelter(decision, search, hour_state, usual_first, &chosen))
     {
-        chosen = best_or_current(decision, search, hour_state); // without refuges: stays
+        chosen = best_or_current(decision, search, hour_state);
     }
     return conserve_water(decision, search, hour_state, &chosen);
 }

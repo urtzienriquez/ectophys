@@ -1,20 +1,5 @@
-// The coupled water and energy model of Tracy (1976), for any shape of animal/geometry.h.
-//
-// Core energy balance, Tracy 1976 Eq. 7, as printed (p. 298):
-//   1/2 J [2 pi A_v A_c / (A_c - A_v)]^(1/2) k_t (T_v - T_c) + M(T_c, W)
-//     = J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (T_c - T_s) + L V (rho_l - rho_a) + [W c_p (dT_c/dt)]
-// as evaluated, solved for the storage, with T_s from Eq. 6 (balance/skin_balance.h):
-//   m c_p dT_c/dt = K_vc (T_v - T_c) + M(T_c, m) - K_cs (T_c - T_s) - L V (rho_l - rho_a)
-// (heat capacity of the current mass m, not W; M from Andrews and Pough 1985; respiration
-// and c_p from NicheMapR's ectotherm, which Tracy does not give)
-//
-// Shell and limbs nodes: Tracy 1982, Figs. 4 and 6; blood flow, Tracy 1982 Eq. 9.
-//
-// Water balance, Tracy 1976 Eq. 1 (p. 294) and Eq. 4 (p. 295), as printed:
-//   m_s = m_a + m_u + m_o + m_st,   m_st = W (d theta / d Psi) (d Psi / dt)
-// as evaluated, Eq. 1 integrated as the change of mass (Eq. 4 not needed; theta = m / W):
-//   dm/dt = m_st = m_s - m_a - m_u - m_o (+ m_d)
-// (m_o: respiratory and ocular; m_s includes DEB food and metabolic water; m_d: drinking)
+// The coupled heat and water balance of Tracy (1976) for any body shape: the core (Eq. 7), optional
+// shell and limbs nodes (Tracy 1982) and the body's water (Eq. 1).
 
 #ifndef ECTOPHYS_BALANCE_HEAT_WATER_BALANCE_H
 #define ECTOPHYS_BALANCE_HEAT_WATER_BALANCE_H
@@ -44,12 +29,12 @@ struct Fluxes
     f64 temperature_core_rate_K_s; // dT_c/dt
     // heat gained from the environment / whole heat capacity (dT_c/dt for one node)
     f64 temperature_body_rate_K_s;
-    f64 evaporation_kg_s;              // m_a (skin)
-    f64 eyes_kg_s;                     // eyes
+    f64 evaporation_kg_s; // m_a (skin)
+    f64 eyes_kg_s;
     f64 respiration_kg_s;              // m_o (respiratory)
     f64 uptake_kg_s;                   // m_s
     f64 food_water_kg_s;               // DEB: food and metabolic water less that of faeces and urine (0 without)
-    f64 drinking_kg_s;                 // m_d, the water drunk (0 when not drinking)
+    f64 drinking_kg_s;                 // m_d
     f64 uptake_equilibrium_kg_s;       // m_eq
     f64 soil_conductivity_kg_s_per_m3; // k_soil used
     f64 soil_diffusivity_m2_s;         // D used
@@ -91,18 +76,15 @@ static BodyInputs default_body_inputs()
     inputs.respiratory_quotient = 0.8;
     return inputs;
 }
-// How a thirsty animal drinks in the coming hour: at a rate (drinking = rate), or by a refill after
-// the choice of place (refill) where the body's water is integrated (a transient run, a decision
-// explained; with the hydration fixed, steady state and mode given, it does not refill).
+// How a thirsty animal drinks in the coming hour: at a rate, or by a refill after the choice of place
+// (only where the body's water is integrated).
 static void set_drinking_inputs(BodyInputs *inputs, Drinking how, bool thirsty, bool water_integrated)
 {
     inputs->drinking = thirsty && how == Drinking_rate;
     inputs->refilling = water_integrated && thirsty && how == Drinking_refill;
 }
-// BodyInputs from the budget's rates at T_ref (per physiological day): heat, oxygen as
-// heat (20.1 J/ml O2) and the water of food processed, metabolism, faeces and urine. Food
-// water becomes body water when processed (as NicheMapR's DEB model); until then it is in
-// the stomach, part of the standard mass.
+// BodyInputs from the budget's rates at T_ref: heat, oxygen as heat (20.1 J/ml O2) and water; food
+// water becomes body water when processed (as NicheMapR's DEB model).
 static void set_body_inputs_from_budget(const Parameters *pars, const EnergyBudget *budget, const DebFlows *rates,
                                         BodyInputs *inputs);
 

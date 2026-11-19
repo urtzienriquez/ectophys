@@ -3,24 +3,20 @@
 #ifndef ECTOPHYS_BALANCE_SKIN_BALANCE_H
 #define ECTOPHYS_BALANCE_SKIN_BALANCE_H
 
-// Tracy Eq. 6 (p. 297), as printed:
-//   Q_abs + J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (T_c - T_s)
-//     = epsilon sigma A_s F T_s^4 + h_c A_s (T_s - T_a) + L h_D A_s (rho_s - rho_a)
-// evaluated with K_cs (conduction.h) and evaporation.h. In water the submerged part A_w adds
-// h_w A_w (T_w - T_s) and the air terms apply to the rest; with water_light = attenuated it gets
-// sunlight by Beer-Lambert, I(z) = I(0) exp(-K_d z), without surface reflection or refraction.
+// The terms of Tracy Eq. 6; in water the submerged part A_w adds h_w A_w (T_w - T_s) and the air
+// terms apply to the rest.
 struct SkinBalance
 {
-    f64 temperature_skin_C;    // T_s
-    f64 radiation_absorbed_W;  // Q_abs
-    f64 core_to_skin_W;        // with blood flow (K_cs + K_b) (T_c - T_s)
-    f64 blood_to_skin_W;       // 0 without blood flow
-    f64 water_to_skin_W;       // 0 out of water
-    f64 longwave_emitted_W;    // epsilon sigma F A_s T_s^4
-    f64 convection_W;          // h_c A_s (T_s - T_a)
-    f64 evaporation_W;         // L (m_a + eyes)
-    f64 evaporation_kg_s;      // m_a, skin (Eq. 3)
-    f64 eyes_kg_s;             // eyes
+    f64 temperature_skin_C;   // T_s
+    f64 radiation_absorbed_W; // Q_abs
+    f64 core_to_skin_W;       // with blood flow (K_cs + K_b) (T_c - T_s)
+    f64 blood_to_skin_W;      // 0 without blood flow
+    f64 water_to_skin_W;      // 0 out of water
+    f64 longwave_emitted_W;   // epsilon sigma F A_s T_s^4
+    f64 convection_W;         // h_c A_s (T_s - T_a)
+    f64 evaporation_W;        // L (m_a + m_eyes)
+    f64 evaporation_kg_s;     // m_a, skin (Eq. 3)
+    f64 eyes_kg_s;
     f64 humidity_skin_percent; // h_s
     ConvectionCoefficients convection;
     AbsorbedRadiation radiation;
@@ -56,17 +52,17 @@ struct SkinBalanceInputs
     f64 temperature_core_C;
     f64 temperature_air_C;
     f64 temperature_substrate_C;
-    f64 core_to_skin_conductance_W_K; // K_cs, W / K
+    f64 core_to_skin_conductance_W_K; // K_cs
     // blood flow, m_b c_b (W/K), while the skin is warmer than the inner node (heating) or cooler
     f64 blood_heating_W_K;
     f64 blood_cooling_W_K;
-    f64 emission_factor_W_K4; // epsilon sigma F A_s, W / K4
-    f64 exposed_area_m2;      // A_s, m2 (in air)
+    f64 emission_factor_W_K4; // epsilon sigma F A_s
+    f64 exposed_area_m2;      // A_s, in air
     EvaporationInputs evaporation;
     bool in_water;
     f64 temperature_water_C;
-    f64 submerged_area_m2; // A_w, m2
-    f64 water_length_m;    // convection length for h_w, m
+    f64 submerged_area_m2; // A_w
+    f64 water_length_m;    // convection length for h_w
     f64 water_speed_m_s;
     WaterProperties water_properties; // for h_w
     // share of the absorbed sunlight on the submerged part (0 unless water_light = attenuated)
@@ -78,9 +74,8 @@ static f64 submerged_share(const Parameters *pars, const Conditions *conditions)
 // The radiation absorbed, the emission and the areas of the skin in air times a share (the rest
 // of the skin is in water, or a limb).
 static void scale_air_side(SkinBalanceInputs *in, f64 share);
-// The terms set by the conditions and the posture alone, not by the body's temperatures: the
-// air, the radiation absorbed and the convection inputs of the skin and of the limbs (with limbs).
-// Built once for conditions that come back (heat_water_balance.h conditions_terms).
+// The terms set by the conditions and posture alone, not by the body's temperatures; built once and
+// reused while the conditions recur.
 struct ConditionsTerms
 {
     AirState air;
@@ -93,8 +88,7 @@ static SkinBalanceInputs skin_balance_terms(const Parameters *pars, const BodyGe
 // h_w A_w, the conductance between the submerged skin at T_s and the water (W/K; in water).
 static f64 water_conductance_W_K(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
 static SkinBalance evaluate_skin_balance(const SkinBalanceInputs *inputs, f64 temperature_skin_C);
-// The net heat into the surface (W): absorbed, from the inner node (with_inner) and from the
-// water, less emitted, convected and evaporated (zero at the surface's temperature).
+// Net heat into the surface (W), the Eq. 6 residual; with_inner includes the heat from the inner node.
 static f64 surface_net_W(const SkinBalance *balance, bool with_inner);
 // The temperatures a body temperature is searched in: within margin_K of the core, air,
 // substrate and water temperatures.

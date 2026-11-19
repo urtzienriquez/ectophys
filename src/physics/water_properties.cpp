@@ -2,11 +2,8 @@
 const f64 kell[6] = {999.83952, 16.945176, -7.9870401e-3, -46.170461e-6, 105.56302e-9, -280.54253e-12};
 const f64 kell_denominator = 16.879850e-3;
 
-// Kell (1975), as printed in Jones and Harris (1992, Eq. 1, p. 335), t in C, 0-150 C:
-//   rho = (999.83952 + 16.945176 t - 7.9870401e-3 t^2 - 46.170461e-6 t^3
-//          + 105.56302e-9 t^4 - 280.54253e-12 t^5) / (1 + 16.897850e-3 t)
-// evaluated with 16.879850e-3 in the denominator (a transposition: it gives their Table 2,
-// 998.203 kg/m3 at 20 C) and t on ITS-90
+// Kell (1975), in Jones and Harris (1992, Eq. 1): rho = N(t) / (1 + b t), t in C (ITS-90); b is 16.879850e-3,
+// not the printed 16.897850e-3 (a transposition: this gives their 998.203 kg/m3 at 20 C)
 static f64 water_density_kg_m3(f64 temperature_C)
 {
     const f64 t = temperature_C;
@@ -14,11 +11,8 @@ static f64 water_density_kg_m3(f64 temperature_C)
            (1.0 + kell_denominator * t);
 }
 
-// Jamieson et al. (1969), in Sharqawy et al. (2010, Table 3, Eq. 9, p. 360), 273.15-453.15 K:
-//   c = A + B T + C T^2 + D T^3 (kJ / (kg K)), A = 5.328 - 9.76e-2 S + 4.04e-4 S^2,
-//   B = -6.913e-3 + 7.351e-4 S - 3.15e-6 S^2, C = 9.6e-6 - 1.927e-6 S + 8.23e-9 S^2,
-//   D = 2.5e-9 + 1.666e-9 S - 7.125e-12 S^2
-// evaluated at S = 0, in J / (kg K)
+// Jamieson et al. (1969), in Sharqawy et al. (2010, Eq. 9): c = A + B T + C T^2 + D T^3 (kJ / (kg K)),
+// at salinity S = 0
 static f64 water_specific_heat_J_kg_K(f64 temperature_C)
 {
     const f64 kelvin = celsius_to_kelvin(temperature_C);

@@ -1,14 +1,13 @@
-// The times the integration must reach: output and environment times (steps never cross
-// them), merged within the time tolerance.
+// Output and environment times, which steps never cross, merged within the time tolerance.
 struct IntegrationTargets
 {
     f64 *times_s;
-    u8 *is_output; // per time
+    u8 *is_output;
     u64 count;
     f64 time_tolerance_s;
     bool start_is_output;
 };
-// the index of the (sorted) time within the tolerance of time_s, or count: none
+// index of the sorted time within the tolerance of time_s, or count if none
 static u64 near_index(const f64 *times, u64 count, f64 time_tolerance_s, f64 time_s)
 {
     const u64 next = first_not_below(times, count, time_s - time_tolerance_s);
@@ -67,60 +66,60 @@ static IntegrationTargets integration_targets(const f64 *output_times, u64 outpu
     return targets;
 }
 
-// A transient run of one animal (with its life cycle); the functions below advance it.
+// One animal with its life cycle.
 struct TransientRun
 {
-    Arena *arena;                      // the run's: animals, targets, times, behaviour's memory
+    Arena *arena;                      // animals, targets, times, behaviour's memory
     const Parameters *shared_settings; // shared by every stage and period
     RunEnvironment environment;
     EnergyBudget energy_budget;
-    EnergyBudget *budget; // &energy_budget with the DEB model, else null
+    EnergyBudget *budget; // null without DEB
     DebState deb_state;
     LifeAnimals life;
     Animal *animal;                        // of the hour
     const BehaviourRules *behaviour_rules; // or null
     const Parameters *parameters;
     s64 animal_change_count;
-    F64Array environment_times; // the times of the environment (not a copy)
+    F64Array environment_times; // not a copy
     f64 start_time_s;
     IntegrationTargets targets;
     Choice choice;
-    ConditionsCache conditions_cache; // the conditions of the place-hours computed last (microhabitats.h)
-    f64 contact_start_s;              // when it came onto its soil
+    ConditionsCache conditions_cache;
+    f64 contact_start_s; // when it came onto its soil
     StateLayout layout;
     SkinGuess skin_guess;
     OdeIntegrator integrator;
     BodyInputs inputs;        // of the hour: set by plan_drinking() and take_hour_inputs()
     IntervalPlans hour_plans; // of the coming hour at each kind of place (plan_hour_inputs)
     BehaviourMemory memory;
-    f64 deb_start_s;              // the start of the budget's interval
-    DebFlows deb_since_output;    // the budget's flows since the last output row, for the next
+    f64 deb_start_s;              // start of the budget's interval
+    DebFlows deb_since_output;    // the budget's flows since the last output row
     f64 deb_since_output_s;       // and the time they cover
     f64 deb_foraging_s;           // of deb_since_output_s, the time spent foraging
-    f64 deb_temperature_C;        // the body temperature at its start (kappa(T), romoli)
+    f64 deb_temperature_C;        // body temperature at its start (kappa(T), romoli)
     bool drinking, thirsty;       // any stage drinks; thirsty in the coming hour
     f64 drinking_water_available; // in the coming hour, held to its end (hold_hour)
     s64 refill_count;
     f64 refill_kg;
-    bool rehydrates_at_lethal; // at lethal dehydration (else stop)
+    bool rehydrates_at_lethal; // else stops at lethal dehydration
     s32 rehydration_event_count;
     s64 full_hydration_event_count;
     f64 rehydration_water_kg;
     F64List event_times;
     BehaviourCounts behaviour_counts;
     BehaviourCounts counts_before_hour; // before the hour planned last, which ends at hour_end_s
-    bool posture_forced;                // a new animal without the body state: the hour's change of posture
+    bool posture_forced;                // by a new animal without the body state
     f64 hour_start_s, hour_end_s;
     bool has_output;
     f64 last_output_s;
     bool stopped;
     f64 stop_time_s;
-    const char *stop_reason; // a text of the code
+    const char *stop_reason;
     NodeColumns node_columns;
     SimulationResult result;
-    u64 table_time_hint; // where the last time fell in the table (find_time_interval)
-    // the conditions and their terms at the time of the last evaluation, for the next at the same
-    // time (the last stages of a step, the columns of a Jacobian); forgotten at every advance
+    u64 table_time_hint; // find_time_interval
+    // the conditions and terms of the last evaluation, reused at the same time (the last stages of a
+    // step, the columns of a Jacobian); forgotten at every advance
     f64 terms_time_s;
     Conditions terms_conditions;
     ConditionsTerms terms;
@@ -138,9 +137,7 @@ static Conditions conditions_now(TransientRun *run, f64 time_s)
         drinking_water_in(run->choice.place.microhabitat.kind, conditions.drinking_water_available);
     return conditions;
 }
-// Without behaviour, the contact starts when the table says (its column soil_contact_start_s, held
-// between rows), else at the start of the run; with behaviour, at each move onto another soil
-// (choose_for_hour). A new contact starts the steps again, small: soil uptake falls as 1/sqrt(t).
+// A new soil contact restarts the steps small: soil uptake falls as 1/sqrt(t).
 static void follow_table_contact(TransientRun *run, f64 time_s)
 {
     if (run->behaviour_rules)
@@ -172,9 +169,8 @@ static void transient_rates(void *data, f64 time_s, const f64 *y, f64 *dydt)
     body_derivatives(run->animal, &run->inputs, &run->layout, conditions, &run->terms, time_s - run->contact_start_s, y,
                      &run->choice.posture, dydt, &run->skin_guess);
 }
-// Events: lethal dehydration (m / W - hydration_lethal crosses zero) and full hydration
-// (1 - m / W crosses zero, where urination switches on, or uptake off: the step that carries
-// the body past m = W is cut there, and a full body, set to m = W, stays there with m_st = 0).
+// Events: lethal dehydration (m / W = hydration_lethal) and full hydration (m = W, where
+// urination switches on or uptake off; a full body stays at m = W with m_st = 0).
 static f64 hydration_event_margin(void *data, const f64 *y)
 {
     const TransientRun *run = (const TransientRun *)data;
@@ -194,7 +190,7 @@ static void record_output(TransientRun *run, f64 time_s, const f64 *y)
     run->has_output = true;
     run->last_output_s = time_s;
     const StateLayout *layout = &run->layout;
-    // the row is of the hour that starts at it (or, within an hour, of that hour): its water held
+    // the row is of the hour that starts at it (or, within an hour, of that hour)
     Conditions conditions = conditions_now(run, time_s);
     conditions.drinking_water_available = run->drinking_water_available;
     const ConditionsTerms terms = conditions_terms(run->animal, &conditions, &run->choice.posture);
@@ -203,8 +199,8 @@ static void record_output(TransientRun *run, f64 time_s, const f64 *y)
         fluxes(run->animal, &run->inputs, &conditions, &terms, time_s - run->contact_start_s,
                y[layout->temperature_core], y[layout->body_mass], &run->choice.posture, true, &no_skin_guess, &nodes);
     const f64 standard_mass_g = run->animal->standard_mass_kg / kilograms_per_gram;
-    // the budget's columns: its state now and its flows since the last row (output times are
-    // environment times, where it advances), moved by hour_rows to the row where they start
+    // the budget's state now and its flows since the last row (output times are environment times,
+    // where it advances)
     const DebFlows deb_flows = run->deb_since_output;
     const f64 foraging = run->deb_since_output_s > 0.0 ? run->deb_foraging_s / run->deb_since_output_s : 0.0;
     const DebOutput deb = {run->budget, &run->deb_state, &deb_flows, run->deb_since_output_s, foraging};
@@ -227,9 +223,8 @@ static void record_output(TransientRun *run, f64 time_s, const f64 *y)
                       with_drinking, &run->node_columns);
 }
 
-// The absolute tolerance of the water states (the body's water and the totals, which start at 0):
-// solver_tolerance_water of the standard mass, so it follows the mass as the budget or the life
-// cycle changes it. The temperature nodes and the budget's clock keep theirs.
+// Absolute tolerance of the water states (body water and totals, which start at 0):
+// solver_tolerance_water times the standard mass, so it follows the mass as it changes.
 static void set_water_tolerances(SolverOptions *options, const StateLayout *layout, const Parameters *pars,
                                  f64 standard_mass_kg)
 {
@@ -245,19 +240,18 @@ static void set_water_tolerances(SolverOptions *options, const StateLayout *layo
     }
 }
 
-// The budget advanced from its last time to time_s by the integrated c_T, W the new wet mass.
+// By the integrated c_T; W becomes the new wet mass.
 static void advance_energy_budget_to(TransientRun *run, f64 time_s)
 {
     const StateLayout *layout = &run->layout;
     const Parameters *animal_pars = run->parameters;
     f64 y[max_ode_states];
     memcpy(y, run->integrator.state, sizeof(y));
-    // the plan of the hour at the place chosen (take_hour_inputs): its foraging and food
+    // foraging and food of the hour at the place chosen (take_hour_inputs)
     const MicrohabitatKind kind = run->choice.place.microhabitat.kind;
     const bool foraging = run->hour_plans.foraging[kind];
     const f64 interval_s = time_s - run->deb_start_s;
-    // spawning within the voluntary temperatures, at the interval's body temperature as for the
-    // season and kappa(T) (and as the steady state and mode given take theirs)
+    // at the interval's starting body temperature, as for kappa(T) and in the other modes
     const bool spawns = can_spawn(animal_pars, run->deb_temperature_C, kind);
     const DebFlows step = advance_budget_step(
         run->budget, &run->deb_state, conditions_now(run, run->deb_start_s).day_of_year, run->deb_temperature_C,
@@ -267,7 +261,7 @@ static void advance_energy_budget_to(TransientRun *run, f64 time_s)
     run->deb_since_output_s += interval_s;
     run->deb_foraging_s += foraging ? interval_s : 0.0;
     run->deb_start_s = time_s;
-    // m / W kept, as a new animal keeps it (change_animal): a full body stays at exactly 1
+    // m / W kept, as in change_animal: a full body stays at exactly 1
     const f64 hydration = y[layout->body_mass] / run->animal->standard_mass_kg;
     set_standard_mass(run->animal, body_standard_mass_g(animal_pars, run->budget, &run->deb_state));
     y[layout->body_mass] = hydration * run->animal->standard_mass_kg;
@@ -278,7 +272,7 @@ static void advance_energy_budget_to(TransientRun *run, f64 time_s)
 
 static void stop_run(TransientRun *run, f64 time_s, const char *reason)
 {
-    // within an hour (lethal dehydration): the budget over the part of the hour that passed
+    // within an hour (lethal dehydration): the budget over the part that passed
     if (run->budget && time_s > run->deb_start_s)
     {
         advance_energy_budget_to(run, time_s);
@@ -307,7 +301,7 @@ static bool continue_after_event(TransientRun *run)
     memcpy(y, run->integrator.state, sizeof(y));
     if (y[run->layout.body_mass] > standard_mass_kg)
     {
-        // a step past full: the water above it voided (or, without urination, not taken up)
+        // a step past full: the excess voided (or, without urination, not taken up)
         y[run->parameters->urination ? run->layout.urination : run->layout.uptake] +=
             (run->parameters->urination ? 1.0 : -1.0) * (y[run->layout.body_mass] - standard_mass_kg);
         y[run->layout.body_mass] = standard_mass_kg;
@@ -328,7 +322,7 @@ static bool continue_after_event(TransientRun *run)
     return true;
 }
 
-// Through the events on the way. Returns whether the run goes on.
+// Returns whether the run goes on.
 static bool advance_to(TransientRun *run, f64 time_s)
 {
     run->terms_time_s = NAN; // the place, posture or animal may have changed since
@@ -342,8 +336,8 @@ static bool advance_to(TransientRun *run, f64 time_s)
     return !failed(); // e.g. a step below the minimum
 }
 
-// At every environment time: the place of the coming hour. In a dry pond the animal stops or waits on
-// the dry bed (on_dry_pond). Returns whether the run goes on.
+// In a dry pond the animal stops or waits on the dry bed (on_dry_pond). Returns whether the run
+// goes on.
 static bool choose_for_hour(TransientRun *run, u64 hour_index)
 {
     if (!run->behaviour_rules)
@@ -390,8 +384,8 @@ static bool choose_for_hour(TransientRun *run, u64 hour_index)
     return true;
 }
 
-// Before the choice of place: for the coming hour at each kind of place, foraging, the food and the
-// budget's rates at T_ref, from the state at its start; the predictions of the choice take them.
+// Before the choice: foraging, food and the budget's rates at T_ref for the coming hour at each kind
+// of place, from the state at its start; the choice's predictions use them.
 static void plan_hour_inputs(TransientRun *run)
 {
     const f64 *y = run->integrator.state;
@@ -401,13 +395,13 @@ static void plan_hour_inputs(TransientRun *run)
         run->deb_temperature_C = core;
         run->inputs.carrying_embryo = carried_by_mother(run->budget, &run->deb_state);
     }
-    const Conditions now = conditions_now(run, run->integrator.time); // the food of each kind, hourly
+    const Conditions now = conditions_now(run, run->integrator.time); // food, hourly
     run->hour_plans = plan_interval(run->parameters, run->shared_settings, run->budget, &run->deb_state, &now, core,
                                     y[run->layout.body_mass] / run->animal->standard_mass_kg,
                                     is_satiated(run->budget, &run->deb_state), &run->inputs);
 }
 
-// After the choice: those of the place chosen, the hour's.
+// After the choice: the plan of the place chosen.
 static void take_hour_inputs(TransientRun *run)
 {
     if (!run->budget)
@@ -432,8 +426,7 @@ static void change_animal(TransientRun *run, u64 hour_index)
     f64 y[max_ode_states];
     memcpy(y, run->integrator.state, sizeof(y));
     LifeAnimal *next = &run->life.animals[run->life.current_animal];
-    // the body's water carried over as hydration; a node the last animal did not have starts at the
-    // core temperature
+    // a node the last animal did not have starts at the core temperature
     if (layout->shell >= 0 && next->animal.has_shell && !run->animal->has_shell)
     {
         y[layout->shell] = y[layout->temperature_core];
@@ -452,7 +445,7 @@ static void change_animal(TransientRun *run, u64 hour_index)
     restart_step(&run->integrator);
 }
 
-// At every environment time, before the choice of place (whose predictions include it): thirst.
+// Before the choice of place, whose predictions include thirst.
 static void plan_drinking(TransientRun *run)
 {
     if (!run->drinking)
@@ -466,7 +459,7 @@ static void plan_drinking(TransientRun *run)
                    is_thirsty(run->parameters, run->thirsty, y[layout->body_mass] / run->animal->standard_mass_kg,
                               y[layout->temperature_core]);
     const bool was_at_rate = run->inputs.drinking;
-    set_drinking_inputs(&run->inputs, how, run->thirsty, true); // the refill: for the predictions of the choice
+    set_drinking_inputs(&run->inputs, how, run->thirsty, true); // for the choice's predictions
     if (run->inputs.drinking != was_at_rate)
     {
         derivatives_changed(&run->integrator);
@@ -476,7 +469,7 @@ static void plan_drinking(TransientRun *run)
 // After the choice of place: m -> m + a (W - m), a the water available.
 static void refill(TransientRun *run)
 {
-    if (!run->thirsty || run->animal->parameters.drinking != Drinking_refill) // thirsty only when it drinks
+    if (!run->thirsty || run->animal->parameters.drinking != Drinking_refill)
     {
         return;
     }
@@ -502,7 +495,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     run->memory.arena = run->arena;
     run->stop_reason = "none";
     run->skin_guess = no_skin_guess;
-    run->terms_time_s = NAN; // none kept yet
+    run->terms_time_s = NAN;
     run->inputs = default_body_inputs();
     const Parameters *pars = &cycle->stages[0];
     run->shared_settings = pars;
@@ -547,7 +540,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
             append(run->arena, &output_times, run->environment_times.numbers[k]);
         }
     }
-    run->choice = start_choice(run->behaviour_rules, run->animal); // the place's kind: settle_table_place
+    run->choice = start_choice(run->behaviour_rules, run->animal); // kind set by settle_table_place
     run->contact_start_s = run->start_time_s;
     run->drinking = drinks_at_all(cycle);
     run->node_columns = node_columns(cycle);
@@ -556,7 +549,6 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     const StateLayout *layout = &run->layout;
     f64 state[max_ode_states] = {};
     const Conditions first = conditions_now(run, run->start_time_s);
-    // temperature_initial_C not given: the first air temperature
     state[layout->temperature_core] = row_or_default(pars->temperature_initial_C, first.temperature_air_C);
     state[layout->body_mass] = pars->hydration_initial * run->animal->standard_mass_kg;
     if (layout->shell >= 0)
@@ -589,8 +581,8 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     set_water_tolerances(&options, layout, pars, run->animal->standard_mass_kg);
     if (run->budget)
     {
-        // the budget's clock, the integral of c_T(T_core) over the hour (reset at every hour): not under
-        // error control of its own, T_core is (a tolerance on it, tiny at each hour's start, rejected steps)
+        // the budget's clock, the integral of c_T(T_core) over the hour (reset hourly): no error control
+        // of its own, T_core has it (a tolerance on it, tiny at each hour's start, rejected steps)
         options.absolute_tolerance[layout->deb_time] = INFINITY;
         options.relative_tolerance[layout->deb_time] = 0.0;
     }
@@ -637,8 +629,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
                                           run->start_time_s, &options);
 }
 
-// Without behaviour, the place of the hour from the table's row: that of the stage, a dry pond's
-// bed at the surface (microhabitats.h table_place_kind)
+// Without behaviour: the stage's place, a dry pond's bed at the surface (table_place_kind)
 static void settle_table_place(TransientRun *run, f64 time_s)
 {
     if (run->behaviour_rules)
@@ -649,10 +640,8 @@ static void settle_table_place(TransientRun *run, f64 time_s)
     run->choice.place.microhabitat.kind = table_place_kind(run->animal->microhabitat.kind, &row);
 }
 
-// After the choice of place: the water to drink in the hour, held to its end (the solver's last
-// stages fall on the next row, whose held values are the next hour's), and the conditions at its
-// end, found here, where an error stops the run, and not first in a trial step, which would take
-// it for a step too long
+// The hour's water, held to its end (the solver's last stages fall on the next row), and its end
+// conditions, found here so an error stops the run rather than a trial step
 static void hold_hour(TransientRun *run, u64 hour_index)
 {
     const f64 available = conditions_now(run, run->environment_times.numbers[hour_index]).drinking_water_available;
@@ -664,8 +653,7 @@ static void hold_hour(TransientRun *run, u64 hour_index)
     conditions_now(run, run->environment_times.numbers[hour_index + 1]);
 }
 
-// At every environment time but the last (no hour follows it): the hour's animal, thirst, place,
-// water and refill, and the plan of the energy budget. Returns whether the run goes on.
+// At every environment time but the last. Returns whether the run goes on.
 static bool start_hour(TransientRun *run, u64 hour_index)
 {
     if (hour_index + 1 >= run->environment_times.count)
@@ -686,8 +674,7 @@ static bool start_hour(TransientRun *run, u64 hour_index)
     return !failed();      // once for the whole hour
 }
 
-// The first hour (an event at once if the animal starts below lethal hydration). Returns
-// whether the run goes on.
+// An event at once if the animal starts below lethal hydration. Returns whether the run goes on.
 static bool run_first_hour(TransientRun *run)
 {
     follow_table_contact(run, run->start_time_s);
@@ -707,18 +694,15 @@ static bool run_first_hour(TransientRun *run)
     return true;
 }
 
-// At a target (target_index): at an environment time the hour's steps in order, then the output. Returns whether the
-// run goes on.
+// At an environment time the hour's steps, then the output. Returns whether the run goes on.
 static bool handle_target(TransientRun *run, u64 target_index)
 {
     const f64 time_s = run->targets.times_s[target_index];
     follow_table_contact(run, time_s);
-    // an environment time (within the tolerance), or none
     const u64 hour =
         near_index(run->environment_times.numbers, run->environment_times.count, run->targets.time_tolerance_s, time_s);
     const bool at_hour = hour < run->environment_times.count;
-    // there the budget advances by the integrated c_T of the hour (a ready clutch may be laid, W becomes
-    // the new wet mass, m / W kept), and stops the run on starvation or ageing
+    // the budget advances (a ready clutch may be laid, m / W kept) and may stop the run
     if (at_hour && run->budget)
     {
         advance_energy_budget_to(run, time_s);
@@ -729,7 +713,7 @@ static bool handle_target(TransientRun *run, u64 target_index)
             return false;
         }
     }
-    // then the hour that starts here: the row is of that hour (its place, its inputs)
+    // the row is of the hour that starts here
     if (at_hour && !start_hour(run, hour))
     {
         return false;
@@ -749,7 +733,7 @@ static void finish_transient(TransientRun *run, SimulationResult *result)
     {
         append_format(&times, "%s%.10g", i ? ";" : "", run->event_times.numbers[i]);
     }
-    *result = run->result; // the columns, their kinds and texts, and the rows (in the arena of out)
+    *result = run->result; // rows in the result's arena
     result->stopped_early = run->stopped;
     result->stop_time_s = run->stopped ? run->stop_time_s : 0.0;
     result->stop_reason = run->stop_reason;
@@ -796,7 +780,7 @@ static void run_transient(const LifeCycle *cycle, RunEnvironment environment, Si
     {
         return;
     }
-    for (u64 i = 0; running && i < run.targets.count; ++i) // running is false after an error
+    for (u64 i = 0; running && i < run.targets.count; ++i)
     {
         running = advance_to(&run, run.targets.times_s[i]) && handle_target(&run, i);
     }

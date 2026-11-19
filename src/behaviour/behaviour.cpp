@@ -69,7 +69,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
 {
     BehaviourRules rules = {};
     const Microclimate *climate = habitat->microclimate;
-    // the usual place (its ground at the surface the soil surface, as behaviour needs: check_parameters)
+    // at the surface its ground is the soil surface, as behaviour needs (check_parameters)
     rules.usual_choice.place = usual_place(pars, climate);
     rules.usual_choice.posture = animal->usual_posture;
     if (rules.usual_choice.place.microhabitat.kind == MicrohabitatKind_surface)
@@ -81,7 +81,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         return {};
     }
 
-    rules.water_depth_fraction_min = pars->water_depth_range.numbers[0]; // two (check_each_value)
+    rules.water_depth_fraction_min = pars->water_depth_range.numbers[0]; // two values (check_each_value)
     rules.water_depth_fraction_max = pars->water_depth_range.numbers[1];
     rules.active_at_surface = has_keyword(&pars->active_places, ActivePlace_surface);
     rules.active_in_water = has_keyword(&pars->active_places, ActivePlace_water);
@@ -113,7 +113,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
     {
         return {};
     }
-    for (u64 i = 0; i < depth_count; ++i) // each depth under each ground of retreat_ground, in its order
+    for (u64 i = 0; i < depth_count; ++i) // each depth under each ground, in retreat_ground's order
     {
         const u64 soil_depth_index = find_soil_depth_index(climate, depths[i], "retreat_depths_cm");
         for (u64 ground_index = 0; ground_index < pars->retreat_ground.count; ++ground_index)
@@ -155,8 +155,7 @@ static InputsByKind inputs_everywhere(const BodyInputs *inputs)
     return by_kind;
 }
 
-// Whether the animal forages in the coming hour: born, in a place of foraging_places, not
-// satiated, and within the same limits as is_active (hydration: m / W).
+// Born, in one of foraging_places, not satiated, and within the limits of is_active (hydration: m / W).
 static bool forages(const Parameters *pars, bool born, MicrohabitatKind kind, f64 temperature_core_C, f64 hydration,
                     bool satiated)
 {
@@ -174,13 +173,11 @@ static IntervalPlans plan_interval(const Parameters *pars, const Parameters *sha
     {
         return plans;
     }
-    // feeding: born, and not in the climax of a metamorphosis (romoli), which does not feed
     const AllocationRule rule = make_allocation_rule(budget, state->maturity_J, temperature_core_C);
     const bool born = feeds(budget_phase(budget, state), &rule);
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
         plans.foraging[kind] = forages(pars, born, (MicrohabitatKind)kind, temperature_core_C, hydration, satiated);
-        // f = deb_f X / (X + K)
         plans.food_f[kind] = functional_response(pars, food_density(pars, conditions, (MicrohabitatKind)kind));
         const DebFlows rates =
             deb_flows_per_day(budget, state, plans.foraging[kind], plans.food_f[kind], temperature_core_C);
@@ -189,7 +186,6 @@ static IntervalPlans plan_interval(const Parameters *pars, const Parameters *sha
     return plans;
 }
 
-// within the voluntary temperatures (where a clutch is laid)
 static bool within_voluntary_temperatures(const Parameters *pars, f64 temperature_core_C)
 {
     return temperature_core_C >= pars->temperature_voluntary_min_C &&
@@ -226,13 +222,13 @@ static Choice choose_place(const BehaviourRules *rules, BehaviourMemory *memory,
     Choice chosen = decide_choice(&decision, hour, time_s, next_time_s, temperature_core_C, body_mass_kg, current,
                                   time_since_contact_s);
     end_temporary_memory(temporary);
-    return chosen; // as decided, as explain records it (settle_choice takes it to the hour's shade)
+    return chosen; // as explain records it; settle_choice applies the hour's shade
 }
 
 static bool blocked_by_ice(const Animal *animal, const Microclimate *climate, u64 hour, const Choice *from,
                            const Choice *to)
 {
-    // into the water or out of it: the ice closes the pond both ways
+    // the ice closes the pond both ways
     return (to->place.microhabitat.kind == MicrohabitatKind_water) !=
                (from->place.microhabitat.kind == MicrohabitatKind_water) &&
            pond_is_iced(climate, hour) && !animal->parameters.enters_water_under_ice;
@@ -286,7 +282,7 @@ static Choice choice_on_dry_pond(const Animal *animal)
 static bool settle_choice(const BehaviourRules *rules, const Animal *animal, const Microclimate *climate, u64 hour,
                           f64 hours, const Choice *current, Choice *next, BehaviourCounts *counts)
 {
-    // the shade the conditions of the hour take (the usual shade, or one kept, may be outside it)
+    // the hour's shade (the usual shade, or one kept, may be outside the hour's range)
     place_at_hour(&next->place, climate, hour);
     const bool dry = !pond_has_water(climate, hour);
     Choice bed = choice_on_dry_pond(animal);
@@ -308,7 +304,6 @@ static bool settle_choice(const BehaviourRules *rules, const Animal *animal, con
     {
         counts->hours_dry_bed += hours;
     }
-    // it does not move into or out of water under ice (enters_water_under_ice)
     if (blocked_by_ice(animal, climate, hour, current, next))
     {
         *next = *current;
@@ -316,8 +311,8 @@ static bool settle_choice(const BehaviourRules *rules, const Animal *animal, con
     if (rules->usual_choice.place.microhabitat.kind == MicrohabitatKind_water &&
         blocked_by_ice(animal, climate, hour, next, &rules->usual_choice))
     {
-        counts->hours_waiting_ice += hours; // its usual place, the water, is closed by ice
+        counts->hours_waiting_ice += hours; // its usual place, the water, is iced
     }
-    place_at_hour(&next->place, climate, hour); // and that of where it stays at the ice, or an egg's place
+    place_at_hour(&next->place, climate, hour); // again: `next` may have become `current`
     return true;
 }

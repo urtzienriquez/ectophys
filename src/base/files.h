@@ -1,13 +1,10 @@
-// Files: reading one whole into memory, in large blocks, and its lines; paths; writing one
-// through a buffer.
+// Files: reading a whole file and its lines, paths, buffered writing.
 
 #ifndef ECTOPHYS_BASE_FILES_H
 #define ECTOPHYS_BASE_FILES_H
 
-// the contents of a file, in the arena and ended by a 0, and in *size their length; false if it
-// cannot be opened or read (a directory). A file is read at its size, in one request; what has
-// no size (a pipe) in blocks to its end. A UTF-8 byte order mark at the start (as spreadsheets
-// write) is left out.
+// Zero-terminated contents in the arena; false if it cannot be opened or read. A leading UTF-8 byte
+// order mark (written by spreadsheets) is skipped.
 static bool read_entire_file(const char *path, Arena *arena, const char **contents, u64 *size)
 {
     FILE *file = fopen(path, "rb");
@@ -47,8 +44,7 @@ static bool read_entire_file(const char *path, Arena *arena, const char **conten
     return ok;
 }
 
-// the end of the line that starts at `line` (its '\n', or the end of the text), and in *next
-// the start of the line after it
+// returns the line's '\n' (or text_end); *next is the start of the following line
 static const char *end_of_line(const char *line, const char *text_end, const char **next)
 {
     const char *end = (const char *)memchr(line, '\n', (u64)(text_end - line));
@@ -60,12 +56,11 @@ static const char *end_of_line(const char *line, const char *text_end, const cha
     return end;
 }
 
-// The lines of a text file that say something, each without its comment ("#" to its end) and its
-// outer spaces, with the numbers of their lines; blank lines are left out.
+// Non-blank lines of a text file, without "#" comments and outer whitespace.
 struct ContentLine
 {
     const char *text;
-    s32 number; // of the line in the file
+    s32 number; // line number in the file
 };
 struct ContentLines
 {
@@ -81,7 +76,7 @@ static bool read_content_lines(const char *path, Arena *arena, ContentLines *lin
     {
         return false;
     }
-    u64 most = 1; // a line per line end, and the last
+    u64 most = 1;
     for (u64 i = 0; i < size; ++i)
     {
         most += text[i] == '\n';
@@ -109,7 +104,6 @@ static bool read_content_lines(const char *path, Arena *arena, ContentLines *lin
 
 // ---- paths ----
 
-// file in folder ("folder/file"), in the arena
 static const char *path_in_folder(const char *folder, const char *file, Arena *arena)
 {
     TextBuilder path = make_text_builder(arena);
@@ -117,8 +111,8 @@ static const char *path_in_folder(const char *folder, const char *file, Arena *a
     return path.chars;
 }
 
-// a path given in a file: relative to that file's folder (an absolute path, also a Windows one such
-// as C:/..., as it is), in the arena; either slash separates the folders
+// a path read from a file is relative to that file's folder; absolute paths (also Windows C:/...)
+// are returned as they are; either slash separates folders
 static const char *path_beside(const char *file_path, const char *path, Arena *arena)
 {
     const char *slash = strrchr(file_path, '/'), *backslash = strrchr(file_path, '\\');
@@ -146,8 +140,6 @@ static bool can_open_file(const char *path)
 
 // ---- writing ----
 
-// A file written through one buffer used again, written out when full (as a file is read
-// through one).
 struct FileWriter
 {
     FILE *file;
@@ -155,8 +147,7 @@ struct FileWriter
     u64 length, capacity;
 };
 
-// a file opened for writing through a buffer of 256 KiB (it stays in the cache); false if it
-// cannot be opened
+// 256 KiB buffer (stays in cache)
 static bool begin_file_writer(FileWriter *out, const char *path, Arena *arena)
 {
     const u64 capacity = (u64)256 << 10;
@@ -181,7 +172,7 @@ static void write_part(FileWriter *out, const char *part, u64 length)
     {
         write_buffer_out(out);
     }
-    if (length > out->capacity) // longer than the buffer: as it is
+    if (length > out->capacity)
     {
         fwrite(part, 1, length, out->file);
         return;
@@ -195,8 +186,7 @@ static void write_text(FileWriter *out, const char *text)
     write_part(out, text, strlen(text));
 }
 
-// the rest written and the file closed; false if any of it could not be written (a full disk or
-// a quota: not a file cut short)
+// false if anything could not be written (full disk or quota), so no file is silently cut short
 static bool end_file_writer(FileWriter *out)
 {
     write_buffer_out(out);
@@ -204,7 +194,6 @@ static bool end_file_writer(FileWriter *out)
     return fclose(out->file) == 0 && written;
 }
 
-// text written as a whole file; false if it cannot be (as end_file_writer)
 static bool write_entire_file(const char *path, const char *text)
 {
     FILE *file = fopen(path, "wb");

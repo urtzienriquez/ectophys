@@ -3,9 +3,8 @@
 #ifndef ECTOPHYS_BASE_NUMBERS_H
 #define ECTOPHYS_BASE_NUMBERS_H
 
-// A decimal number that fills the text (whitespace around it allowed), as strtod reads it: no
-// hexadecimal, no NaN, inf only when infinite_allowed, and none out of the range of f64 (overflow,
-// or underflow to a denormal or zero). Every value read from text (style.md).
+// The whole text must be one decimal number, surrounding whitespace allowed: no hexadecimal or NaN,
+// inf only when infinite_allowed, nothing out of f64 range (overflow, or underflow to a denormal).
 static bool parse_decimal(const char *text, bool infinite_allowed, f64 *number)
 {
     errno = 0;
@@ -22,14 +21,13 @@ static bool parse_decimal(const char *text, bool infinite_allowed, f64 *number)
     return !*rest && !strpbrk(text, "xX") && !isnan(*number) && (isfinite(*number) || infinite_allowed);
 }
 
-// A short text held by value (a number written for a message or the run information): valid
-// while the value is, so that number_text(x).chars can be passed on at once.
+// Held by value, so number_text(x).chars can be passed straight on.
 struct ShortText
 {
     char chars[32];
 };
 
-// 10 significant digits (%.10g): a result shown
+// for results shown
 static ShortText number_text(f64 value)
 {
     ShortText text = {};
@@ -37,7 +35,7 @@ static ShortText number_text(f64 value)
     return text;
 }
 
-// the shortest text that reads back as the same number (%.15g to %.17g): a value given back
+// shortest text that reads back as the same number
 static ShortText exact_number_text(f64 value)
 {
     ShortText text = {};
@@ -52,7 +50,6 @@ static ShortText exact_number_text(f64 value)
     return text;
 }
 
-// with a fixed number of decimals (%.*f): a value in an explanation
 static ShortText decimal_text(f64 value, s32 decimals)
 {
     ShortText text = {};
@@ -60,7 +57,6 @@ static ShortText decimal_text(f64 value, s32 decimals)
     return text;
 }
 
-// a temperature in an explanation: "21.35 C"
 static ShortText degrees_text(f64 value)
 {
     ShortText text = {};
@@ -68,7 +64,6 @@ static ShortText degrees_text(f64 value)
     return text;
 }
 
-// an integer, as printf's %lld writes it
 static ShortText integer_text(s64 value)
 {
     ShortText text = {};
@@ -76,8 +71,7 @@ static ShortText integer_text(s64 value)
     return text;
 }
 
-// a count (u64 is unsigned long on Linux and unsigned long long elsewhere, so no printf
-// conversion fits it everywhere: the cast is here, once)
+// u64 is unsigned long on Linux and unsigned long long elsewhere: no printf conversion fits both
 static ShortText count_text(u64 value)
 {
     ShortText text = {};

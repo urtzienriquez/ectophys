@@ -1,6 +1,5 @@
-// Mode given: with the weather columns, the fluxes at each row's temperature_core_C; with
-// the DEB model, the budget through the rows (row i's temperature_core_C and foraging hold
-// until row i + 1). At least one of the two is needed.
+// Mode given: fluxes at each row's temperature_core_C (needs the weather columns) and/or the
+// energy budget through the rows (row i's values hold until row i + 1).
 
 #ifndef ECTOPHYS_RUN_GIVEN_H
 #define ECTOPHYS_RUN_GIVEN_H
