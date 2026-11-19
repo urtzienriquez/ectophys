@@ -139,7 +139,8 @@ ECTOPHYS_API int ectophys_moment(EctophysCall *call, const char *name, const cha
  * the place chosen (ectophys_explanation_*). */
 ECTOPHYS_API int ectophys_explain_behaviour(EctophysCall *call);
 /* every parameter (animal parameter, run setting and environment condition): name, group, type,
- * topic, hourly ("true" for a condition that may be given hourly), default, description (all text) */
+ * topic, hourly ("true" for a condition that may be given hourly), default, allowed (a number's range, a
+ * keyword's words), description (all text) */
 ECTOPHYS_API int ectophys_parameter_table(EctophysCall *call);
 /* Names given to the constructor of a group ("animal_parameters", "run_settings" or
  * "environment_conditions"): each known, of that group and given once, as every front end checks

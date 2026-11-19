@@ -22,7 +22,7 @@
 #' run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
 #' out <- run_model(site, newt, run)
 #' plot(out$temperature_core_C, type = "l")
-#' model_values()       # every parameter: group, type, topic, hourly, default, description
+#' model_values()       # every parameter: group, type, topic, hourly, default, allowed, description
 #' }
 #' @keywords internal
 "_PACKAGE"
@@ -198,8 +198,8 @@ build_ectophys <- function() {
 #'
 #' Table of every parameter of a run: name, group (animal_parameters, run_settings or
 #' environment_conditions), type (number, numbers, flag, text, texts (a list of names), keyword (a
-#' word of a fixed list) or keywords), topic, hourly, default (as text) and description; of one
-#' group only if `group` is given.
+#' word of a fixed list) or keywords), topic, hourly, default (as text), allowed (a number's range,
+#' a keyword's words) and description; of one group only if `group` is given.
 #' @param group "animal_parameters", "run_settings" or "environment_conditions"; NULL: all.
 #' @return a data frame, one row per value.
 #' @export

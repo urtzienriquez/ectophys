@@ -1,78 +1,5 @@
-// The range of a numeric parameter: from lowest to highest, each end in the range or not.
-struct ParameterRange
-{
-    f64 Parameters::*parameters_member;
-    const char *name;
-    f64 lowest, highest;
-    bool lowest_in, highest_in;
-};
-#define POSITIVE(name) {&Parameters::name, #name, 0.0, INFINITY, false, true},
-#define AT_LEAST_ZERO(name) {&Parameters::name, #name, 0.0, INFINITY, true, true},
-#define FRACTION(name) {&Parameters::name, #name, 0.0, 1.0, true, true},
-const ParameterRange parameter_ranges[] = {
-    // clang-format off
-    POSITIVE(standard_mass_g) POSITIVE(specific_heat_J_kg_K) POSITIVE(substrate_depth_m)
-    POSITIVE(tissue_conductivity_W_m_K) POSITIVE(body_density_kg_m3)
-    FRACTION(solar_absorptivity) FRACTION(longwave_absorptivity) FRACTION(longwave_emissivity)
-    FRACTION(drinking_water_available) FRACTION(ground_emissivity) FRACTION(view_factor) FRACTION(skin_wet_fraction) FRACTION(eyes_area_fraction)
-    FRACTION(submerged_fraction) FRACTION(water_depth_fraction) FRACTION(exhaled_temperature_fraction)
-    AT_LEAST_ZERO(water_speed_m_s) AT_LEAST_ZERO(blood_flow_heating_g_kg_s) AT_LEAST_ZERO(blood_flow_cooling_g_kg_s)
-    AT_LEAST_ZERO(blood_flow_appendage_heating_g_kg_s) AT_LEAST_ZERO(blood_flow_appendage_cooling_g_kg_s)
-    AT_LEAST_ZERO(appendage_tissue_conductance_W_K) AT_LEAST_ZERO(skin_resistance_s_m)
-    AT_LEAST_ZERO(drinking_rate_per_h) AT_LEAST_ZERO(drinking_rain_mm) AT_LEAST_ZERO(drinking_rain_h)
-    AT_LEAST_ZERO(drinking_dew_h)
-    FRACTION(temperature_precision) AT_LEAST_ZERO(output_interval_s)
-    POSITIVE(solver_step_max_s) POSITIVE(solver_tolerance) POSITIVE(solver_tolerance_C) POSITIVE(solver_tolerance_water)
-    POSITIVE(deb_p_Am) POSITIVE(deb_v) POSITIVE(deb_p_M) POSITIVE(deb_E_G) POSITIVE(deb_E_Hb) POSITIVE(deb_del_M)
-    POSITIVE(deb_K) POSITIVE(deb_zoom) AT_LEAST_ZERO(deb_f) AT_LEAST_ZERO(deb_X)
-    AT_LEAST_ZERO(deb_young_birth_maturity_J) POSITIVE(deb_breeding_temperature_d) FRACTION(deb_lambda)
-    POSITIVE(deb_E_sm) AT_LEAST_ZERO(deb_p_Xm) AT_LEAST_ZERO(deb_stomach_initial_J)
-    POSITIVE(deb_structure_initial_cm3) AT_LEAST_ZERO(deb_reserve_scaled_initial) AT_LEAST_ZERO(deb_maturity_initial_J)
-    AT_LEAST_ZERO(deb_reproduction_initial_J) AT_LEAST_ZERO(deb_k_J) AT_LEAST_ZERO(deb_p_T)
-    // clang-format on
-    {&Parameters::deb_kap, "deb_kap", 0.0, 1.0, false, false},
-    {&Parameters::deb_kap_X, "deb_kap_X", 0.0, 1.0, false, false},
-    {&Parameters::deb_kap_R, "deb_kap_R", 0.0, 1.0, false, true},
-    {&Parameters::deb_kap_V, "deb_kap_V", 0.0, 1.0, false, true},
-    // satiation: at 0 a satiated animal would never be hungry again, or be satiated empty
-    {&Parameters::deb_del_s0, "deb_del_s0", 0.0, 1.0, false, true},
-    {&Parameters::deb_del_s1, "deb_del_s1", 0.0, 1.0, false, true},
-    {&Parameters::deb_clutch_size, "deb_clutch_size", 1.0, INFINITY, true, true},
-    {&Parameters::oxygen_extraction_percent, "oxygen_extraction_percent", 0.0, 100.0, false, true},
-    {&Parameters::shade_percent, "shade_percent", 0.0, 100.0, true, true},
-    {&Parameters::hydration_initial, "hydration_initial", 0.0, 1.0, false, true},
-    {&Parameters::hydration_lethal, "hydration_lethal", 0.0, 1.0, true, false},
-    // fractions of water, and the dry mass of a cm3 of food whose rest is water (1 / d_X - 1 its water)
-    {&Parameters::deb_faeces_water, "deb_faeces_water", 0.0, 1.0, true, false},
-    {&Parameters::deb_urine_water, "deb_urine_water", 0.0, 1.0, true, false},
-    {&Parameters::deb_d_X, "deb_d_X", 0.0, 1.0, false, true},
-    // given or not (NaN): a value of an old file's -999 is no longer "not given"
-    {&Parameters::latitude_deg, "latitude_deg", -90.0, 90.0, true, true},
-    {&Parameters::temperature_initial_C, "temperature_initial_C", -kelvin_offset, INFINITY, false, false},
-};
-#undef POSITIVE
-#undef AT_LEAST_ZERO
-#undef FRACTION
-
 static void check_each_value(const Parameters *pars)
 {
-    for (u64 i = 0; i < array_count(parameter_ranges); ++i)
-    {
-        const ParameterRange *range = &parameter_ranges[i];
-        const f64 value = pars->*(range->parameters_member);
-        if (isnan(value))
-        {
-            continue; // not given (a NaN is read only where the default is NaN)
-        }
-        const bool above = range->lowest_in ? value >= range->lowest : value > range->lowest;
-        const bool below = range->highest_in ? value <= range->highest : value < range->highest;
-        if (!(above && below))
-        {
-            fail("%s must be in %c%g, %g%c, not %g", range->name, range->lowest_in ? '[' : '(', range->lowest,
-                 range->highest, range->highest_in ? ']' : ')', value);
-            return;
-        }
-    }
     // the values of a microclimate (R moves them there from a micro output): given elsewhere,
     // they would be ignored
     const char *microclimate_value = pars->solar_diffuse_fraction != default_parameters().solar_diffuse_fraction
@@ -87,16 +14,6 @@ static void check_each_value(const Parameters *pars)
              "Julia: the microclimate's Dict; the command line: the folder's files)",
              microclimate_value);
         return;
-    }
-    // the food density of each kind of place: not given (that of deb_X) or a density
-    for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
-    {
-        const f64 food = pars->*deb_X_of_kind[kind];
-        if (!(isnan(food) || food >= 0.0))
-        {
-            fail("%s must be at least 0 (inf = unlimited), or NA for deb_X: %g", deb_X_names[kind], food);
-            return;
-        }
     }
     // the compositions: the indices of C, H, O and N
     const F64Array *const compositions[] = {&pars->deb_n_X, &pars->deb_n_V, &pars->deb_n_E, &pars->deb_n_P,

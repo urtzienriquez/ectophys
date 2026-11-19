@@ -10,7 +10,7 @@
 #   out = run_model(site, newt, settings)        # a DataFrame, one row per hour
 #   run_info(out)                                # how the run ended
 #
-#   model_values()       # every parameter: group, type, topic, hourly, default, description
+#   model_values()       # every parameter: group, type, topic, hourly, default, allowed, description
 #
 # The model is compiled (src/apps/ectophys.cpp, the C library of src/apps/ectophys.h) the first
 # time it is used, into .julia_cache/, and again only when a file in src/ changes; Julia calls
@@ -139,8 +139,8 @@ const value_table = Ref{Union{Nothing,DataFrame}}(nothing)
     model_values(group = nothing)
 
 Every parameter of a run: name, group (`"animal_parameters"`, `"run_settings"` or
-`"environment_conditions"`), type, topic, hourly, default (as text) and description; of one group
-only if `group` is given.
+`"environment_conditions"`), type, topic, hourly, default (as text), allowed (a number's range, a
+keyword's words) and description; of one group only if `group` is given.
 """
 function model_values(group = nothing)
     if value_table[] === nothing

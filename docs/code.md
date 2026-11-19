@@ -52,10 +52,10 @@ animal and its surroundings.
 | `src/run/steady_state.*` | mode steady_state |
 | `src/run/given.*` | mode given |
 | `src/run/output.*` | the results in memory (`SimulationResult`: numbers, texts and dates by column, and the run information) and every column of every calculation, their names and their values (one writer per group: the place and posture, the energy budget, the geometry, ...); the result as the command line's files (`write_result_files`: the CSV and its `.info`) |
-| `src/parameters/parameter_list.h` | every parameter once: its type, name, group (animal parameters, run settings, environment conditions), topic, description and default |
+| `src/parameters/parameter_list.h` | every parameter once: its type, name, group (animal parameters, run settings, environment conditions), topic, description, default and, for a number, its range (checked where it is read) |
 | `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files and the parameters written as them (`describe_parameters`, `exact_value_text`) |
 | `src/parameters/keywords.h` | the keyword families (shape, convection, the energy budget's, ...): each an enum and its names, the words a value of type keyword may take |
-| `src/parameters/checks.*` | whether a parameter set can run, checked once before the run, where every route starts (`check_parameters`, for each set of a life cycle by `check_life_cycle`): each value alone (`check_each_value`, whatever the keywords; also the conditions of a microclimate folder), then the values that must go together (the body's, the metabolism's, the energy budget's, the behaviour's) and the body states and usual place read |
+| `src/parameters/checks.*` | whether a parameter set can run, checked once before the run, where every route starts (`check_parameters`, for each set of a life cycle by `check_life_cycle`): each value alone beyond its range (`check_each_value`, whatever the keywords: the microclimate's values, the compositions, whole numbers and lists of their own shape; also the conditions of a microclimate folder), then the values that must go together (the body's, the metabolism's, the energy budget's, the behaviour's) and the body states and usual place read |
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
 | `src/numerics/linear_algebra.h` | LU decomposition of small matrices (`lu_factorise`, `lu_solve`): the Rosenbrock stages and the minerals of the mass balance |
@@ -103,7 +103,7 @@ object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll
    (`if (pars->conduction == Conduction_tracy_hemisphere)`) is found by searching for the enum.
 3. Add the new name to the keyword's description in `src/parameters/parameter_list.h`. If the
    formulation needs new parameters, add each one there, one line with its type, name,
-   group, topic, description and default: the struct, its defaults and the table are made from
+   group, topic, description, default and, for a number, its range: the struct, its defaults and the table are made from
    it, and R picks them up automatically.
 4. Run `Rscript tests/run_tests.R`: the existing cases must still pass.
 

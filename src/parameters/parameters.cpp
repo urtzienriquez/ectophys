@@ -4,21 +4,53 @@ static bool is_food_density(const char *name)
     return strncmp(name, "deb_X", 5) == 0;
 }
 
-// a finite decimal number (also inf for the parameters whose default is infinite, and food; NaN, not
-// given, for those whose default is NaN: is_missing_text)
-static f64 to_number(const char *key, const char *value, bool infinite_allowed, bool missing_allowed)
+// The values a number may take: from lowest to highest, each end in them or not; an infinite end
+// in them lets the number be infinite (inf). The range of each number is on its line of
+// parameter_list.h, by these names.
+struct NumberRange
+{
+    f64 lowest, highest;
+    bool lowest_in, highest_in;
+};
+#define ANY {-INFINITY, INFINITY, false, false}
+#define POSITIVE {0.0, INFINITY, false, false}
+#define AT_LEAST_ZERO {0.0, INFINITY, true, false}
+#define FRACTION {0.0, 1.0, true, true}
+#define UNLIMITED {0.0, INFINITY, true, true}
+#define RANGE(lowest, highest, lowest_in, highest_in) {lowest, highest, lowest_in, highest_in}
+
+// a range as in mathematics: "(0, inf)", "[0, 1]"
+static ShortText range_text(const NumberRange *range)
+{
+    ShortText text = {};
+    snprintf(text.chars, sizeof(text.chars), "%c%g, %g%c", range->lowest_in ? '[' : '(', range->lowest, range->highest,
+             range->highest_in ? ']' : ')');
+    return text;
+}
+
+// a decimal number in its range (NaN, not given, for those whose default is NaN: is_missing_text)
+static f64 to_number(const char *key, const char *value, const NumberRange *range, bool missing_allowed)
 {
     if (missing_allowed && is_missing_text(value))
     {
         return NAN;
     }
+    const bool infinite_allowed =
+        (range->lowest_in && isinf(range->lowest)) || (range->highest_in && isinf(range->highest));
     f64 number = 0.0;
-    if (parse_decimal(value, infinite_allowed, &number))
+    if (!parse_decimal(value, infinite_allowed, &number))
     {
-        return number;
+        fail("parameter %s: not a number: %s", key, value);
+        return {};
     }
-    fail("parameter %s: not a number: %s", key, value);
-    return {};
+    const bool above = range->lowest_in ? number >= range->lowest : number > range->lowest;
+    const bool below = range->highest_in ? number <= range->highest : number < range->highest;
+    if (!(above && below))
+    {
+        fail("%s must be in %s, not %g", key, range_text(range).chars, number);
+        return {};
+    }
+    return number;
 }
 
 // a flag written as text: 1 (true, TRUE, 1, yes), 0 (false, FALSE, 0, no), or -1 (neither)
@@ -52,7 +84,8 @@ static F64Array to_numbers(const char *key, const char *value, Arena *arena)
     f64 *values = push_array(arena, f64, items.count);
     for (u64 item_index = 0; item_index < items.count; ++item_index)
     {
-        values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), false, false);
+        const NumberRange any = ANY;
+        values[item_index] = to_number(key, trimmed(arena, items.texts[item_index]), &any, false);
     }
     F64Array numbers = {values, items.count};
     return numbers;
@@ -167,16 +200,19 @@ struct ParameterEntry
     const char *description;
     SetFunction *set;
     GetFunction *get;
-    SameFunction *same; // numbers compared exactly; 0: compared as their text
+    SameFunction *same;       // numbers compared exactly; 0: compared as their text
+    NumberRange range;        // of a number
+    const char *const *names; // of a keyword or keywords: the words of its family, name_count of them
+    u64 name_count;
 };
 
 // generated from the list: entry_set_<name> reads the text of a value into the member,
 // entry_get_<name> writes the member as text
-#define NUMBER(name, group, topic, description, ...)                                                                   \
+#define NUMBER(name, group, topic, description, default_value, range)                                                  \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
-        pars->name =                                                                                                   \
-            to_number(key, value, isinf((f64)(__VA_ARGS__)) || is_food_density(#name), isnan((f64)(__VA_ARGS__)));     \
+        const NumberRange allowed = range;                                                                             \
+        pars->name = to_number(key, value, &allowed, isnan((f64)(default_value)));                                     \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
@@ -255,20 +291,25 @@ struct ParameterEntry
 
 // every parameter, in the order of parameter_list.h
 const ParameterEntry entry_table[] = {
-#define NUMBER(name, group, topic, description, ...)                                                                   \
-    {#name, "number", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name},
+#define NUMBER(name, group, topic, description, default_value, range)                                                  \
+    {#name, "number", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name, range, 0, 0},
 #define FLAG(name, group, topic, description, ...)                                                                     \
-    {#name, "flag", group, topic, description, entry_set_##name, entry_get_##name, 0},
+    {#name, "flag", group, topic, description, entry_set_##name, entry_get_##name, 0, {}, 0, 0},
 #define TEXT(name, group, topic, description, ...)                                                                     \
-    {#name, "text", group, topic, description, entry_set_##name, entry_get_##name, 0},
+    {#name, "text", group, topic, description, entry_set_##name, entry_get_##name, 0, {}, 0, 0},
 #define NUMBERS(name, group, topic, description, ...)                                                                  \
-    {#name, "numbers", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name},
+    {#name, "numbers", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name, {}, 0, 0},
 #define TEXTS(name, group, topic, description, ...)                                                                    \
-    {#name, "texts", group, topic, description, entry_set_##name, entry_get_##name, 0},
+    {#name, "texts", group, topic, description, entry_set_##name, entry_get_##name, 0, {}, 0, 0},
+// (clang-format would align the fields of these two as a table)
+// clang-format off
 #define KEYWORD(name, Type, group, topic, description, ...)                                                            \
-    {#name, "keyword", group, topic, description, entry_set_##name, entry_get_##name, 0},
+    {#name, "keyword", group, topic, description, entry_set_##name, entry_get_##name, 0, {},                           \
+     Type##_names, Type##_count},
 #define KEYWORDS(name, Type, group, topic, description, ...)                                                           \
-    {#name, "keywords", group, topic, description, entry_set_##name, entry_get_##name, 0},
+    {#name, "keywords", group, topic, description, entry_set_##name, entry_get_##name, 0, {},                          \
+     Type##_names, Type##_count},
+// clang-format on
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
@@ -286,7 +327,7 @@ Arena permanent_arena = {};
 static Parameters make_default_parameters()
 {
     Parameters pars = {};
-#define NUMBER(name, group, topic, description, ...) pars.name = __VA_ARGS__;
+#define NUMBER(name, group, topic, description, default_value, range) pars.name = default_value;
 #define NUMBERS(name, group, topic, description, ...) pars.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
 #define FLAG(name, group, topic, description, ...) pars.name = __VA_ARGS__;
 #define TEXT(name, group, topic, description, ...) pars.name = __VA_ARGS__;
@@ -305,6 +346,12 @@ static Parameters make_default_parameters()
     return pars;
 }
 const Parameters parameter_defaults = make_default_parameters();
+#undef ANY
+#undef POSITIVE
+#undef AT_LEAST_ZERO
+#undef FRACTION
+#undef UNLIMITED
+#undef RANGE
 
 static Parameters default_parameters()
 {
@@ -523,13 +570,29 @@ static bool is_hourly_condition(const char *name)
 static const char *parameter_table(const Parameters *pars, Arena *arena)
 {
     TextBuilder out = make_text_builder(arena);
-    append_text(&out, "name\tgroup\ttype\ttopic\thourly\tdefault\tdescription\n");
+    append_text(&out, "name\tgroup\ttype\ttopic\thourly\tdefault\tallowed\tdescription\n");
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
         append_format(&out, "%s\t%s\t%s\t%s\t%s\t", entry->name, entry->group, entry->type, entry->topic,
                       is_hourly_condition(entry->name) ? "true" : "false");
         entry->get(pars, &out);
+        // the values it may take: a number's range, a keyword's words, a flag's two
+        append_text(&out, "\t");
+        if (same_text(entry->type, "number"))
+        {
+            append_text(&out, range_text(&entry->range).chars);
+        }
+        else if (entry->names)
+        {
+            append_text(
+                &out, names_text(entry->names, entry->name_count, same_text(entry->type, "keywords") ? "and/or" : "or")
+                          .chars);
+        }
+        else if (same_text(entry->type, "flag"))
+        {
+            append_text(&out, "true, false");
+        }
         append_format(&out, "\t%s\n", entry->description);
     }
     return out.chars;

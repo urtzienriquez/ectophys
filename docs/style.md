@@ -206,7 +206,8 @@ Performance gives the rules that keep the model fast.
   `array_count(a)` (`base/types.h`), never `sizeof a / sizeof a[0]` written out.
 - What is known about a parameter is written once, on its line of `parameters/parameter_list.h`:
   type (the macro), name, group (`"animal_parameters"`, `"run_settings"` or
-  `"environment_conditions"`), topic, description and default. The struct, the setters and getters,
+  `"environment_conditions"`), topic, description, default and, for a number, its range (`POSITIVE`,
+  `FRACTION`, `RANGE(...)`, ..., checked where the value is read). The struct, the setters and getters,
   the table (`entry_table`, which `parameter_group()` reads) and the defaults are made from it; no
   other list of names keeps a fact about the parameters. A group is whose parameter it is; "kind"
   names kinds of things in the model (`MicrohabitatKind`, `CueKind`).

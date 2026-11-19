@@ -610,7 +610,7 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     const Parameters defaults = default_parameters();
     const TextArray lines = split_text(arena, parameter_table(&defaults, arena), '\n');
     const u64 rows = lines.count - 1; // after the header
-    const char *const names[] = {"name", "group", "type", "topic", "hourly", "default", "description"};
+    const char *const names[] = {"name", "group", "type", "topic", "hourly", "default", "allowed", "description"};
     const char **fields[array_count(names)];
     for (u64 j = 0; j < array_count(names); ++j)
     {

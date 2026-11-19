@@ -30,7 +30,7 @@ newt <- model_parameters("newt", standard_mass_g = 8)             # the animal
 run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
 out <- run_model(site, newt, run)
 plot(out$temperature_core_C, type = "l")
-model_values()       # every parameter: group, type, topic, hourly, default, description
+model_values()       # every parameter: group, type, topic, hourly, default, allowed, description
 }
 }
 \author{

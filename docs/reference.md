@@ -161,7 +161,7 @@ leopard frog).
 | `model_settings()` | a file or other settings |
 | `model_environment()` | a NicheMapR `micro` output, an environment data frame, or another environment (nothing: only conditions, for `run_deb()`) |
 
-    model_values()                          # every parameter: group, type, topic, hourly, default, description
+    model_values()                          # every parameter: group, type, topic, hourly, default, allowed, description
     site <- model_environment(micro)
     newt <- model_parameters("newt", standard_mass_g = 8, skin_resistance_s_m = 20)
     pale_newt <- model_parameters(newt, solar_absorptivity = 0.9)    # a variant
@@ -181,7 +181,10 @@ Every value has a type (column `type`): `number`, `numbers` (a numeric vector), 
 character vector of names), `keyword` (one word of a fixed list, e.g. `shape = "cylinder"`; the
 words are in its description) or `keywords` (several words of a fixed list, e.g.
 `refuges = c("water", "soil")`, whose order matters where it is an order of preference). A
-word that is not in the list is an error where the value is read.
+word that is not in the list is an error where the value is read, and so is a number outside
+its range. The values each may take are in the column `allowed`: a number's range (`(0, inf)`,
+`[0, 1]`; `inf` only where the range includes it, as the food density's `[0, inf]`) or a
+keyword's words.
 An empty vector is none. In a file, list items are separated by commas
 (`refuges = water, soil`). A number that may be not given has NaN, not given, as its default where
 0 is one of its values (`temperature_initial_C`, `latitude_deg`, `deb_X_water`, ...; given as

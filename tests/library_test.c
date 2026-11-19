@@ -264,11 +264,12 @@ int main(int argc, char **argv)
            "a microclimate without its numbers");
     ectophys_end(call);
 
-    /* the parameter table: texts, seven columns */
+    /* the parameter table: texts, eight columns */
     call = ectophys_begin();
     expect(ectophys_parameter_table(call) == 0, "the parameter table");
-    expect(ectophys_result_columns(call) == 7 && ectophys_result_is_text(call, 0) &&
-               strcmp(ectophys_result_name(call, 6), "description") == 0 && ectophys_result_rows(call) > 100,
+    expect(ectophys_result_columns(call) == 8 && ectophys_result_is_text(call, 0) &&
+               strcmp(ectophys_result_name(call, 6), "allowed") == 0 &&
+               strcmp(ectophys_result_name(call, 7), "description") == 0 && ectophys_result_rows(call) > 100,
            "its columns");
     expect(strcmp(ectophys_result_text(call, 1, 0), "") != 0, "its kinds are given");
     /* a geometry after it replaces the result */

@@ -4,11 +4,11 @@ script <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 docs_dir <- normalizePath(dirname(sub("^--file=", "", script)))
 source(file.path(docs_dir, "..", "r", "R", "ectophys.R"))
 v <- model_values()
-row <- function(x) sprintf("| `%s` | %s | %s | %s | %s |", x$name, x$topic, x$type,
-                           ifelse(x$default == "", "", paste0("`", x$default, "`")),
+row <- function(x) sprintf("| `%s` | %s | %s | %s | %s | %s |", x$name, x$topic, x$type,
+                           ifelse(x$default == "", "", paste0("`", x$default, "`")), x$allowed,
                            gsub("|", "\\|", x$description, fixed = TRUE))
-part <- function(group, title, text) c(paste("##", title), "", text, "", "| name | topic | type | default | description |",
-                                      "|---|---|---|---|---|", row(v[v$group == group, ]), "")
+part <- function(group, title, text) c(paste("##", title), "", text, "", "| name | topic | type | default | allowed | description |",
+                                      "|---|---|---|---|---|---|", row(v[v$group == group, ]), "")
 writeLines(c("# The parameters of a run", "",
              "Written by `docs/make_values.R` from `model_values()` (also `bin/ectophys --defaults`). An empty",
              "default is an empty list, or a value that is not given.", "",

@@ -73,7 +73,7 @@ static const char *first_difference(const Parameters *a, const Parameters *b, bo
 // (deb_X, deb_X_<kind>) and the water to drink. Its column hourly in the parameter table, for every
 // entry point.
 static bool is_hourly_condition(const char *name);
-// Tab-separated table: name, group, type, topic, hourly, value, description (printed by --defaults).
+// Tab-separated table: name, group, type, topic, hourly, value, allowed, description (--defaults).
 static const char *parameter_table(const Parameters *pars, Arena *arena); // in the arena
 // A value of a file as text for a front end to read without interpreting it: its numbers (of a
 // number or numbers entry) written to be read back exactly (exact_number_text: R's own reading of
