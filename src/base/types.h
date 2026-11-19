@@ -105,7 +105,7 @@ inline void sort_increasing(f64 *values, u64 count)
 }
 
 // An array of numbers, one of texts and one of keywords (the enum values of one family,
-// parameters/keywords.h), held elsewhere (in an arena, or in static memory), of a fixed count, read
+// parameters/allowed.h), held elsewhere (in an arena, or in static memory), of a fixed count, read
 // only (a list grows: F64List): what a parameter of several values holds.
 struct F64Array
 {

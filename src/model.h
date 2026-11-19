@@ -35,7 +35,7 @@
 #include "numerics/root_finding.h"
 #include "numerics/linear_algebra.h"
 #include "physics/air_properties.h"
-#include "parameters/keywords.h"
+#include "parameters/allowed.h"
 #include "physics/water_properties.h"
 #include "parameters/parameters.h"
 #include "animal/body_states.h"

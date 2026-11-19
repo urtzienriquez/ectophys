@@ -1,10 +1,31 @@
-// The keywords: the words a value may take from a fixed list (shape = cylinder), each family an
-// enum and its names. A value of type keyword (parameters/parameter_list.h) holds its enum from the
-// moment it is read (to_keyword, parameters.cpp), one of type keywords a KeywordArray (base/types.h).
+// The values a parameter may take, the words parameter_list.h is written in: a number's range
+// (NumberRange: ANY, POSITIVE, ...) and a keyword's words (its family: an enum and its names, Shape,
+// Refuge, ...). A value of type keyword holds its enum from the moment it is read (to_keyword,
+// parameters.cpp), one of type keywords a KeywordArray (base/types.h); a number is checked against
+// its range where it is read (to_number). The column allowed of the parameter table shows both.
 // A new keyword: a value in its family's list here, and its case where the family is used.
 
-#ifndef ECTOPHYS_PARAMETERS_KEYWORDS_H
-#define ECTOPHYS_PARAMETERS_KEYWORDS_H
+#ifndef ECTOPHYS_PARAMETERS_ALLOWED_H
+#define ECTOPHYS_PARAMETERS_ALLOWED_H
+
+// ---- a number's range ----
+
+// The values a number may take: from lowest to highest, each end in them or not; an infinite end
+// in them lets the number be infinite (inf).
+struct NumberRange
+{
+    f64 lowest, highest;
+    bool lowest_in, highest_in;
+};
+// the ranges of parameter_list.h: {lowest, highest, lowest_in, highest_in}
+#define ANY {-INFINITY, INFINITY, false, false}    // any finite number
+#define POSITIVE {0.0, INFINITY, false, false}     // (0, inf)
+#define AT_LEAST_ZERO {0.0, INFINITY, true, false} // [0, inf)
+#define FRACTION {0.0, 1.0, true, true}            // [0, 1]
+#define UNLIMITED {0.0, INFINITY, true, true}      // [0, inf]: inf allowed
+#define RANGE(lowest, highest, lowest_in, highest_in) {lowest, highest, lowest_in, highest_in}
+
+// ---- a keyword's words ----
 
 // A family is a list X(Type, name) that makes both its enum (Type_name, ..., Type_count) and its
 // names (Type_names), so that they stay in step.

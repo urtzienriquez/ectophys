@@ -54,7 +54,7 @@ animal and its surroundings.
 | `src/run/output.*` | the results in memory (`SimulationResult`: numbers, texts and dates by column, and the run information) and every column of every calculation, their names and their values (one writer per group: the place and posture, the energy budget, the geometry, ...); the result as the command line's files (`write_result_files`: the CSV and its `.info`) |
 | `src/parameters/parameter_list.h` | every parameter once: its type, name, group (animal parameters, run settings, environment conditions), topic, description, default and, for a number, its range (checked where it is read) |
 | `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files and the parameters written as them (`describe_parameters`, `exact_value_text`) |
-| `src/parameters/keywords.h` | the keyword families (shape, convection, the energy budget's, ...): each an enum and its names, the words a value of type keyword may take |
+| `src/parameters/allowed.h` | the values a parameter may take: a number's range (`NumberRange`: `ANY`, `POSITIVE`, ...) and the keyword families (shape, convection, the energy budget's, ...), each an enum and its names |
 | `src/parameters/checks.*` | whether a parameter set can run, checked once before the run, where every route starts (`check_parameters`, for each set of a life cycle by `check_life_cycle`): each value alone beyond its range (`check_each_value`, whatever the keywords: the microclimate's values, the compositions, whole numbers and lists of their own shape; also the conditions of a microclimate folder), then the values that must go together (the body's, the metabolism's, the energy budget's, the behaviour's) and the body states and usual place read |
 | `src/numerics/ode_solver.*` | the integrator driven by the caller (`advance_to`, stops at events such as lethal dehydration): Dormand-Prince 5(4), Rosenbrock (Rodas4), or each by the stiffness of the moment |
 | `src/numerics/root_finding.h` | Brent's method from a bracket, and the secant method from a guess (used to start each skin-temperature solution from the previous one) |
@@ -93,7 +93,7 @@ object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll
 
 ### Adding a formulation
 
-1. Add a value to its keyword family in `src/parameters/keywords.h` (`X(Shape, name)`): it makes
+1. Add a value to its keyword family in `src/parameters/allowed.h` (`X(Shape, name)`): it makes
    the enum's value and its name, and the error message lists it. What it needs from other values
    is checked in `src/parameters/checks.cpp`.
 2. Add its branch where the keyword is used, in the file of its topic (for example a new
@@ -107,7 +107,7 @@ object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll
    it, and R picks them up automatically.
 4. Run `Rscript tests/run_tests.R`: the existing cases must still pass.
 
-A new keyword family follows the same steps: a family in `keywords.h` and its value in
+A new keyword family follows the same steps: a family in `allowed.h` and its value in
 `parameter_list.h` (`KEYWORD(name, Type, ...)`). A new kind of place (`MicrohabitatKind`) also needs its food density: a line
 `NUMBER(deb_X_<kind>, ...)` in `parameter_list.h` and a column `X(deb_X_<kind>, NAN, false)` in
 `conditions.h` (its food of the hour). The compiler asks for both, and the microclimate's hourly
@@ -167,7 +167,7 @@ the whole step, which is retried shorter. The run information reports
 The code follows a few rules so that it stays fast; keep them when changing it:
 
 - Nothing is computed twice in an evaluation. The keywords are read once into enums, when
-  they are set (`parameters/keywords.h`); the air properties of the moment are computed once
+  they are set (`parameters/allowed.h`); the air properties of the moment are computed once
   (`AirState`, `physics/air_properties.h`) and shared by convection, evaporation,
   radiation and respiration; the parts of Eq. 6 that do not depend on T_s are prepared
   once per solution (`skin_balance_terms`).

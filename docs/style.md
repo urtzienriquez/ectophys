@@ -133,6 +133,11 @@ Performance gives the rules that keep the model fast.
   name can clash with another library loaded beside it.
 - A header declares what other files use (the module's interface), in the order of its `.cpp`;
   a function used only in its own file has no declaration, and its comment is at its definition.
+- The code reads in one direction: every name is defined before the first file that uses it, in
+  the order of `src/model.h` (and, in a file, before its first use), so that a reader never has to
+  look ahead or elsewhere to know what a name is. A name an X-macro list uses is defined in an
+  earlier file (the ranges and keyword families of `parameter_list.h`, in `parameters/allowed.h`);
+  only the list's own macros (`NUMBER`, ...) are defined by the files that include it.
 - Includes: a module includes nothing. Every system header and every module's header is in
   `src/model.h`, a header after those it uses; every module's code is in `src/model.cpp`, after
   `model.h`. Only a platform's own system header stays in the file that chooses it, inside its
@@ -225,7 +230,7 @@ Performance gives the rules that keep the model fast.
 - Every choice of formulation or rule is a value of type keyword (or keywords, several of them):
   a word of a fixed list, `X(Shape, cylinder)`, from which `KEYWORD_FAMILY` makes the enum
   (`Shape_cylinder`, ..., `Shape_count`) and its names (`Shape_names[]`), so that a value and its
-  name cannot get out of step. The families are in `parameters/keywords.h`, the energy budget's
+  name cannot get out of step. The families are in `parameters/allowed.h`, the energy budget's
   too; the stages of a life cycle and the calculations of the command line are families as well.
 - A value of type keyword holds its enum in `Parameters` from the moment it is read
   (`KEYWORD(shape, Shape, ...)` in `parameters/parameter_list.h`): a word not in the list fails

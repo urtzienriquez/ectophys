@@ -1,6 +1,7 @@
 // Every parameter of a run, each once: its type (by macro), name, group, topic, description,
-// default and, for a number, its range. Defaults are Tracy's (1976) Rana pipiens; other defaults and formulations are
-// attributed where they appear (NicheMapR's ectotherm model: Kearney and Porter 2017, 2020).
+// default and, for a number, its range. Defaults are Tracy's (1976) Rana pipiens; other defaults and
+// formulations are attributed where they appear (NicheMapR's ectotherm model: Kearney and Porter
+// 2017, 2020).
 //
 // An X-macro list, included once per use (parameters/parameters.h, parameters/parameters.cpp):
 //   NUMBER(name, group, topic, description, default, range)       f64           key = 1.5
@@ -10,15 +11,15 @@
 //   TEXTS(name, group, topic, description, default)               TextArray     key = name, name
 //   KEYWORD(name, Type, group, topic, description, default)       Type          key = keyword
 //   KEYWORDS(name, Type, group, topic, description, default)      KeywordArray  key = keyword, keyword
-// A keyword is a word of a fixed list, the family Type (parameters/keywords.h); a text, any name.
+// A keyword is a word of a fixed list, the family Type; a text, any name. A number's range and a
+// keyword's family are defined in allowed.h (ANY, POSITIVE, ...; Shape, Refuge, ...).
 // The group is whose parameter it is, and so who gives it: "animal_parameters" (the modelled
 // animal, as in a preset: model_parameters(), the parameter file), "run_settings" (the modeller's
 // choices: solving, processes, formulations not fitted to an animal, starting state, lethal
 // dehydration and dry pond: model_settings(), the settings file) or "environment_conditions" (what
 // a microclimate does not give: soil, substrate, water, food: model_environment(), the environment).
 // The topic sorts the table (--defaults, model_values()). A number's range is checked where it is
-// read: POSITIVE (0, inf), AT_LEAST_ZERO [0, inf), FRACTION [0, 1], UNLIMITED [0, inf] (inf allowed),
-// ANY (a finite number) or RANGE(lowest, highest, lowest_in, highest_in).
+// read.
 // NUMBERS, TEXTS and KEYWORDS defaults are written as in a parameter file ("1, 2, 3"), a KEYWORD's
 // as its keyword. No include guard.
 // A number not given is 0 where 0 is not one of its values ("0 = computed"), else NaN (written NA,

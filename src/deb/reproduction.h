@@ -15,7 +15,7 @@
 //                                 (internal trigger, Pecquerie et al. 2009; deb_batch = pecquerie)
 // At the start, a calendar season is open between its days, warm is open at its threshold, always
 // is open.
-// New cue: CueKind value (parameters/keywords.h), start_cues or end_cues, cue_of() and its check
+// New cue: CueKind value (parameters/allowed.h), start_cues or end_cues, cue_of() and its check
 // (parameters/prepare.cpp), its parameter, a case in cue_fires(), and any new input
 // in BreedingContext.
 //

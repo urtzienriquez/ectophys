@@ -119,7 +119,7 @@ Names say what a value is and group with the part of the model it belongs to:
   `water_potential`, `silhouette`, `thermal_layers`, `appendages`, `skin_regions`, `turbulence`,
   `sky_radiation`, `behaviour_active`, `behaviour_shelter` (names). A choice
   of formulation or rule set is always a name, so that a new one is added without changing
-  the old ones (a value in its family in `parameters/keywords.h` and a case in its module).
+  the old ones (a value in its family in `parameters/allowed.h` and a case in its module).
 - The unit is the suffix (`_C`, `_s`, `_g`, `_W`, `_g_min`, `_percent`, `_J_kg`, ...);
   fractions and coefficients have none. A rate and its total since the start differ only
   by the unit: `evaporation_g_min` and `evaporation_g`. The water columns are the whole

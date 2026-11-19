@@ -4,21 +4,6 @@ static bool is_food_density(const char *name)
     return strncmp(name, "deb_X", 5) == 0;
 }
 
-// The values a number may take: from lowest to highest, each end in them or not; an infinite end
-// in them lets the number be infinite (inf). The range of each number is on its line of
-// parameter_list.h, by these names.
-struct NumberRange
-{
-    f64 lowest, highest;
-    bool lowest_in, highest_in;
-};
-#define ANY {-INFINITY, INFINITY, false, false}
-#define POSITIVE {0.0, INFINITY, false, false}
-#define AT_LEAST_ZERO {0.0, INFINITY, true, false}
-#define FRACTION {0.0, 1.0, true, true}
-#define UNLIMITED {0.0, INFINITY, true, true}
-#define RANGE(lowest, highest, lowest_in, highest_in) {lowest, highest, lowest_in, highest_in}
-
 // a range as in mathematics: "(0, inf)", "[0, 1]"
 static ShortText range_text(const NumberRange *range)
 {
@@ -346,12 +331,6 @@ static Parameters make_default_parameters()
     return pars;
 }
 const Parameters parameter_defaults = make_default_parameters();
-#undef ANY
-#undef POSITIVE
-#undef AT_LEAST_ZERO
-#undef FRACTION
-#undef UNLIMITED
-#undef RANGE
 
 static Parameters default_parameters()
 {
