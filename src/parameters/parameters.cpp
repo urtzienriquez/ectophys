@@ -2,7 +2,6 @@
 #include "../base/types.h"
 #include "../base/errors.h"
 
-#include <assert.h>
 #include <string.h>
 
 #include "../base/files.h"
@@ -88,11 +87,11 @@ static TextArray to_texts(const char *value, Arena *arena)
 }
 
 // comma-separated keywords of a family (names, count of them), each once, in the order given
-static KeywordList to_keywords(const char *key, const char *value, const char *const *names, u64 count, Arena *arena)
+static KeywordArray to_keywords(const char *key, const char *value, const char *const *names, u64 count, Arena *arena)
 {
-    assert(count <= max_keywords);
     const TextArray texts = to_texts(value, arena);
-    KeywordList list = {};
+    u32 *keywords = push_array(arena, u32, texts.count);
+    KeywordArray list = {keywords, 0};
     for (u64 i = 0; i < texts.count; ++i)
     {
         const u32 keyword = (u32)index_of_name(texts.texts[i], names, count);
@@ -106,7 +105,7 @@ static KeywordList to_keywords(const char *key, const char *value, const char *c
             fail("%s: %s given more than once", key, texts.texts[i]);
             return {};
         }
-        list.values[list.count++] = keyword; // each once: room for the whole family
+        keywords[list.count++] = keyword;
     }
     return list;
 }
@@ -123,7 +122,7 @@ static void append_texts(TextBuilder *out, const TextArray *list)
         append_text(out, list->texts[i]);
     }
 }
-static void append_keywords(TextBuilder *out, const KeywordList *list, const char *const *names)
+static void append_keywords(TextBuilder *out, const KeywordArray *list, const char *const *names)
 {
     for (u64 i = 0; i < list->count; ++i)
     {
@@ -131,7 +130,7 @@ static void append_keywords(TextBuilder *out, const KeywordList *list, const cha
         {
             append_text(out, ", ");
         }
-        append_text(out, names[list->values[i]]);
+        append_text(out, names[list->keywords[i]]);
     }
 }
 static void append_numbers(TextBuilder *out, const F64Array *list)
@@ -142,7 +141,7 @@ static void append_numbers(TextBuilder *out, const F64Array *list)
         {
             append_text(out, ", ");
         }
-        append_text(out, exact_number_text(list->values[i]).chars);
+        append_text(out, exact_number_text(list->numbers[i]).chars);
     }
 }
 
@@ -153,15 +152,15 @@ typedef bool SameFunction(const Parameters *a, const Parameters *b); // the valu
 // equal lists of numbers (exactly, not as their text)
 static bool same_numbers(const F64Array *a, const F64Array *b)
 {
-    return a->count == b->count && (a->count == 0 || memcmp(a->values, b->values, a->count * sizeof(f64)) == 0);
+    return a->count == b->count && (a->count == 0 || memcmp(a->numbers, b->numbers, a->count * sizeof(f64)) == 0);
 }
 
 struct ParameterEntry
 {
     const char *name;
-    const char *type; // number, numbers, flag, text, texts, keyword or keywords
-    const char *kind; // parameters, settings or environment (parameter_list.h)
-    const char *group;
+    const char *type;  // number, numbers, flag, text, texts, keyword or keywords
+    const char *group; // animal_parameters, run_settings or environment_conditions (parameter_list.h)
+    const char *topic;
     const char *description;
     SetFunction *set;
     GetFunction *get;
@@ -170,7 +169,7 @@ struct ParameterEntry
 
 // generated from the list: entry_set_<name> reads the text of a value into the member,
 // entry_get_<name> writes the member as text
-#define NUMBER(name, kind, group, text, ...)                                                                           \
+#define NUMBER(name, group, topic, description, ...)                                                                   \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
         pars->name =                                                                                                   \
@@ -184,7 +183,7 @@ struct ParameterEntry
     {                                                                                                                  \
         return a->name == b->name || (isnan(a->name) && isnan(b->name));                                               \
     }
-#define FLAG(name, kind, group, text, ...)                                                                             \
+#define FLAG(name, group, topic, description, ...)                                                                     \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
         pars->name = to_bool(key, value);                                                                              \
@@ -193,7 +192,7 @@ struct ParameterEntry
     {                                                                                                                  \
         append_text(out, pars->name ? "true" : "false");                                                               \
     }
-#define TEXT(name, kind, group, text, ...)                                                                             \
+#define TEXT(name, group, topic, description, ...)                                                                     \
     static void entry_set_##name(Parameters *pars, const char *, const char *value, Arena *arena)                      \
     {                                                                                                                  \
         pars->name = copy_text(arena, value);                                                                          \
@@ -202,7 +201,7 @@ struct ParameterEntry
     {                                                                                                                  \
         append_text(out, pars->name);                                                                                  \
     }
-#define NUMBERS(name, kind, group, text, ...)                                                                          \
+#define NUMBERS(name, group, topic, description, ...)                                                                  \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *arena)                   \
     {                                                                                                                  \
         pars->name = to_numbers(key, value, arena);                                                                    \
@@ -215,7 +214,7 @@ struct ParameterEntry
     {                                                                                                                  \
         return same_numbers(&a->name, &b->name);                                                                       \
     }
-#define TEXTS(name, kind, group, text, ...)                                                                            \
+#define TEXTS(name, group, topic, description, ...)                                                                    \
     static void entry_set_##name(Parameters *pars, const char *, const char *value, Arena *arena)                      \
     {                                                                                                                  \
         pars->name = to_texts(value, arena);                                                                           \
@@ -227,7 +226,7 @@ struct ParameterEntry
 #define KEYWORD(name, Type, ...)                                                                                       \
     static void entry_set_##name(Parameters *pars, const char *key, const char *value, Arena *)                        \
     {                                                                                                                  \
-        pars->name = (Type)keyword_of_text(key, value, Type##_names, Type##_count);                                    \
+        pars->name = (Type)to_keyword(key, value, Type##_names, Type##_count);                                         \
     }                                                                                                                  \
     static void entry_get_##name(const Parameters *pars, TextBuilder *out)                                             \
     {                                                                                                                  \
@@ -253,17 +252,20 @@ struct ParameterEntry
 
 // every parameter, in the order of parameter_list.h
 const ParameterEntry entry_table[] = {
-#define NUMBER(name, kind, group, text, ...)                                                                           \
-    {#name, "number", kind, group, text, entry_set_##name, entry_get_##name, entry_same_##name},
-#define FLAG(name, kind, group, text, ...) {#name, "flag", kind, group, text, entry_set_##name, entry_get_##name, 0},
-#define TEXT(name, kind, group, text, ...) {#name, "text", kind, group, text, entry_set_##name, entry_get_##name, 0},
-#define NUMBERS(name, kind, group, text, ...)                                                                          \
-    {#name, "numbers", kind, group, text, entry_set_##name, entry_get_##name, entry_same_##name},
-#define TEXTS(name, kind, group, text, ...) {#name, "texts", kind, group, text, entry_set_##name, entry_get_##name, 0},
-#define KEYWORD(name, Type, kind, group, text, ...)                                                                    \
-    {#name, "keyword", kind, group, text, entry_set_##name, entry_get_##name, 0},
-#define KEYWORDS(name, Type, kind, group, text, ...)                                                                   \
-    {#name, "keywords", kind, group, text, entry_set_##name, entry_get_##name, 0},
+#define NUMBER(name, group, topic, description, ...)                                                                   \
+    {#name, "number", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name},
+#define FLAG(name, group, topic, description, ...)                                                                     \
+    {#name, "flag", group, topic, description, entry_set_##name, entry_get_##name, 0},
+#define TEXT(name, group, topic, description, ...)                                                                     \
+    {#name, "text", group, topic, description, entry_set_##name, entry_get_##name, 0},
+#define NUMBERS(name, group, topic, description, ...)                                                                  \
+    {#name, "numbers", group, topic, description, entry_set_##name, entry_get_##name, entry_same_##name},
+#define TEXTS(name, group, topic, description, ...)                                                                    \
+    {#name, "texts", group, topic, description, entry_set_##name, entry_get_##name, 0},
+#define KEYWORD(name, Type, group, topic, description, ...)                                                            \
+    {#name, "keyword", group, topic, description, entry_set_##name, entry_get_##name, 0},
+#define KEYWORDS(name, Type, group, topic, description, ...)                                                           \
+    {#name, "keywords", group, topic, description, entry_set_##name, entry_get_##name, 0},
 #include "parameter_list.h"
 #undef NUMBER
 #undef FLAG
@@ -281,13 +283,13 @@ Arena permanent_arena = {};
 static Parameters make_default_parameters()
 {
     Parameters pars = {};
-#define NUMBER(name, kind, group, text, ...) pars.name = __VA_ARGS__;
-#define NUMBERS(name, kind, group, text, ...) pars.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
-#define FLAG(name, kind, group, text, ...) pars.name = __VA_ARGS__;
-#define TEXT(name, kind, group, text, ...) pars.name = __VA_ARGS__;
-#define TEXTS(name, kind, group, text, ...) pars.name = to_texts(__VA_ARGS__, &permanent_arena);
-#define KEYWORD(name, Type, kind, group, text, keyword) pars.name = Type##_##keyword;
-#define KEYWORDS(name, Type, kind, group, text, ...)                                                                   \
+#define NUMBER(name, group, topic, description, ...) pars.name = __VA_ARGS__;
+#define NUMBERS(name, group, topic, description, ...) pars.name = to_numbers(#name, __VA_ARGS__, &permanent_arena);
+#define FLAG(name, group, topic, description, ...) pars.name = __VA_ARGS__;
+#define TEXT(name, group, topic, description, ...) pars.name = __VA_ARGS__;
+#define TEXTS(name, group, topic, description, ...) pars.name = to_texts(__VA_ARGS__, &permanent_arena);
+#define KEYWORD(name, Type, group, topic, description, keyword) pars.name = Type##_##keyword;
+#define KEYWORDS(name, Type, group, topic, description, ...)                                                           \
     pars.name = to_keywords(#name, __VA_ARGS__, Type##_names, Type##_count, &permanent_arena);
 #include "parameter_list.h"
 #undef NUMBER
@@ -327,29 +329,29 @@ static void set_parameter(Parameters *pars, const char *key, const char *value, 
     }
 }
 
-// what a kind of key (parameter_kind) is, in words
-static const char *kind_text(const char *kind)
+// what a parameter of a group (parameter_group) is, in words
+static const char *group_text(const char *group)
 {
-    return same_text(kind, "parameters") ? "a parameter of the animal"
-           : same_text(kind, "settings") ? "a setting of the run"
-                                         : "a condition of the environment";
+    return same_text(group, "animal_parameters") ? "an animal parameter"
+           : same_text(group, "run_settings")    ? "a run setting"
+                                                 : "an environment condition";
 }
 
-// what gives a kind of value: in R and Julia (a caller named), or on the command line
-static const char *given_in(const char *kind, bool command_line)
+// what gives the parameters of a group: in R and Julia (a caller named), or on the command line
+static const char *given_in(const char *group, bool command_line)
 {
     if (command_line)
     {
-        return same_text(kind, "parameters") ? "the parameter file"
-               : same_text(kind, "settings") ? "the settings file"
-                                             : "the environment (a column of its table, or environment.txt)";
+        return same_text(group, "animal_parameters") ? "the parameter file"
+               : same_text(group, "run_settings")    ? "the settings file"
+                                                     : "the environment (a column of its table, or environment.txt)";
     }
-    return same_text(kind, "parameters") ? "model_parameters()"
-           : same_text(kind, "settings") ? "model_settings()"
-                                         : "model_environment()";
+    return same_text(group, "animal_parameters") ? "model_parameters()"
+           : same_text(group, "run_settings")    ? "model_settings()"
+                                                 : "model_environment()";
 }
 
-static bool check_value_name(const char *name, const char *kind, const char *caller)
+static bool check_value_name(const char *name, const char *group, const char *caller)
 {
     const ParameterEntry *entry = find_entry(name);
     if (!entry)
@@ -373,10 +375,10 @@ static bool check_value_name(const char *name, const char *kind, const char *cal
              close.chars);
         return false;
     }
-    if (kind && !same_text(entry->kind, kind))
+    if (group && !same_text(entry->group, group))
     {
-        fail("%s%s%s is %s, not %s: give it in %s", caller, caller[0] ? ": " : "", name, kind_text(entry->kind),
-             kind_text(kind), given_in(entry->kind, !caller[0]));
+        fail("%s%s%s is %s, not %s: give it in %s", caller, caller[0] ? ": " : "", name, group_text(entry->group),
+             group_text(group), given_in(entry->group, !caller[0]));
         return false;
     }
     return true;
@@ -440,10 +442,10 @@ static ValueLines read_plain_value_lines(const char *path, Arena *arena)
     return lines;
 }
 
-static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *kind,
+static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *group,
                                Arena *arena)
 {
-    if (check_value_name(line->key, kind, ""))
+    if (check_value_name(line->key, group, ""))
     {
         find_entry(line->key)->set(pars, line->key, line->value, arena);
     }
@@ -466,14 +468,14 @@ static bool values_differ(const ParameterEntry *entry, const Parameters *a, cons
     return !same_text(value_a.chars, value_b.chars);
 }
 
-static const char *describe_parameters(const Parameters *pars, const char *kind, bool changed_only, Arena *arena)
+static const char *describe_parameters(const Parameters *pars, const char *group, bool changed_only, Arena *arena)
 {
     const Parameters defaults = default_parameters();
     TextBuilder out = make_text_builder(arena);
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
-        if (kind && !same_text(entry->kind, kind))
+        if (group && !same_text(entry->group, group))
         {
             continue;
         }
@@ -488,10 +490,10 @@ static const char *describe_parameters(const Parameters *pars, const char *kind,
     return out.chars;
 }
 
-static const char *parameter_kind(const char *name)
+static const char *parameter_group(const char *name)
 {
     const ParameterEntry *entry = find_entry(name);
-    return entry ? entry->kind : 0;
+    return entry ? entry->group : 0;
 }
 
 static const char *first_difference(const Parameters *a, const Parameters *b, bool (*compared)(const char *name))
@@ -518,11 +520,11 @@ static bool is_hourly_condition(const char *name)
 static const char *parameter_table(const Parameters *pars, Arena *arena)
 {
     TextBuilder out = make_text_builder(arena);
-    append_text(&out, "name\tkind\ttype\tgroup\thourly\tdefault\tdescription\n");
+    append_text(&out, "name\tgroup\ttype\ttopic\thourly\tdefault\tdescription\n");
     for (u64 entry_index = 0; entry_index < array_count(entry_table); ++entry_index)
     {
         const ParameterEntry *entry = &entry_table[entry_index];
-        append_format(&out, "%s\t%s\t%s\t%s\t%s\t", entry->name, entry->kind, entry->type, entry->group,
+        append_format(&out, "%s\t%s\t%s\t%s\t%s\t", entry->name, entry->group, entry->type, entry->topic,
                       is_hourly_condition(entry->name) ? "true" : "false");
         entry->get(pars, &out);
         append_format(&out, "\t%s\n", entry->description);

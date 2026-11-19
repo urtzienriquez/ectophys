@@ -464,8 +464,8 @@ SEXP r_ectophys_period_hours_file(SEXP path)
     return columns;
 }
 
-/* names given to a constructor of a kind, checked as every front end checks them */
-SEXP r_ectophys_check_values(SEXP kind, SEXP names, SEXP caller)
+/* names given to the constructor of a group, checked as every front end checks them */
+SEXP r_ectophys_check_values(SEXP group, SEXP names, SEXP caller)
 {
     SEXP holder;
     EctophysCall *call = begin_call(&holder);
@@ -475,7 +475,7 @@ SEXP r_ectophys_check_values(SEXP kind, SEXP names, SEXP caller)
     {
         texts[i] = CHAR(STRING_ELT(names, i));
     }
-    check(holder, ectophys_check_values(call, text_argument(holder, kind), texts, (uint64_t)count,
+    check(holder, ectophys_check_values(call, text_argument(holder, group), texts, (uint64_t)count,
                                         text_argument(holder, caller)));
     end_call(holder);
     UNPROTECT(1); /* the holder (begin_call) */
@@ -506,8 +506,8 @@ SEXP r_ectophys_life_cycle_rows(SEXP path)
     return columns;
 }
 
-/* every parameter with its kind (parameters, settings or environment), group, default and
- * description, as a data frame of texts */
+/* every parameter with its group (animal_parameters, run_settings or environment_conditions), type,
+ * topic, hourly, default and description, as a data frame of texts */
 SEXP r_ectophys_parameter_table(void)
 {
     SEXP holder;

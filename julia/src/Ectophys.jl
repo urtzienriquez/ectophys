@@ -10,7 +10,7 @@
 #   out = run_model(site, newt, settings)        # a DataFrame, one row per hour
 #   run_info(out)                                # how the run ended
 #
-#   model_values()       # every value: kind, type, group, hourly, default, description
+#   model_values()       # every parameter: group, type, topic, hourly, default, description
 #
 # The model is compiled (src/apps/ectophys.cpp, the C library of src/apps/ectophys.h) the first
 # time it is used, into .julia_cache/, and again only when a file in src/ changes; Julia calls
@@ -136,12 +136,13 @@ end
 const value_table = Ref{Union{Nothing,DataFrame}}(nothing)
 
 """
-    model_values(kind = nothing)
+    model_values(group = nothing)
 
-Every value of the model: name, kind (`"parameters"`, `"settings"` or `"environment"`), type,
-group, default (as text) and description; of one kind only if `kind` is given.
+Every parameter of a run: name, group (`"animal_parameters"`, `"run_settings"` or
+`"environment_conditions"`), type, topic, hourly, default (as text) and description; of one group
+only if `group` is given.
 """
-function model_values(kind = nothing)
+function model_values(group = nothing)
     if value_table[] === nothing
         value_table[] = with_call() do call
             check(call, ccall(c(:ectophys_parameter_table), Cint, (Ptr{Cvoid},), call))
@@ -149,7 +150,7 @@ function model_values(kind = nothing)
         end
     end
     table = value_table[]
-    return kind === nothing ? copy(table) : table[table.kind .== kind, :]
+    return group === nothing ? copy(table) : table[table.group .== group, :]
 end
 
 # a value written as text (a default, or a file's) as a Julia value of its type (model_values())
@@ -163,12 +164,12 @@ function parse_value(text::AbstractString, type::AbstractString)
 end
 
 """
-    model_defaults(kind = nothing)
+    model_defaults(group = nothing)
 
-The built-in defaults, by name, each as a Julia value (of one kind if `kind` is given).
+The built-in defaults, by name, each as a Julia value (of one group if `group` is given).
 """
-model_defaults(kind = nothing) =
-    Dict(String(row.name) => parse_value(row.default, row.type) for row in eachrow(model_values(kind)))
+model_defaults(group = nothing) =
+    Dict(String(row.name) => parse_value(row.default, row.type) for row in eachrow(model_values(group)))
 
 "the names of the presets (presets/*.txt), for model_parameters(name)"
 model_presets() = [splitext(f)[1] for f in readdir(joinpath(root, "presets")) if endswith(f, ".txt")]
@@ -181,28 +182,29 @@ text_of(x::Real) = string(Float64(x)) # NaN too: the model refuses it, by name
 text_of(::Missing) = "NaN"
 text_of(x::AbstractVector) = join(text_of.(x), ", ")
 
-# the values of one kind, by name, checked against model_values()
+# the values of one group, by name, checked against model_values()
 struct Values
-    kind::String
+    group::String
     values::Vector{Pair{String,String}}
 end
-# the values to start from, of the kind of their constructor (a copy)
-function start_values(start::Values, kind)
-    start.kind == kind || error("$(constructors[kind]): start from $(constructors[kind])(), not $(constructors[start.kind])()")
-    return Values(kind, copy(start.values))
+# the values to start from, of the group of their constructor (a copy)
+function start_values(start::Values, group)
+    start.group == group ||
+        error("$(constructors[group]): start from $(constructors[group])(), not $(constructors[start.group])()")
+    return Values(group, copy(start.values))
 end
 
-const constructors = Dict("parameters" => "model_parameters", "settings" => "model_settings",
-                          "environment" => "model_environment")
+const constructors = Dict("animal_parameters" => "model_parameters", "run_settings" => "model_settings",
+                          "environment_conditions" => "model_environment")
 
 # changes as name => value: a NamedTuple by pairs(); pairs (a vector, a tuple), a Dict or keywords as they are
 name_value_pairs(changes) = changes isa NamedTuple ? pairs(changes) : changes
 
 function add_values!(values::Values, changes)
     names = [String(key) for (key, _) in name_value_pairs(changes)]
-    with_call() do call # known, of the kind, once (the model's check, as every front end's)
+    with_call() do call # known, of the group, once (the model's check, as every front end's)
         check(call, ccall(c(:ectophys_check_values), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cstring}, UInt64, Cstring), call,
-                          values.kind, names, length(names), "$(constructors[values.kind])() given"))
+                          values.group, names, length(names), "$(constructors[values.group])() given"))
     end
     for (key, value) in name_value_pairs(changes)
         name = String(key)
@@ -212,7 +214,7 @@ function add_values!(values::Values, changes)
     return values
 end
 
-Base.show(io::IO, v::Values) = print(io, "ectophys $(v.kind): ",
+Base.show(io::IO, v::Values) = print(io, "ectophys $(v.group): ",
                                      isempty(v.values) ? "the defaults" : join(["$k = $x" for (k, x) in v.values], ", "))
 
 """
@@ -223,7 +225,7 @@ The parameters of the animal: from the defaults (Tracy's leopard frog), a preset
 then the changes: `model_parameters("newt"; standard_mass_g = 8)`.
 """
 function model_parameters(start = nothing; changes...)
-    values = start isa Values ? start_values(start, "parameters") : Values("parameters", Pair{String,String}[])
+    values = start isa Values ? start_values(start, "animal_parameters") : Values("animal_parameters", Pair{String,String}[])
     if start isa AbstractString
         preset = joinpath(root, "presets", start * ".txt") # a preset first, as in R
         path = isfile(preset) ? preset : start
@@ -240,7 +242,7 @@ The settings of the run (mode, processes, solver, what to do at events), from th
 another `model_settings()`: `model_settings(; mode = "steady_state", deb = "std")`.
 """
 function model_settings(start = nothing; changes...)
-    values = start isa Values ? start_values(start, "settings") : Values("settings", Pair{String,String}[])
+    values = start isa Values ? start_values(start, "run_settings") : Values("run_settings", Pair{String,String}[])
     start isa AbstractString && add_values!(values, read_value_file(start))
     return add_values!(values, changes)
 end
@@ -301,13 +303,13 @@ only_conditions(e::Environment) = e.data isa DataFrame && all(in(hourly_names())
 # conditions of its environment.txt
 function model_environment(folder::AbstractString; conditions...)
     isfile(joinpath(folder, "climate.csv")) || error("model_environment: $folder is not a microclimate folder (no climate.csv)")
-    values = Values("environment", Pair{String,String}[])
+    values = Values("environment_conditions", Pair{String,String}[])
     file = joinpath(folder, "environment.txt")
     isfile(file) && add_values!(values, read_value_file(file))
     Environment(with_hourly(abspath(folder), conditions, values)...)
 end
 model_environment(e::Environment; conditions...) =
-    Environment(with_hourly(e.data, conditions, Values("environment", copy(e.conditions.values)))...)
+    Environment(with_hourly(e.data, conditions, Values("environment_conditions", copy(e.conditions.values)))...)
 
 # The conditions given hourly (the food deb_X and deb_X_<kind>, the water to drink
 # drinking_water_available; a vector, one value per hour or row) go, under their names, with the
@@ -323,7 +325,7 @@ function hourly_names() # the model's rule (model_values), read once
     end
     hourly_names_found
 end
-function with_hourly(data, conditions, values = Values("environment", Pair{String,String}[]))
+function with_hourly(data, conditions, values = Values("environment_conditions", Pair{String,String}[]))
     hourly = [String(key) => value for (key, value) in conditions if is_hourly(String(key), value)]
     if !isempty(hourly)
         data isa AbstractString &&
@@ -432,8 +434,8 @@ reads it (the animal, then [stage ...] and [period ...] sections).
 """
 function model_life_cycle(animal::Values; embryo = nothing, larva = nothing, juvenile = nothing, adult = nothing,
                           periods = Pair{String,Period}[])
-    start_values(animal, "parameters")
-    changed(changes) = changes === nothing ? animal : add_values!(start_values(animal, "parameters"), changes)
+    start_values(animal, "animal_parameters")
+    changed(changes) = changes === nothing ? animal : add_values!(start_values(animal, "animal_parameters"), changes)
     LifeCycle([changed(changes) for changes in (embryo, larva, juvenile, adult)],
               [(String(name), changed(period.changes), period) for (name, period) in periods])
 end
@@ -443,7 +445,7 @@ function model_life_cycle(file::AbstractString)
     rows(section, selection = "false") = [String(k) => String(v) for (s, k, v, w) in
                                           zip(lines.section, lines.key, lines.value, lines.selection)
                                           if s == section && w == selection && k != ""] # not a header
-    animal = add_values!(Values("parameters", Pair{String,String}[]), rows(""))
+    animal = add_values!(Values("animal_parameters", Pair{String,String}[]), rows(""))
     stages = Dict{Symbol,Any}()
     periods = Pair{String,Period}[]
     for section in unique(filter(!=(""), lines.section))
@@ -485,10 +487,10 @@ function give_run(call, environment::Environment, parameters, settings::Values)
     if parameters isa LifeCycle
         give_life_cycle(call, parameters, settings, environment.conditions)
     else
-        parameters.kind == "parameters" || error("run_model: the parameters must come from model_parameters()")
+        parameters.group == "animal_parameters" || error("run_model: the parameters must come from model_parameters()")
         give_values(call, parameters, settings, environment.conditions)
     end
-    settings.kind == "settings" || error("run_model: the settings must come from model_settings()")
+    settings.group == "run_settings" || error("run_model: the settings must come from model_settings()")
     give_environment(call, environment)
 end
 

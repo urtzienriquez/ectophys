@@ -2,19 +2,19 @@
 % Please edit documentation in R/ectophys.R
 \name{model_values}
 \alias{model_values}
-\title{Every value of the model}
+\title{Every parameter of a run}
 \usage{
-model_values(kind = NULL)
+model_values(group = NULL)
 }
 \arguments{
-\item{kind}{"parameters", "settings" or "environment"; NULL: all.}
+\item{group}{"animal_parameters", "run_settings" or "environment_conditions"; NULL: all.}
 }
 \value{
 a data frame, one row per value.
 }
 \description{
-Table of every value of the model: name, kind (parameters, settings or environment),
-type (number, numbers, flag, text, texts (a list of names), keyword (a word of a fixed list) or
-keywords), group, default (as text)
-and description; of one kind only if `kind` is given.
+Table of every parameter of a run: name, group (animal_parameters, run_settings or
+environment_conditions), type (number, numbers, flag, text, texts (a list of names), keyword (a
+word of a fixed list) or keywords), topic, hourly, default (as text) and description; of one
+group only if `group` is given.
 }

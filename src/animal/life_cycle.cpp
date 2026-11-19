@@ -13,7 +13,7 @@
 // the values every set must share; deb_K only shapes the functional response of the animal of the hour
 static bool must_be_shared(const char *name)
 {
-    return !same_text(parameter_kind(name), "parameters") ||
+    return !same_text(parameter_group(name), "animal_parameters") ||
            (strncmp(name, "deb_", 4) == 0 && !same_text(name, "deb_K"));
 }
 
@@ -61,12 +61,12 @@ static F64Array parse_number_ranges(const char *text, const char *what, f64 lowe
             append(arena, &numbers, value);
         }
     }
-    return F64Array{numbers.values, numbers.count};
+    return F64Array{numbers.numbers, numbers.count};
 }
 
 static Stage parse_stage(const char *name)
 {
-    return (Stage)keyword_of_text("stage", name, Stage_names, Stage_count);
+    return (Stage)to_keyword("stage", name, Stage_names, Stage_count);
 }
 
 static LifeCycle single_set_cycle(const Parameters *pars)
@@ -220,7 +220,7 @@ static F64Array read_period_hours(const char *path, Arena *arena)
         fail("period hours %s: no column", path);
         return {};
     }
-    return F64Array{columns.columns[0].list.values, columns.columns[0].list.count};
+    return F64Array{columns.columns[0].list.numbers, columns.columns[0].list.count};
 }
 
 static LifeCycleSection parse_section_header(const char *header, const char *path, s32 line_number, Arena *arena)
@@ -326,7 +326,7 @@ inline LifeCycle life_cycle_of_file(const LifeCycleFile *file, const char *path,
     Parameters animal = default_parameters();
     for (u64 i = 0; i < file->count && file->lines[i].section < 0 && !failed(); ++i)
     {
-        set_parameter_line(&animal, path, &file->lines[i].line, "parameters", arena);
+        set_parameter_line(&animal, path, &file->lines[i].line, "animal_parameters", arena);
     }
     LifeCycle cycle = single_set_cycle(&animal);
     Parameters *changed[array_count(file->sections)] = {};
@@ -356,7 +356,7 @@ inline LifeCycle life_cycle_of_file(const LifeCycleFile *file, const char *path,
         }
         if (!line->is_selection)
         {
-            set_parameter_line(changed[line->section], path, &line->line, "parameters", arena);
+            set_parameter_line(changed[line->section], path, &line->line, "animal_parameters", arena);
             continue;
         }
         TextBuilder where = make_text_builder(arena);
@@ -385,7 +385,7 @@ static bool contains_number(const F64Array *values, f64 value)
 {
     for (u64 i = 0; i < values->count; ++i)
     {
-        if (values->values[i] == value)
+        if (values->numbers[i] == value)
         {
             return true;
         }
@@ -414,7 +414,7 @@ static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const
         }
         for (u64 hour_index = 0; hour_index < period->given_hours.count; ++hour_index)
         {
-            const f64 given = period->given_hours.values[hour_index];
+            const f64 given = period->given_hours.numbers[hour_index];
             if (!(given == 0.0 || given == 1.0))
             {
                 fail("period %s: its hours must be 0 or 1, not %g (hour %s)", period->name, given,
@@ -426,10 +426,10 @@ static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const
         for (u64 hour_index = 0; hour_index < environment_hour_count; ++hour_index)
         {
             in_period[hour_index] =
-                (period->days.count == 0 || contains_number(&period->days, day_of_year->values[hour_index])) &&
+                (period->days.count == 0 || contains_number(&period->days, day_of_year->numbers[hour_index])) &&
                 (period->hours_of_day.count == 0 ||
-                 contains_number(&period->hours_of_day, floor(hour->values[hour_index]))) && // the hour it is in
-                (period->given_hours.count == 0 || period->given_hours.values[hour_index] != 0.0);
+                 contains_number(&period->hours_of_day, floor(hour->numbers[hour_index]))) && // the hour it is in
+                (period->given_hours.count == 0 || period->given_hours.numbers[hour_index] != 0.0);
         }
         period->hours = in_period;
         period->hour_count = environment_hour_count;
@@ -560,14 +560,14 @@ static bool drinks_at_all(const LifeCycle *cycle)
 
 // ---- values for every parameter set (the command line) ----
 
-inline void read_everywhere(LifeCycle *cycle, const char *path, const char *kind, Arena *arena)
+inline void read_everywhere(LifeCycle *cycle, const char *path, const char *group, Arena *arena)
 {
     const ValueLines lines = read_plain_value_lines(path, arena);
     for (u64 i = 0; i < lines.count && !failed(); ++i)
     {
         for (u64 s = 0; s < parameter_set_count(cycle) && !failed(); ++s)
         {
-            set_parameter_line((Parameters *)parameter_set(cycle, s), path, &lines.lines[i], kind, arena);
+            set_parameter_line((Parameters *)parameter_set(cycle, s), path, &lines.lines[i], group, arena);
         }
     }
 }

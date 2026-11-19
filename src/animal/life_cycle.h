@@ -164,8 +164,8 @@ static LifeAnimals make_life_animals(const LifeCycle *cycle, const Habitat *habi
 static bool drinks_as(const LifeCycle *cycle, Drinking how);
 static bool drinks_at_all(const LifeCycle *cycle);
 
-// The "key = value" lines of a file, of a kind (settings, environment), and one value (key=value),
-// given to every parameter set: the settings and conditions they share.
-inline void read_everywhere(LifeCycle *cycle, const char *path, const char *kind, Arena *arena);
+// The "key = value" lines of a file, of a group (run_settings, environment_conditions), and one
+// value (key=value), given to every parameter set: the settings and conditions they share.
+inline void read_everywhere(LifeCycle *cycle, const char *path, const char *group, Arena *arena);
 inline void set_everywhere(LifeCycle *cycle, const char *key, const char *value, Arena *arena);
 #endif

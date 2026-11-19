@@ -313,7 +313,7 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
     // the shade of every hour: 0 <= minimum <= maximum <= 100
     for (u64 hour = 0; hour < hours; ++hour)
     {
-        const f64 lowest = climate.shade_min_percent.values[hour], highest = climate.shade_max_percent.values[hour];
+        const f64 lowest = climate.shade_min_percent.numbers[hour], highest = climate.shade_max_percent.numbers[hour];
         if (!(lowest >= 0.0 && lowest <= highest && highest <= 100.0))
         {
             fail("microclimate: the shade of hour %s must be 0 <= shade_min_percent <= shade_max_percent <= 100, "
@@ -383,7 +383,7 @@ static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
         for (u64 j = 0; j < columns.count && !failed(); ++j)
         {
             const NamedColumn *column = &columns.columns[j];
-            add_climate_value(&given, column->name, column->list.values, column->list.count, 1, arena);
+            add_climate_value(&given, column->name, column->list.numbers, column->list.count, 1, arena);
         }
     }
     // the tables, each in its file when given: a row per hour, a column per node; the columns lie
@@ -397,9 +397,9 @@ static ClimateValues read_microclimate_folder(const char *folder, Arena *arena)
         if (columns.count > 0)
         {
             const NamedColumn *first = &columns.columns[0];
-            assert(columns.columns[columns.count - 1].list.values ==
-                   first->list.values + (columns.count - 1) * first->list.count);
-            add_climate_value(&given, tables.names[i], first->list.values, first->list.count, columns.count, arena);
+            assert(columns.columns[columns.count - 1].list.numbers ==
+                   first->list.numbers + (columns.count - 1) * first->list.count);
+            add_climate_value(&given, tables.names[i], first->list.numbers, first->list.count, columns.count, arena);
         }
     }
     if (failed())
@@ -519,7 +519,7 @@ inline void write_microclimate_folder(const ClimateValues *given, const Paramete
         }
     } // the conditions that differ from their defaults (the latitude, ...)
     const char *path = path_in_folder(folder, folder_conditions_file, arena);
-    if (!failed() && !write_entire_file(path, describe_parameters(conditions, "environment", true, arena)))
+    if (!failed() && !write_entire_file(path, describe_parameters(conditions, "environment_conditions", true, arena)))
     {
         fail("cannot write %s", path);
     }

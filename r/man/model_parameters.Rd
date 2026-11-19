@@ -19,7 +19,7 @@ The first argument is what to start from: a preset name (model_presets(): "frog"
 command-line program) or another model_parameters() object; nothing = the built-in
 defaults (Tracy's 1976 leopard frog). The other arguments are the changes, name = value
 or lists of them, from left to right. Each name must be a parameter of the animal
-(model_values("parameters")).
+(model_values("animal_parameters")).
 }
 \examples{
 \dontrun{

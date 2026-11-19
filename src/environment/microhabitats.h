@@ -113,17 +113,17 @@ static bool climate_has_water(const Microclimate *climate)
 static bool pond_has_water(const Microclimate *climate, u64 hour)
 {
     return climate_has_water(climate) &&
-           (climate->water_depth_cm.count == 0 || climate->water_depth_cm.values[hour] > 0.0);
+           (climate->water_depth_cm.count == 0 || climate->water_depth_cm.numbers[hour] > 0.0);
 }
 // a shade at the surface as the hour allows it: within the hour's minimum and maximum shade
 static f64 shade_of_hour(const Microclimate *climate, u64 hour, f64 shade_percent)
 {
-    return minimum(maximum(shade_percent, climate->shade_min_percent.values[hour]),
-                   climate->shade_max_percent.values[hour]);
+    return minimum(maximum(shade_percent, climate->shade_min_percent.numbers[hour]),
+                   climate->shade_max_percent.numbers[hour]);
 }
 static bool pond_is_iced(const Microclimate *climate, u64 hour)
 {
-    return climate->water_ice_m.count > 0 && climate->water_ice_m.values[hour] > 0.0;
+    return climate->water_ice_m.count > 0 && climate->water_ice_m.numbers[hour] > 0.0;
 }
 
 // The food density of each kind of place, in the order of the kinds: its name deb_X_<kind> (a

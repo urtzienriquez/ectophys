@@ -1,7 +1,7 @@
 # Using ectophys
 
-How to run the model from R and from the command line, and what it returns. Every value of a run,
-with its kind, default and description, is listed by `model_values()` in R, by
+How to run the model from R and from the command line, and what it returns. Every parameter of a run,
+with its group, topic, default and description, is listed by `model_values()` in R, by
 `bin/ectophys --defaults`, and in [values.md](values.md).
 
 ## The R interface
@@ -137,14 +137,14 @@ source (Tracy's equation number, or the paper or book it comes from).
 
 ## Parameters, settings and environment
 
-Every value of the model is of one of three kinds (`model_values()`, column `kind`), and a
+Every parameter of a run is in one of three groups (`model_values()`, column `group`), and a
 run takes one object of each:
 
-| kind | what | built by |
+| group | what | built by |
 |---|---|---|
-| parameters | the animal: body, skin, physiology, thermal and water limits, behavioural strategy (rules, refuges, where it forages and spawns, its usual place), how fast it drinks and when it is thirsty, DEB parameters | `model_parameters()`, `model_life_cycle()`, `amp_parameters()` |
-| settings | how the model runs: which processes are on and how they are computed (`regulation`, `deb`, `drinking`, `feeding`, `metabolism`, `respiration`, the formulations of the physics), the mode, the starting state, what to do at lethal dehydration or when a pond dries, the solver | `model_settings()` |
-| environment | the site: a NicheMapR `micro` output or a table, and what it does not give: soil hydraulics, substrate, a pond, water speed, turbulence (`convection_enhancement`), food (`deb_X`, by place and hourly; `deb_f`), water to drink | `model_environment()` |
+| `animal_parameters` | the animal: body, skin, physiology, thermal and water limits, behavioural strategy (rules, refuges, where it forages and spawns, its usual place), how fast it drinks and when it is thirsty, DEB parameters | `model_parameters()`, `model_life_cycle()`, `amp_parameters()` |
+| `run_settings` | how the model runs: which processes are on and how they are computed (`regulation`, `deb`, `drinking`, `feeding`, `metabolism`, `respiration`, the formulations of the physics), the mode, the starting state, what to do at lethal dehydration or when a pond dries, the solver | `model_settings()` |
+| `environment_conditions` | what the site (a NicheMapR `micro` output or a table) does not give: soil hydraulics, substrate, a pond, water speed, turbulence (`convection_enhancement`), food (`deb_X`, by place and hourly; `deb_f`), water to drink | `model_environment()` |
 
 A choice that switches a process on or says how to compute it is a setting; what describes
 the animal, a formulation measured on or fitted to it among them (Tracy's convection and
@@ -161,7 +161,7 @@ leopard frog).
 | `model_settings()` | a file or other settings |
 | `model_environment()` | a NicheMapR `micro` output, an environment data frame, or another environment (nothing: only conditions, for `run_deb()`) |
 
-    model_values()                          # every value: kind, type, group, hourly, default, description
+    model_values()                          # every parameter: group, type, topic, hourly, default, description
     site <- model_environment(micro)
     newt <- model_parameters("newt", standard_mass_g = 8, skin_resistance_s_m = 20)
     pale_newt <- model_parameters(newt, solar_absorptivity = 0.9)    # a variant
@@ -172,7 +172,7 @@ leopard frog).
     rules <- list(behaviour_active = "thresholds", behaviour_shelter = "thresholds")
     lizard <- model_parameters("lizard", rules, temperature_preferred_C = 32)  # a reusable list
 
-Unknown names, values of another kind and wrong types are errors; `print()` lists the
+Unknown names, values of another group and wrong types are errors; `print()` lists the
 values set and where each came from (`[newt]`, `[given]`, ...). `run_model()` takes no
 other values, so every run says which site, which animal and which settings it uses.
 
@@ -203,7 +203,7 @@ A species with measured areas is an allometric body with its own coefficients (`
 its own with their sources, e.g. `presets/salamander.txt`; then
 `model_parameters("salamander")`.
 
-The defaults, kinds and descriptions come from the C++ code itself, so R and C++ always
+The defaults, groups and descriptions come from the C++ code itself, so R and C++ always
 agree.
 
 ## Behaviour
@@ -554,7 +554,7 @@ row, its `foraging` the fraction of that time spent foraging (0 or 1 with hourly
 
 - PARAMETER_FILE holds the parameters of the animal, `key = value` lines (a preset such as
   `presets/newt.txt`, your own file, or `-` for the built-in defaults), or a life cycle (below);
-  the optional SETTINGS_FILE holds settings; each file may hold only values of its kind. Any
+  the optional SETTINGS_FILE holds settings; each file may hold only parameters of its group. Any
   value (parameter, setting or environment condition) can be given as `key=value`; the settings
   and the conditions apply to every stage and period.
 - A life cycle file is the animal, then sections that change it, as `model_life_cycle()` in R

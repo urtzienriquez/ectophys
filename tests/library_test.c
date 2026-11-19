@@ -201,13 +201,14 @@ int main(int argc, char **argv)
     /* an error is kept, every later function does nothing, and the call ends without a leak */
     call = ectophys_begin();
     const char *const given_names[] = {"standard_mass_g", "skin_wet_fraction"};
-    expect(ectophys_check_values(call, "parameters", given_names, 2, "model_parameters()") == 0,
-           "names of their kind are accepted");
+    expect(ectophys_check_values(call, "animal_parameters", given_names, 2, "model_parameters()") == 0,
+           "names of their group are accepted");
     ectophys_end(call);
     call = ectophys_begin();
-    expect(ectophys_check_values(call, "setting", given_names, 2, "model_settings()") == 1,
-           "an unknown kind is an error");
-    expect(strstr(ectophys_error(call), "kind must be parameters, settings or environment") != 0, "its message");
+    expect(ectophys_check_values(call, "settings", given_names, 2, "model_settings()") == 1,
+           "an unknown group is an error");
+    expect(strstr(ectophys_error(call), "group must be animal_parameters, run_settings or environment_conditions") != 0,
+           "its message");
     ectophys_end(call);
     call = ectophys_begin();
     expect(ectophys_parameter(call, "no_such_parameter", "1") == 1, "an unknown parameter is an error");

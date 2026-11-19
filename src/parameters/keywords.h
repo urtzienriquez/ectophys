@@ -1,6 +1,6 @@
 // The keywords: the words a value may take from a fixed list (shape = cylinder), each family an
 // enum and its names. A value of type keyword (parameters/parameter_list.h) holds its enum from the
-// moment it is read, one of type keywords a KeywordList.
+// moment it is read, one of type keywords a KeywordArray (base/types.h).
 // A new keyword: a value in its family's list here, and its case where the family is used.
 
 #ifndef ECTOPHYS_PARAMETERS_KEYWORDS_H
@@ -22,8 +22,9 @@
     };                                                                                                                 \
     const char *const Type##_names[] = {VALUES(KEYWORD_NAME)};
 
-// the index of text in names, or fails listing them ("shape must be allometric, cylinder or ellipsoid")
-static u32 keyword_of_text(const char *key, const char *text, const char *const *names, u64 count)
+// the keyword of the text among names (its index, the value of its enum), or fails listing them
+// ("shape must be allometric, cylinder or ellipsoid")
+static u32 to_keyword(const char *key, const char *text, const char *const *names, u64 count)
 {
     const u64 keyword = index_of_name(text, names, count);
     if (keyword == count)
@@ -33,19 +34,11 @@ static u32 keyword_of_text(const char *key, const char *text, const char *const 
     }
     return (u32)keyword;
 }
-
-// Keywords of one family, each once, in the order given (a value of type keywords).
-const u64 max_keywords = 8;
-struct KeywordList
-{
-    u32 values[max_keywords];
-    u64 count;
-};
-static bool has_keyword(const KeywordList *list, u32 keyword)
+static bool has_keyword(const KeywordArray *list, u32 keyword)
 {
     for (u64 i = 0; i < list->count; ++i)
     {
-        if (list->values[i] == keyword)
+        if (list->keywords[i] == keyword)
         {
             return true;
         }

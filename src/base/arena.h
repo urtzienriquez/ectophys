@@ -124,7 +124,7 @@ static void end_temporary_memory(TemporaryMemory temporary)
 // memory may be taken in that arena while the list grows (its end would free the new array).
 struct F64List
 {
-    f64 *values;
+    f64 *numbers;
     u64 count;
     u64 capacity;
 };
@@ -133,16 +133,16 @@ static void append(Arena *arena, F64List *list, f64 value)
     if (list->count == list->capacity)
     {
         const u64 capacity = maximum(2 * list->capacity, (u64)1024);
-        f64 *values = push_array(arena, f64, capacity);
+        f64 *numbers = push_array(arena, f64, capacity);
         if (list->count)
         {
-            memcpy(values, list->values, list->count * sizeof(f64));
+            memcpy(numbers, list->numbers, list->count * sizeof(f64));
         }
-        poison_memory(list->values, list->capacity * sizeof(f64)); // the old array, unused
-        list->values = values;
+        poison_memory(list->numbers, list->capacity * sizeof(f64)); // the old array, unused
+        list->numbers = numbers;
         list->capacity = capacity;
     }
-    list->values[list->count++] = value;
+    list->numbers[list->count++] = value;
 }
 
 // count values copied into the arena

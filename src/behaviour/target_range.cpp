@@ -251,8 +251,8 @@ static bool try_surface_places(Decision *decision, OptionSearch *search, const H
 
     // 4. the shade s with T(t + dt; s) = T_high (hot) or T_low (cold)
     const Microclimate *climate = decision->habitat->microclimate;
-    const f64 shade_min = climate->shade_min_percent.values[hour_state->hour],
-              shade_max = climate->shade_max_percent.values[hour_state->hour];
+    const f64 shade_min = climate->shade_min_percent.numbers[hour_state->hour],
+              shade_max = climate->shade_max_percent.numbers[hour_state->hour];
     decision->step = "4 surface: shade";
     if (shade_max > shade_min && (hot || cold))
     {
@@ -440,7 +440,7 @@ static Choice choose_by_target_range(Decision *decision, const HourState *hour_s
     const PredictedChoice *usual = usual_available ? &default_option : 0;
     for (u64 kind_index = 0; kind_index < decision->animal->parameters.active_places.count; ++kind_index)
     {
-        const ActivePlace place_kind = (ActivePlace)decision->animal->parameters.active_places.values[kind_index];
+        const ActivePlace place_kind = (ActivePlace)decision->animal->parameters.active_places.keywords[kind_index];
         const bool found = place_kind == ActivePlace_surface
                                ? try_surface_places(decision, &search, hour_state, usual, &chosen)
                                : try_water_places(decision, &search, hour_state, usual, &chosen);

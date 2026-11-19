@@ -16,8 +16,8 @@
  *
  * Every function that can fail returns 0, or 1 on an error; the first error of a call is kept
  * (ectophys_error), and every later function of the call returns 1 without doing anything. The
- * inputs are given by name, as in R and in the parameter files (the names and kinds of every
- * value: ectophys_parameter_table), so that a new parameter or column changes no function here.
+ * inputs are given by name, as in R and in the parameter files (the names and groups of every
+ * parameter: ectophys_parameter_table), so that a new parameter or column changes no function here.
  * Text and numbers given are copied: the caller's may go once a function returns. Texts given
  * back stay until ectophys_end, results until the next calculation of the call. A call is used
  * by one thread at a time; calls on different threads are independent. */
@@ -138,13 +138,13 @@ ECTOPHYS_API int ectophys_moment(EctophysCall *call, const char *name, const cha
  * option predicted, a row each (chosen: 1 for the one chosen); the steps of the rules in words and
  * the place chosen (ectophys_explanation_*). */
 ECTOPHYS_API int ectophys_explain_behaviour(EctophysCall *call);
-/* every parameter, setting and environment condition: name, kind, type, group, hourly ("true" for
- * a condition that may be given hourly), default, description (all text) */
+/* every parameter (animal parameter, run setting and environment condition): name, group, type,
+ * topic, hourly ("true" for a condition that may be given hourly), default, description (all text) */
 ECTOPHYS_API int ectophys_parameter_table(EctophysCall *call);
-/* Names given to a constructor of a kind ("parameters", "settings" or "environment"): each known,
- * of that kind and given once, as every front end checks them; caller names the constructor in
- * the message (an unknown name with the closest known ones). */
-ECTOPHYS_API int ectophys_check_values(EctophysCall *call, const char *kind, const char *const *names, uint64_t count,
+/* Names given to the constructor of a group ("animal_parameters", "run_settings" or
+ * "environment_conditions"): each known, of that group and given once, as every front end checks
+ * them; caller names the constructor in the message (an unknown name with the closest known ones). */
+ECTOPHYS_API int ectophys_check_values(EctophysCall *call, const char *group, const char *const *names, uint64_t count,
                                        const char *caller);
 
 /* ---- the result ---- */

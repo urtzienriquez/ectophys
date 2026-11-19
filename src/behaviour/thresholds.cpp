@@ -22,7 +22,7 @@ static bool in_threshold_active_period(Decision *decision, u64 hour)
 {
     // NicheMapR: an animal active only at twilight may be at the surface at every hour (its
     // checks cover diurnal, nocturnal and none)
-    const KeywordList *periods = &decision->animal->parameters.active_periods;
+    const KeywordArray *periods = &decision->animal->parameters.active_periods;
     if (has_keyword(periods, ActivePeriod_twilight) && !has_keyword(periods, ActivePeriod_day) &&
         !has_keyword(periods, ActivePeriod_night))
     {
@@ -292,8 +292,8 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
 
     // 3. at the surface, in the open
     const Microclimate *climate = decision->habitat->microclimate;
-    const f64 shade_min = climate->shade_min_percent.values[hour_state->hour],
-              shade_max = climate->shade_max_percent.values[hour_state->hour];
+    const f64 shade_min = climate->shade_min_percent.numbers[hour_state->hour],
+              shade_max = climate->shade_max_percent.numbers[hour_state->hour];
     const Posture usual = decision->animal->usual_posture;
     const bool orientable = orientation_matters(&decision->animal->parameters);
     const Choice open = surface_choice(shade_min, &usual);
@@ -318,7 +318,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     ThresholdHour threshold_hour = {decision,   hour_state, can_burrow, shade_min,         shade_max, usual,
                                     orientable, open,       start,      kept_cold_posture, at_start,  NAN};
 
-    if (climate->zenith_deg.values[hour_state->hour] >= 90.0)
+    if (climate->zenith_deg.numbers[hour_state->hour] >= 90.0)
     {
         // sun below the horizon: stay within T_B_min to VT_max; too hot, underground; too cold,
         // normal to the sun, then the least shade (less cold sky) reaching T_B_min, else underground

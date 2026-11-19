@@ -256,7 +256,7 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
     for (u64 j = 0; j < data.count; ++j)
     {
         F64List *list = &data.columns[j].list;
-        memmove(block + j * row_count, list->values, row_count * sizeof(f64));
+        memmove(block + j * row_count, list->numbers, row_count * sizeof(f64));
         *list = {block + j * row_count, row_count, row_count};
     }
     return data;

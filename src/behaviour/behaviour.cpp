@@ -25,7 +25,7 @@ static LongText describe_choice(const Choice *choice, const Microclimate *climat
         case MicrohabitatKind_retreat:
         {
             append_long_text(&text, "a retreat %g cm deep under %s ground",
-                             climate->depths_cm.values[microhabitat->soil_depth_index],
+                             climate->depths_cm.numbers[microhabitat->soil_depth_index],
                              microhabitat->shaded_ground ? "shaded" : "open");
             break;
         }
@@ -94,8 +94,8 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         return {};
     }
 
-    rules.water_depth_fraction_min = pars->water_depth_range.values[0]; // two (check_each_value)
-    rules.water_depth_fraction_max = pars->water_depth_range.values[1];
+    rules.water_depth_fraction_min = pars->water_depth_range.numbers[0]; // two (check_each_value)
+    rules.water_depth_fraction_max = pars->water_depth_range.numbers[1];
     rules.active_at_surface = has_keyword(&pars->active_places, ActivePlace_surface);
     rules.active_in_water = has_keyword(&pars->active_places, ActivePlace_water);
     rules.thermoregulation = has_keyword(&pars->regulation, Regulation_temperature);
@@ -105,7 +105,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         return {};
     }
 
-    const KeywordList *refuges = &pars->refuges;
+    const KeywordArray *refuges = &pars->refuges;
     // retreat_depths_cm empty: every soil depth below the surface
     f64 depths[max_retreat_depths];
     u64 depth_count = 0;
@@ -118,7 +118,7 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         else
         {
             depth_count = pars->retreat_depths_cm.count;
-            memcpy(depths, pars->retreat_depths_cm.values, depth_count * sizeof(f64));
+            memcpy(depths, pars->retreat_depths_cm.numbers, depth_count * sizeof(f64));
         }
     }
     sort_increasing(depths, depth_count);
@@ -132,13 +132,14 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
         for (u64 ground_index = 0; ground_index < pars->retreat_ground.count; ++ground_index)
         {
             rules.retreats[rules.retreat_count++] = {MicrohabitatKind_retreat, soil_depth_index,
-                                                     pars->retreat_ground.values[ground_index] == RetreatGround_shaded};
+                                                     pars->retreat_ground.keywords[ground_index] ==
+                                                         RetreatGround_shaded};
         }
     }
 
     for (u64 refuge_index = 0; refuge_index < refuges->count; ++refuge_index)
     {
-        if (refuges->values[refuge_index] == Refuge_soil)
+        if (refuges->keywords[refuge_index] == Refuge_soil)
         {
             memcpy(rules.refuges + rules.refuge_count, rules.retreats, rules.retreat_count * sizeof(Microhabitat));
             rules.refuge_count += rules.retreat_count;

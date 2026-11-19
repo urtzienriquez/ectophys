@@ -28,7 +28,7 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWea
     }
     for (u64 pattern_index = 0; pattern_index < pars->drinking_water.count; ++pattern_index)
     {
-        u32 pattern = pars->drinking_water.values[pattern_index];
+        u32 pattern = pars->drinking_water.keywords[pattern_index];
         switch ((DrinkingWater)pattern)
         {
             case DrinkingWater_always:
@@ -52,10 +52,10 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWea
                 u64 first = 0;
                 for (u64 i = 0; i < hours; ++i)
                 {
-                    sum += weather->rainfall_mm.values[i];
-                    while (first < i && weather->time_s.values[first] <= weather->time_s.values[i] - window_s)
+                    sum += weather->rainfall_mm.numbers[i];
+                    while (first < i && weather->time_s.numbers[first] <= weather->time_s.numbers[i] - window_s)
                     {
-                        sum -= weather->rainfall_mm.values[first++];
+                        sum -= weather->rainfall_mm.numbers[first++];
                     }
                     if (sum > 1.0e-9 && sum >= pars->drinking_rain_mm)
                     {
@@ -79,15 +79,15 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWea
                 f64 last_dew_s = -1.0e300;
                 for (u64 i = 0; i < hours; ++i)
                 {
-                    const bool dew = data ? weather->dew_mm_h.values[i] > 0.0
-                                          : vapour_pressure_Pa(weather->temperature_air_C.values[i],
-                                                               weather->humidity_air_percent.values[i]) >=
-                                                saturation_vapour_pressure(weather->temperature_substrate_C.values[i]);
+                    const bool dew = data ? weather->dew_mm_h.numbers[i] > 0.0
+                                          : vapour_pressure_Pa(weather->temperature_air_C.numbers[i],
+                                                               weather->humidity_air_percent.numbers[i]) >=
+                                                saturation_vapour_pressure(weather->temperature_substrate_C.numbers[i]);
                     if (dew)
                     {
-                        last_dew_s = weather->time_s.values[i];
+                        last_dew_s = weather->time_s.numbers[i];
                     }
-                    if (weather->time_s.values[i] - last_dew_s <= pars->drinking_dew_h * seconds_per_hour)
+                    if (weather->time_s.numbers[i] - last_dew_s <= pars->drinking_dew_h * seconds_per_hour)
                     {
                         available[i] = 1.0;
                     }
@@ -101,13 +101,13 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWea
                 const bool hour_given = weather->hour.count == hours;
                 for (u64 i = 0; i < hours; ++i)
                 {
-                    const f64 hour = hour_given && !isnan(weather->hour.values[i])
-                                         ? weather->hour.values[i]
-                                         : fmod(floor(weather->time_s.values[i] / seconds_per_hour + 1.0e-9), 24.0);
+                    const f64 hour = hour_given && !isnan(weather->hour.numbers[i])
+                                         ? weather->hour.numbers[i]
+                                         : fmod(floor(weather->time_s.numbers[i] / seconds_per_hour + 1.0e-9), 24.0);
                     for (u64 drinking_hour_index = 0; drinking_hour_index < pars->drinking_hours.count;
                          ++drinking_hour_index)
                     {
-                        f64 drinking_hour = pars->drinking_hours.values[drinking_hour_index];
+                        f64 drinking_hour = pars->drinking_hours.numbers[drinking_hour_index];
                         if (drinking_hour == floor(hour)) // the whole hour (half-hour rows)
                         {
                             available[i] = 1.0;
@@ -122,8 +122,8 @@ static F64Array drinking_water_by_hour(const Parameters *pars, const DrinkingWea
                 for (u64 i = 0; i < hours; ++i)
                 {
                     // each value 0-1 where it is read (the parameter's range, check_conditions for the hours)
-                    const f64 value = hourly && !isnan(weather->drinking_water_available.values[i])
-                                          ? weather->drinking_water_available.values[i]
+                    const f64 value = hourly && !isnan(weather->drinking_water_available.numbers[i])
+                                          ? weather->drinking_water_available.numbers[i]
                                           : pars->drinking_water_available;
                     if (isnan(value))
                     {
@@ -199,7 +199,7 @@ static EnvironmentTable table_with_drinking_water(const Parameters *pars, const 
     memcpy(with_water.rows, table->rows, table->row_count * sizeof(Conditions));
     for (u64 i = 0; i < with_water.row_count; ++i)
     {
-        with_water.rows[i].drinking_water_available = available.values[i];
+        with_water.rows[i].drinking_water_available = available.numbers[i];
     }
     return with_water;
 }
@@ -215,7 +215,7 @@ static F64Array surface_drinking_water(const Parameters *pars, const Habitat *ha
     const DepthTable *ground = &climate->open_soil.temperature_C;
     if (ground->depth_count > 0) // its first depth is the surface
     {
-        weather.temperature_substrate_C.values = ground->values;
+        weather.temperature_substrate_C.numbers = ground->values;
         weather.temperature_substrate_C.count = ground->hour_count;
     }
     weather.temperature_air_C = climate->open.temperature_air_C;

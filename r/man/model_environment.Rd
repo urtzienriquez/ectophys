@@ -18,7 +18,7 @@ folder written by write_model_input()), with which the animal has its places, be
 pond (the habitat route); an environment data frame (the columns of
 src/environment/conditions.h), one place (the table route); or another model_environment()
 object; nothing = only the conditions, for run_deb(). The other arguments are the
-conditions it does not give (model_values("environment")), name = value or lists of them;
+conditions it does not give (model_values("environment_conditions")), name = value or lists of them;
 each one value or, where it changes in time, one per hour (food deb_X..., water to drink
 drinking_water_available, the pond: a run of aquaclim, run_aqua(), whose water and ice are
 taken from it, or measured water temperatures as temperature_water_profile_C,

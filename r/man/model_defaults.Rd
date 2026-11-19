@@ -4,14 +4,14 @@
 \alias{model_defaults}
 \title{The built-in defaults}
 \usage{
-model_defaults(kind = NULL)
+model_defaults(group = NULL)
 }
 \arguments{
-\item{kind}{"parameters", "settings" or "environment"; NULL: all.}
+\item{group}{"animal_parameters", "run_settings" or "environment_conditions"; NULL: all.}
 }
 \value{
 a named list, each value as R reads it.
 }
 \description{
-Named list of the built-in defaults (of one kind if `kind` is given).
+Named list of the built-in defaults (of one group if `group` is given).
 }

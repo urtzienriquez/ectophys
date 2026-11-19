@@ -23,7 +23,7 @@ static f64 water_potential(const Parameters *pars, f64 hydration)
     f64 power = 1.0;
     for (u64 coefficient_index = 0; coefficient_index < pars->water_potential_polynomial_bar.count; ++coefficient_index)
     {
-        f64 coefficient = pars->water_potential_polynomial_bar.values[coefficient_index];
+        f64 coefficient = pars->water_potential_polynomial_bar.numbers[coefficient_index];
         suction_bars += coefficient * power;
         power *= percent;
     }

@@ -23,7 +23,7 @@ static void take_value(f64 *to, const F64Array *values, u64 index)
 {
     if (values->count > 0)
     {
-        *to = values->values[index];
+        *to = values->numbers[index];
     }
 }
 // a soil table given (one is empty or hours x depths, and a place's depth is one of them)
@@ -124,7 +124,7 @@ static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, cons
 {
     for (u64 depth_index = 0; depth_index < climate->depths_cm.count; ++depth_index)
     {
-        if (fabs(climate->depths_cm.values[depth_index] - depth_cm) < 1e-9)
+        if (fabs(climate->depths_cm.numbers[depth_index] - depth_cm) < 1e-9)
         {
             return depth_index;
         }
@@ -132,7 +132,7 @@ static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, cons
     LongText depths = {};
     for (u64 depth_index = 0; depth_index < climate->depths_cm.count; ++depth_index)
     {
-        append_long_text(&depths, "%s%g", depth_index ? ", " : "", climate->depths_cm.values[depth_index]);
+        append_long_text(&depths, "%s%g", depth_index ? ", " : "", climate->depths_cm.numbers[depth_index]);
     }
     fail("%s: no soil depth of %g cm; the microclimate's depths are %s cm (DEP of the micro output)", what, depth_cm,
          depths.chars);
@@ -144,7 +144,7 @@ static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u
     u64 count = 0;
     for (u64 depth_index = 0; depth_index < climate->depths_cm.count && count < most; ++depth_index)
     {
-        f64 depth = climate->depths_cm.values[depth_index];
+        f64 depth = climate->depths_cm.numbers[depth_index];
         if (depth > 0.0)
         {
             depths[count++] = depth;
@@ -231,7 +231,8 @@ static ShortText microhabitat_name(const Microhabitat *microhabitat, const Micro
         }
         case MicrohabitatKind_retreat:
         {
-            name = retreat_name(microhabitat->shaded_ground, climate->depths_cm.values[microhabitat->soil_depth_index]);
+            name =
+                retreat_name(microhabitat->shaded_ground, climate->depths_cm.numbers[microhabitat->soil_depth_index]);
             break;
         }
         case MicrohabitatKind_count:
@@ -246,7 +247,8 @@ static ShortText microhabitat_name(const Microhabitat *microhabitat, const Micro
 // weight: of the minimum-shade value; without shaded values, the open one
 static f64 mix_shade(f64 weight, u64 hour, const F64Array *open, const F64Array *shaded)
 {
-    return shaded->count > 0 ? weight * open->values[hour] + (1.0 - weight) * shaded->values[hour] : open->values[hour];
+    return shaded->count > 0 ? weight * open->numbers[hour] + (1.0 - weight) * shaded->numbers[hour]
+                             : open->numbers[hour];
 }
 static f64 mix_soil_shade(f64 weight, u64 depth_index, u64 hour, const DepthTable *open, const DepthTable *shaded)
 {
@@ -260,8 +262,8 @@ static void check_shade(const Microclimate *climate, f64 shade_percent)
     f64 lowest = INFINITY, highest = -INFINITY;
     for (u64 i = 0; i < climate_hour_count(climate); ++i)
     {
-        lowest = minimum(lowest, climate->shade_min_percent.values[i]);
-        highest = maximum(highest, climate->shade_max_percent.values[i]);
+        lowest = minimum(lowest, climate->shade_min_percent.numbers[i]);
+        highest = maximum(highest, climate->shade_max_percent.numbers[i]);
     }
     if (!(shade_percent >= lowest - 1e-9 && shade_percent <= highest + 1e-9))
     {
@@ -289,7 +291,8 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
                                u64 substrate_depth_index)
 {
     // the shade limits change from hour to hour: take the nearest this hour has
-    const f64 shade_min = climate->shade_min_percent.values[hour], shade_max = climate->shade_max_percent.values[hour];
+    const f64 shade_min = climate->shade_min_percent.numbers[hour],
+              shade_max = climate->shade_max_percent.numbers[hour];
     const f64 shade = shade_of_hour(climate, hour, shade_wanted);
     // w = (s_max - s) / (s_max - s_min), x = w x_open + (1 - w) x_shaded (NicheMapR's ectotherm
     // takes (s_max - s) / s_max, the same when the minimum shade is 0; for the humidity it keeps the
@@ -299,9 +302,9 @@ static void surface_conditions(Conditions *conditions, const Microclimate *clima
     // x (1 - shade/100); sky sigma T_sky^4. The beam itself is bounded by the solar constant;
     // NicheMapR (SOLAR.f) bounds SOLR (1 - shade/100) / cos(z) and then takes out d, which differs
     // only when the sun is low enough for SOLR / cos(z) to exceed 1367 W/m2
-    const f64 zenith = minimum(climate->zenith_deg.values[hour], 90.0);
+    const f64 zenith = minimum(climate->zenith_deg.numbers[hour], 90.0);
     const f64 cos_zenith = cos(zenith * pi / 180.0);
-    const f64 solar = climate->solar_global_W_m2.values[hour];
+    const f64 solar = climate->solar_global_W_m2.numbers[hour];
     const f64 direct_normal =
         zenith < 90.0 && cos_zenith > 0.0 ? solar * (1.0 - climate->diffuse_fraction) / cos_zenith : 0.0;
     const f64 open_sky = 1.0 - shade / 100.0;
@@ -401,7 +404,7 @@ static void water_conditions(Conditions *conditions, const Microclimate *climate
     assert(climate->temperature_water_profile_C.depth_count > 0 &&
            climate->temperature_water_profile_C.hour_count == climate_hour_count(climate));
     const f64 water = water_temperature_C(climate, hour, depth_fraction);
-    surface_conditions(conditions, climate, hour, climate->shade_min_percent.values[hour], 0);
+    surface_conditions(conditions, climate, hour, climate->shade_min_percent.numbers[hour], 0);
     conditions->temperature_substrate_C = water;
     conditions->temperature_ground_C = NAN;      // the ground is the water
     conditions->soil_water_potential_J_kg = 0.0; // free water
@@ -415,7 +418,7 @@ static void water_conditions(Conditions *conditions, const Microclimate *climate
     // z = d D, D the pond depth of the hour
     if (climate->water_depth_cm.count > 0)
     {
-        conditions->submersion_depth_m = depth_fraction * climate->water_depth_cm.values[hour] / 100.0;
+        conditions->submersion_depth_m = depth_fraction * climate->water_depth_cm.numbers[hour] / 100.0;
     }
 }
 
@@ -502,7 +505,7 @@ static Habitat make_habitat(const Microclimate *microclimate, WaterProperties wa
     {
         times[i] = (f64)i * seconds_per_hour;
     }
-    habitat.times_s.values = times;
+    habitat.times_s.numbers = times;
     habitat.times_s.count = hours;
     return habitat;
 }
@@ -521,7 +524,7 @@ static Conditions conditions_of_place(const Habitat *habitat, const Place *place
     if (habitat->drinking_surface.count > 0)
     {
         const MicrohabitatKind kind = place->microhabitat.kind;
-        conditions.drinking_water_available = drinking_water_in(kind, habitat->drinking_surface.values[hour]);
+        conditions.drinking_water_available = drinking_water_in(kind, habitat->drinking_surface.numbers[hour]);
     }
     return conditions;
 }
@@ -599,7 +602,7 @@ static u64 hour_at(const Microclimate *climate, f64 day_of_year, f64 hour)
     u64 found = 0, found_count = 0;
     for (u64 i = 0; i < climate_hour_count(climate); ++i)
     {
-        if (climate->day_of_year.values[i] == day_of_year && climate->hour.values[i] == hour)
+        if (climate->day_of_year.numbers[i] == day_of_year && climate->hour.numbers[i] == hour)
         {
             found = found_count++ == 0 ? i : found;
         }
@@ -616,11 +619,11 @@ static u64 hour_at(const Microclimate *climate, f64 day_of_year, f64 hour)
 
 static ActivePeriod period_of_hour(const Microclimate *climate, u64 hour)
 {
-    if (climate->solar_global_W_m2.values[hour] <= 0.0)
+    if (climate->solar_global_W_m2.numbers[hour] <= 0.0)
     {
         return ActivePeriod_night;
     }
-    if (climate->zenith_deg.values[hour] >= 90.0)
+    if (climate->zenith_deg.numbers[hour] >= 90.0)
     {
         return ActivePeriod_twilight;
     }

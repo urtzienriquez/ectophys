@@ -52,7 +52,7 @@ animal and its surroundings.
 | `src/run/steady_state.*` | mode steady_state |
 | `src/run/given.*` | mode given |
 | `src/run/output.*` | the results in memory (`SimulationResult`: numbers, texts and dates by column, and the run information) and every column of every calculation, their names and their values (one writer per group: the place and posture, the energy budget, the geometry, ...); the result as the command line's files (`write_result_files`: the CSV and its `.info`) |
-| `src/parameters/parameter_list.h` | every parameter once: its kind, name, group, description and default |
+| `src/parameters/parameter_list.h` | every parameter once: its type, name, group (animal parameters, run settings, environment conditions), topic, description and default |
 | `src/parameters/parameters.*` | the struct, the defaults and the table of the parameters, made from the list; `key = value` files and the parameters written as them (`describe_parameters`, `exact_value_text`) |
 | `src/parameters/keywords.h` | the keyword families (shape, convection, the energy budget's, ...): each an enum and its names, the words a value of type keyword may take |
 | `src/parameters/checks.*` | whether a parameter set can run, checked once before the run, where every route starts (`check_parameters`, for each set of a life cycle by `check_life_cycle`): each value alone (`check_each_value`, whatever the keywords; also the conditions of a microclimate folder), then the values that must go together (the body's, the metabolism's, the energy budget's, the behaviour's) and the body states and usual place read |
@@ -100,8 +100,8 @@ object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll
    compiler names every `switch` that has no case for it; a test of one value
    (`if (pars->conduction == Conduction_tracy_hemisphere)`) is found by searching for the enum.
 3. Add the new name to the keyword's description in `src/parameters/parameter_list.h`. If the
-   formulation needs new parameters, add each one there, one line with its kind, name,
-   group, description and default: the struct, its defaults and the table are made from
+   formulation needs new parameters, add each one there, one line with its type, name,
+   group, topic, description and default: the struct, its defaults and the table are made from
    it, and R picks them up automatically.
 4. Run `Rscript tests/run_tests.R`: the existing cases must still pass.
 

@@ -18,7 +18,7 @@ static f64 tracy_silhouette_m2(const Parameters *pars, f64 zenith_deg, f64 total
     f64 percent = 0.0, power = 1.0;
     for (u64 coefficient_index = 0; coefficient_index < pars->silhouette_polynomial_percent.count; ++coefficient_index)
     {
-        f64 coefficient = pars->silhouette_polynomial_percent.values[coefficient_index];
+        f64 coefficient = pars->silhouette_polynomial_percent.numbers[coefficient_index];
         percent += coefficient * power;
         power *= zenith;
     }

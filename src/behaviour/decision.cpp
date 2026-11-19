@@ -179,7 +179,7 @@ static LongText describe_period(Decision *decision, u64 hour)
     const char *period = ActivePeriod_names[period_of_hour(climate, hour)];
     LongText text = {};
     snprintf(text.chars, sizeof(text.chars), "%s (global radiation %.0f W/m2, zenith angle %.1f deg)", period,
-             climate->solar_global_W_m2.values[hour], climate->zenith_deg.values[hour]);
+             climate->solar_global_W_m2.numbers[hour], climate->zenith_deg.numbers[hour]);
     return text;
 }
 
@@ -334,11 +334,11 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
     }
     if (is_explaining(decision))
     {
-        const KeywordList *periods = &decision->animal->parameters.active_periods;
+        const KeywordArray *periods = &decision->animal->parameters.active_periods;
         LongText named = {};
         for (u64 i = 0; i < periods->count; ++i)
         {
-            append_long_text(&named, "%s%s", i ? ", " : "", ActivePeriod_names[periods->values[i]]);
+            append_long_text(&named, "%s%s", i ? ", " : "", ActivePeriod_names[periods->keywords[i]]);
         }
         note(decision, "the period of the hour: %s; active_periods: %s", describe_period(decision, hour).chars,
              periods->count ? named.chars : "none");

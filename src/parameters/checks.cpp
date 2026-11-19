@@ -131,7 +131,7 @@ static void check_each_value(const Parameters *pars)
     }
     for (u64 i = 0; i < pars->drinking_hours.count; ++i)
     {
-        const f64 drinking_hour = pars->drinking_hours.values[i];
+        const f64 drinking_hour = pars->drinking_hours.numbers[i];
         if (!(drinking_hour >= 0.0 && drinking_hour <= 23.0 && drinking_hour == floor(drinking_hour)))
         {
             fail("drinking_hours must be whole hours of the day, 0-23: %g", drinking_hour);
@@ -140,7 +140,7 @@ static void check_each_value(const Parameters *pars)
     }
     const F64Array *range = &pars->water_depth_range;
     if (range->count != 2 ||
-        !(0.0 <= range->values[0] && range->values[0] <= range->values[1] && range->values[1] <= 1.0))
+        !(0.0 <= range->numbers[0] && range->numbers[0] <= range->numbers[1] && range->numbers[1] <= 1.0))
     {
         fail("water_depth_range must be two depth fractions, 0 <= shallowest <= deepest <= 1");
         return;
@@ -152,7 +152,7 @@ static void check_each_value(const Parameters *pars)
     }
     for (u64 i = 0; i < pars->retreat_depths_cm.count; ++i)
     {
-        if (!(pars->retreat_depths_cm.values[i] > 0.0))
+        if (!(pars->retreat_depths_cm.numbers[i] > 0.0))
         {
             fail("retreat_depths_cm: retreats must be below the surface");
             return;
@@ -187,7 +187,7 @@ static void check_energy_budget_values(const Parameters *pars)
     }
     // the minerals CO2, H2O, O2 and the nitrogenous waste: a matrix that is singular when the
     // waste holds no nitrogen (its determinant is 4 n_N)
-    if (!(fabs(pars->deb_n_N.values[3]) >= 1e-12))
+    if (!(fabs(pars->deb_n_N.numbers[3]) >= 1e-12))
     {
         fail("deb_n_N: the mineral composition matrix is singular");
         return;
@@ -293,7 +293,7 @@ static void check_behaviour_values(const Parameters *pars, const NamedPlace *usu
         return;
     }
     const F64Array *range = &pars->water_depth_range; // two fractions (check_each_value)
-    if (!(pars->water_depth_fraction >= range->values[0] && pars->water_depth_fraction <= range->values[1]))
+    if (!(pars->water_depth_fraction >= range->numbers[0] && pars->water_depth_fraction <= range->numbers[1]))
     {
         fail("water_depth_fraction must be within water_depth_range");
         return;

@@ -69,10 +69,10 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     u64 time_index = 0;
     for (; time_index < times->count; ++time_index)
     {
-        const f64 time_s = times->values[time_index];
+        const f64 time_s = times->numbers[time_index];
         const f64 next = time_index + 1 < times->count
-                             ? times->values[time_index + 1]
-                             : time_s + (time_index > 0 ? time_s - times->values[time_index - 1] : seconds_per_hour);
+                             ? times->numbers[time_index + 1]
+                             : time_s + (time_index > 0 ? time_s - times->numbers[time_index - 1] : seconds_per_hour);
         // the last row ends the run, as in transient: its hour is predicted (the decision) but not
         // counted, and the energy budget does not advance past it
         const bool last_row = time_index + 1 == times->count;
@@ -206,7 +206,7 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
     }
     if (failed())
     {
-        add_to_error(" (steady state, at t = %.10g s)", times->values[time_index]);
+        add_to_error(" (steady state, at t = %.10g s)", times->numbers[time_index]);
         return;
     }
     result->stopped_early = !same_text(stop_reason, "none");

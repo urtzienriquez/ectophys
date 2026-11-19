@@ -252,7 +252,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     if (now->orientation)
     {
         current.posture.orientation =
-            (Orientation)keyword_of_text("now.orientation", now->orientation, Orientation_names, Orientation_count);
+            (Orientation)to_keyword("now.orientation", now->orientation, Orientation_names, Orientation_count);
     }
     if (now->body_state)
     {
@@ -288,7 +288,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     const InputsByKind inputs_everywhere_now = inputs_everywhere(&inputs); // no energy budget
     const Choice chosen =
         choose_place(&rules, &memory, &animal, &inputs_everywhere_now, &habitat, &cache, (s32)hour,
-                     habitat.times_s.values[hour], habitat.times_s.values[hour + 1], now->temperature_core_C,
+                     habitat.times_s.numbers[hour], habitat.times_s.numbers[hour + 1], now->temperature_core_C,
                      now->hydration * animal.standard_mass_kg, &current, now->time_since_contact_s);
     free_arena(&decision);
     if (failed())
@@ -366,12 +366,12 @@ static SimulationResult run_body_geometry(const Parameters *pars, const F64Array
     const BodyStates body_states = read_body_states(pars);
     const BodyState *body_state = &body_states.states[body_states.usual_index];
     ColumnSink header = {&result, 0}; // the names, from the first mass
-    body_geometry_row(pars, body_state, standard_masses_g->values[0], &header);
+    body_geometry_row(pars, body_state, standard_masses_g->numbers[0], &header);
     reserve_rows(&result, standard_masses_g->count);
     ColumnSink row = {0, &result};
     for (u64 mass_index = 0; mass_index < standard_masses_g->count; ++mass_index)
     {
-        body_geometry_row(pars, body_state, standard_masses_g->values[mass_index], &row);
+        body_geometry_row(pars, body_state, standard_masses_g->numbers[mass_index], &row);
     }
     if (failed())
     {

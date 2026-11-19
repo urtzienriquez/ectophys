@@ -53,7 +53,7 @@ static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *h
 {
     assert(times->count > 0);
     const u64 time_count = times->count;
-    const f64 *values = times->values;
+    const f64 *values = times->numbers;
     if (time_count == 1 || time_s <= values[0])
     {
         return {0, false};
@@ -259,7 +259,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
             f64 value = definition->default_value;
             if (found)
             {
-                value = found->list.values[i];
+                value = found->list.numbers[i];
                 if (isnan(value) && definition->required && needs_weather)
                 {
                     fail("missing value in required column %s in row %s", definition->name, count_text(i + 1).chars);
@@ -299,7 +299,7 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
     {
         times[i] = rows[i].time_s;
     }
-    table.times_s.values = times;
+    table.times_s.numbers = times;
     table.times_s.count = row_count;
     if (needs_time)
     {

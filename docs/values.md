@@ -1,13 +1,13 @@
-# The values of a run
+# The parameters of a run
 
 Written by `docs/make_values.R` from `model_values()` (also `bin/ectophys --defaults`). An empty
 default is an empty list, or a value that is not given.
 
-## Parameters
+## Animal parameters
 
 The animal: its body, skin, physiology, limits, behaviour and energy budget (`model_parameters()`).
 
-| name | group | type | default | description |
+| name | topic | type | default | description |
 |---|---|---|---|---|
 | `standard_mass_g` | body | number | `60` | standard (fully hydrated) mass W (g) |
 | `shape` | body | keyword | `allometric` | how the areas are computed: allometric (power functions of the mass, the coefficients below; defaults Tracy's leopard frog), cylinder or ellipsoid (geometric solids) |
@@ -180,11 +180,11 @@ The animal: its body, skin, physiology, limits, behaviour and energy budget (`mo
 | `deb_faeces_water` | deb | number | `0.73` | water fraction of the wet faeces |
 | `deb_urine_water` | deb | number | `0` | water fraction of the urine (nitrogenous waste plus water) |
 
-## Settings
+## Run settings
 
 How the run is solved, which processes are on and which formulations are used (`model_settings()`).
 
-| name | group | type | default | description |
+| name | topic | type | default | description |
 |---|---|---|---|---|
 | `mode` | run | keyword | `transient` | how the body temperature is found: transient (integrated through time), steady_state (the steady state of every row or hour) or given (read from temperature_core_C) |
 | `output_interval_s` | run | number | `0` | output interval (s); 0 = at the environment times |
@@ -222,11 +222,11 @@ How the run is solved, which processes are on and which formulations are used (`
 | `deb_c_T` | deb | keyword | `tempcorr` | temperature correction factor c_T: tempcorr (DEBtool since 2019, used for Add-my-Pet: the decline below T_L only under T_ref, above T_H only over it) or tempcorr_old (DEBtool's former function: both declines at every temperature) |
 | `deb_hydrogen_from_potential` | deb | flag | `true` | set the H index of food, reserve, structure and faeces from their chemical potentials (as NicheMapR's DEB functions with stoich_mode 0) |
 
-## Environment
+## Environment conditions
 
 What a microclimate or a table does not give: soil, substrate, the pond, food, water to drink (`model_environment()`).
 
-| name | group | type | default | description |
+| name | topic | type | default | description |
 |---|---|---|---|---|
 | `substrate_conductivity_W_m_K` | conduction | number | `0.5` | uniform_heat_generation: substrate thermal conductivity (W/(m K)); environment column overrides; in water from a microclimate, that of the water at its temperature (water_properties) |
 | `substrate_depth_m` | conduction | number | `0.025` | uniform_heat_generation: depth of substrate conduction (m) |

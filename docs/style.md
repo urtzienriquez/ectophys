@@ -45,8 +45,9 @@ Performance gives the rules that keep the model fast.
   arena. Nothing is allocated on its own or owned through a pointer (no `new`, `delete` or
   `std::unique_ptr`), and the end of the run frees its arena whole.
 - A name says what the thing holds, and a field does not repeat the name of what holds it: no
-  `found->values.values[i]` or `value->value`. A list inside a struct is named for its role
-  (`NamedColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
+  `found->values.values[i]` or `value->value`. The items of an array are named for what they are
+  (`F64Array::numbers`, `TextArray::texts`, `KeywordArray::keywords`). A list inside a struct is
+  named for its role (`NamedColumn::list`, `SimulationResult::cells`), a pointer to a member of `Conditions` is a
   `conditions_member`, and a pointer to a container is named for what it is (`given`, `cache`,
   `list`, `compound`), not after the container's own field (`columns->columns`, `rows->rows`).
 - Parameters and locals are named for what they are, the same in the declaration and the
@@ -201,10 +202,11 @@ Performance gives the rules that keep the model fast.
   names is searched by its names (`same_text`), not kept in a map. The length of an array is
   `array_count(a)` (`base/types.h`), never `sizeof a / sizeof a[0]` written out.
 - What is known about a parameter is written once, on its line of `parameters/parameter_list.h`:
-  type (the macro), name, kind (`"parameters"`, `"settings"` or `"environment"`), group,
-  description and default. The struct, the setters and getters, the table (`entry_table`,
-  which `parameter_kind()` reads) and the defaults are made from it; no other list of names
-  keeps a fact about the parameters.
+  type (the macro), name, group (`"animal_parameters"`, `"run_settings"` or
+  `"environment_conditions"`), topic, description and default. The struct, the setters and getters,
+  the table (`entry_table`, which `parameter_group()` reads) and the defaults are made from it; no
+  other list of names keeps a fact about the parameters. A group is whose parameter it is; "kind"
+  names kinds of things in the model (`MicrohabitatKind`, `CueKind`).
 - Arrays that go together by position (values and their names) are made from one X list, never
   written side by side by hand (`parameter_ranges` in `parameters/checks.cpp`: each member
   and the name its error gives, from one macro, `POSITIVE(name)`).
@@ -224,7 +226,7 @@ Performance gives the rules that keep the model fast.
 - A value of type keyword holds its enum in `Parameters` from the moment it is read
   (`KEYWORD(shape, Shape, ...)` in `parameters/parameter_list.h`): a word not in the list fails
   there, with the words allowed and, from a file, its line. One of type keywords holds a
-  `KeywordList` (`has_keyword`). The model reads `pars->shape`, never text, and switches on enums.
+  `KeywordArray` (`base/types.h`, `has_keyword`), like `F64Array` and `TextArray`. The model reads `pars->shape`, never text, and switches on enums.
   A family is named after its parameter (`soil_hydraulics`: `SoilHydraulics`; a list in the
   singular, `refuges`: `Refuge`); where that name is taken, a comment says why it differs
   (`IntegrationMethod`, the integrator's word for the setting `solver`).

@@ -239,7 +239,7 @@ extern "C" int ectophys_environment_column(EctophysCall *call, const char *name,
     else if (column)
     {
         const F64Array copy = copy_numbers(&call->arena, values, count);
-        column->list.values = (f64 *)copy.values;
+        column->list.numbers = (f64 *)copy.numbers;
         column->list.count = column->list.capacity = copy.count;
     }
     return leave_call(call);
@@ -254,7 +254,7 @@ extern "C" int ectophys_microclimate(EctophysCall *call, const char *name, const
     }
     call->microclimate_given = true;
     // the values, R's or Julia's, copied into the call's memory
-    add_climate_value(&call->climate, name, copy_numbers(&call->arena, values, rows * columns).values, rows, columns,
+    add_climate_value(&call->climate, name, copy_numbers(&call->arena, values, rows * columns).numbers, rows, columns,
                       &call->arena);
     return leave_call(call);
 }
@@ -295,7 +295,7 @@ static void store_result(EctophysCall *call, const SimulationResult *result)
         column->name = result->columns[j];
         if (result->column_kinds[j] == ColumnKind_number)
         {
-            column->numbers = result->cells.values + j;
+            column->numbers = result->cells.numbers + j;
             column->stride = columns;
             continue;
         }
@@ -517,7 +517,7 @@ extern "C" int ectophys_period_hours_file(EctophysCall *call, const char *path)
     NamedColumns columns = {};
     NamedColumn *hours = named_column(&columns, "hours");
     const F64Array given = read_period_hours(path, &call->arena);
-    hours->list = {(f64 *)given.values, given.count, given.count};
+    hours->list = {(f64 *)given.numbers, given.count, given.count};
     const SimulationResult result = failed() ? SimulationResult{} : columns_result(&columns, &call->arena);
     return leave_with_result(call, &result);
 }
@@ -577,16 +577,18 @@ extern "C" int ectophys_explain_behaviour(EctophysCall *call)
     return leave_with_result(call, &result);
 }
 
-extern "C" int ectophys_check_values(EctophysCall *call, const char *kind, const char *const *names, uint64_t count,
+extern "C" int ectophys_check_values(EctophysCall *call, const char *group, const char *const *names, uint64_t count,
                                      const char *caller)
 {
     if (!enter_call(call))
     {
         return 1;
     }
-    if (!same_text(kind, "parameters") && !same_text(kind, "settings") && !same_text(kind, "environment"))
+    if (!same_text(group, "animal_parameters") && !same_text(group, "run_settings") &&
+        !same_text(group, "environment_conditions"))
     {
-        fail("ectophys_check_values: kind must be parameters, settings or environment, not %s", kind);
+        fail("ectophys_check_values: group must be animal_parameters, run_settings or environment_conditions, not %s",
+             group);
         return leave_call(call);
     }
     for (u64 i = 0; i < count && !failed(); ++i)
@@ -599,7 +601,7 @@ extern "C" int ectophys_check_values(EctophysCall *call, const char *kind, const
                 return leave_call(call);
             }
         }
-        check_value_name(names[i], kind, caller);
+        check_value_name(names[i], group, caller);
     }
     return leave_call(call);
 }
@@ -615,7 +617,7 @@ extern "C" int ectophys_parameter_table(EctophysCall *call)
     const Parameters defaults = default_parameters();
     const TextArray lines = split_text(arena, parameter_table(&defaults, arena), '\n');
     const u64 rows = lines.count - 1; // after the header
-    const char *const names[] = {"name", "kind", "type", "group", "hourly", "default", "description"};
+    const char *const names[] = {"name", "group", "type", "topic", "hourly", "default", "description"};
     const char **fields[array_count(names)];
     for (u64 j = 0; j < array_count(names); ++j)
     {

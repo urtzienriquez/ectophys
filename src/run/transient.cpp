@@ -63,7 +63,7 @@ static IntegrationTargets integration_targets(const f64 *output_times, u64 outpu
     }
     for (u64 t_index = 0; t_index < breakpoints->count; ++t_index)
     {
-        f64 time_s = breakpoints->values[t_index];
+        f64 time_s = breakpoints->numbers[t_index];
         if (time_s > start_time_s + time_tolerance_s && time_s < end_time_s - time_tolerance_s)
         {
             times[count++] = time_s;
@@ -77,7 +77,7 @@ static IntegrationTargets integration_targets(const f64 *output_times, u64 outpu
         {
             times[kept++] = times[i];
         }
-        else if (near_index(breakpoints->values, breakpoints->count, time_tolerance_s, times[i]) < breakpoints->count)
+        else if (near_index(breakpoints->numbers, breakpoints->count, time_tolerance_s, times[i]) < breakpoints->count)
         {
             times[kept - 1] = times[i]; // an output a hair from an environment time is at it
         }
@@ -381,16 +381,16 @@ static bool choose_for_hour(TransientRun *run, u64 hour_index)
     const Microclimate *climate = run->environment.habitat->microclimate;
     run->memory.satiated = is_satiated(run->budget, &run->deb_state);
     const f64 *y = run->integrator.state;
-    const f64 time_s = run->environment_times.values[hour_index],
-              hours = (run->environment_times.values[hour_index + 1] - time_s) / seconds_per_hour;
+    const f64 time_s = run->environment_times.numbers[hour_index],
+              hours = (run->environment_times.numbers[hour_index + 1] - time_s) / seconds_per_hour;
     run->counts_before_hour = run->behaviour_counts;
     run->hour_start_s = time_s;
-    run->hour_end_s = run->environment_times.values[hour_index + 1];
+    run->hour_end_s = run->environment_times.numbers[hour_index + 1];
     Choice next = egg_stays_put(run->budget, &run->deb_state)
                       ? rules->usual_choice
                       : choose_place(rules, &run->memory, run->animal, &run->hour_plans.inputs,
                                      run->environment.habitat, &run->conditions_cache, hour_index, time_s,
-                                     run->environment_times.values[hour_index + 1], y[layout->temperature_core],
+                                     run->environment_times.numbers[hour_index + 1], y[layout->temperature_core],
                                      y[layout->body_mass], &run->choice, time_s - run->contact_start_s);
     if (!settle_choice(rules, run->animal, climate, hour_index, hours, &run->choice, &next, &run->behaviour_counts))
     {
@@ -549,8 +549,8 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     run->behaviour_rules = behaviour_of(first_animal);
     run->parameters = current_parameters(&run->life);
     run->environment_times = environment.habitat ? environment.habitat->times_s : environment.table->times_s;
-    run->start_time_s = run->environment_times.values[0];
-    const f64 end = run->environment_times.values[run->environment_times.count - 1];
+    run->start_time_s = run->environment_times.numbers[0];
+    const f64 end = run->environment_times.numbers[run->environment_times.count - 1];
     F64List output_times = {};
     if (pars->output_interval_s > 0.0)
     {
@@ -570,7 +570,7 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     {
         for (u64 k = 0; k < run->environment_times.count; ++k)
         {
-            append(run->arena, &output_times, run->environment_times.values[k]);
+            append(run->arena, &output_times, run->environment_times.numbers[k]);
         }
     }
     run->choice = start_choice(run->behaviour_rules, run->animal); // the place's kind: settle_table_place
@@ -644,17 +644,17 @@ static void set_up_transient_run(TransientRun *run, const LifeCycle *cycle, RunE
     {
         return;
     }
-    run->targets = integration_targets(output_times.values, output_times.count, &run->environment_times,
+    run->targets = integration_targets(output_times.numbers, output_times.count, &run->environment_times,
                                        run->start_time_s, run->arena);
     // the budget advances at the environment's times, and its columns are of those times
     for (u64 k = 0; run->budget && pars->output_interval_s > 0.0 && k < output_times.count; ++k)
     {
-        if (near_index(run->environment_times.values, run->environment_times.count, run->targets.time_tolerance_s,
-                       output_times.values[k]) == run->environment_times.count)
+        if (near_index(run->environment_times.numbers, run->environment_times.count, run->targets.time_tolerance_s,
+                       output_times.numbers[k]) == run->environment_times.count)
         {
             fail("with deb, output_interval_s must give outputs at the environment's times (a multiple of its "
                  "time step): %g s gives one at %g s",
-                 pars->output_interval_s, output_times.values[k]);
+                 pars->output_interval_s, output_times.numbers[k]);
             return;
         }
     }
@@ -681,13 +681,13 @@ static void settle_table_place(TransientRun *run, f64 time_s)
 // it for a step too long
 static void hold_hour(TransientRun *run, u64 hour_index)
 {
-    const f64 available = conditions_now(run, run->environment_times.values[hour_index]).drinking_water_available;
+    const f64 available = conditions_now(run, run->environment_times.numbers[hour_index]).drinking_water_available;
     if (!(available == run->drinking_water_available || (isnan(available) && isnan(run->drinking_water_available))))
     {
         derivatives_changed(&run->integrator); // the last rate of the hour before had its water
     }
     run->drinking_water_available = available;
-    conditions_now(run, run->environment_times.values[hour_index + 1]);
+    conditions_now(run, run->environment_times.numbers[hour_index + 1]);
 }
 
 // At every environment time but the last (no hour follows it): the hour's animal, thirst, place,
@@ -699,7 +699,7 @@ static bool start_hour(TransientRun *run, u64 hour_index)
         return true;
     }
     change_animal(run, hour_index);
-    settle_table_place(run, run->environment_times.values[hour_index]);
+    settle_table_place(run, run->environment_times.numbers[hour_index]);
     plan_drinking(run);
     plan_hour_inputs(run);
     if (!choose_for_hour(run, hour_index))
@@ -741,7 +741,7 @@ static bool handle_target(TransientRun *run, u64 target_index)
     follow_table_contact(run, time_s);
     // an environment time (within the tolerance), or none
     const u64 hour =
-        near_index(run->environment_times.values, run->environment_times.count, run->targets.time_tolerance_s, time_s);
+        near_index(run->environment_times.numbers, run->environment_times.count, run->targets.time_tolerance_s, time_s);
     const bool at_hour = hour < run->environment_times.count;
     // there the budget advances by the integrated c_T of the hour (a ready clutch may be laid, W becomes
     // the new wet mass, m / W kept), and stops the run on starvation or ageing
@@ -773,7 +773,7 @@ static void finish_transient(TransientRun *run, SimulationResult *result)
     TextBuilder times = make_text_builder(result->arena);
     for (u64 i = 0; i < run->event_times.count; ++i)
     {
-        append_format(&times, "%s%.10g", i ? ";" : "", run->event_times.values[i]);
+        append_format(&times, "%s%.10g", i ? ";" : "", run->event_times.numbers[i]);
     }
     *result = run->result; // the columns, their kinds and texts, and the rows (in the arena of out)
     result->stopped_early = run->stopped;

@@ -49,7 +49,7 @@ static SimulationResult columns_result(const NamedColumns *columns, Arena *arena
     {
         for (u64 j = 0; j < columns->count; ++j)
         {
-            append(arena, &result.cells, columns->columns[j].list.values[i]);
+            append(arena, &result.cells, columns->columns[j].list.numbers[i]);
         }
     }
     return result;
@@ -81,7 +81,7 @@ static ShortText date_text(f64 seconds)
 
 static const char *cell_text(const SimulationResult *result, u64 row, u64 column, Arena *arena)
 {
-    const f64 cell = result->cells.values[row * result->column_count + column];
+    const f64 cell = result->cells.numbers[row * result->column_count + column];
     if (isnan(cell))
     {
         return 0;
@@ -110,7 +110,7 @@ static BehaviourOutput behaviour_output(const Choice *choice, const Microclimate
     BehaviourOutput where = {};
     where.choice = choice;
     where.retreat_depth_cm = choice->place.microhabitat.kind == MicrohabitatKind_retreat
-                                 ? climate->depths_cm.values[choice->place.microhabitat.soil_depth_index]
+                                 ? climate->depths_cm.numbers[choice->place.microhabitat.soil_depth_index]
                                  : NAN;
     where.active = active;
     where.microhabitat = microhabitat_name(&choice->place.microhabitat, climate);
@@ -164,7 +164,7 @@ static void hour_rows(SimulationResult *result)
         {
             continue;
         }
-        f64 *cells = result->cells.values;
+        f64 *cells = result->cells.numbers;
         for (u64 row = 0; row + 1 < rows; ++row)
         {
             cells[row * columns + column] = cells[(row + 1) * columns + column];
@@ -408,7 +408,7 @@ static void flux_columns(f64 time_s, f64 standard_mass_g, const Fluxes *fluxes, 
 static void reserve_rows(SimulationResult *result, u64 row_count)
 {
     result->cells.capacity = row_count * result->column_count;
-    result->cells.values = push_array(result->arena, f64, result->cells.capacity);
+    result->cells.numbers = push_array(result->arena, f64, result->cells.capacity);
 }
 
 static void result_column_names(SimulationResult *result, bool with_behaviour, const DebOutput *deb,
@@ -567,7 +567,7 @@ static void write_csv(FileWriter *out, const SimulationResult *result, Arena *ar
         write_text(out, result->columns[j]);
     }
     write_text(out, "\n");
-    const f64 *values = result->cells.values;
+    const f64 *values = result->cells.numbers;
     for (u64 i = 0; i < rows; ++i)
     {
         const TemporaryMemory row_texts = begin_temporary_memory(arena); // the texts of its cells

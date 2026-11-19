@@ -95,7 +95,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         const char *conditions_path = path_in_folder(environment_path, folder_conditions_file, arena);
         if (can_open_file(conditions_path))
         {
-            read_everywhere(&cycle, conditions_path, "environment", arena);
+            read_everywhere(&cycle, conditions_path, "environment_conditions", arena);
         }
     }
     DecisionMoment now = default_decision_moment();
@@ -105,7 +105,7 @@ static bool run_call(s32 argc, const char *const *argv, Arena *arena)
         const char *equals = strchr(argument, '=');
         if (!equals && i == first + 3)
         {
-            read_everywhere(&cycle, argument, "settings", arena);
+            read_everywhere(&cycle, argument, "run_settings", arena);
             continue;
         }
         if (!equals)

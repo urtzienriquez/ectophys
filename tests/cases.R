@@ -3,14 +3,14 @@
 # The environments are CSV files in data/ (made once by make_reference.R from NicheMapR),
 # so the tests themselves need only this repository.
 
-# values of any kind split by kind: list(parameters, settings, environment), each a named list
-values_by_kind <- function(values) {
+# values of any group split by group: list(parameters, settings, environment), each a named list
+values_by_group <- function(values) {
   table <- model_values()
-  kind <- stats::setNames(table$kind, table$name)[names(values)]
-  unknown <- names(values)[is.na(kind)]
+  group <- stats::setNames(table$group, table$name)[names(values)]
+  unknown <- names(values)[is.na(group)]
   if (length(unknown) > 0) stop("unknown name(s): ", paste(unknown, collapse = ", "), call. = FALSE)
-  lapply(c(parameters = "parameters", settings = "settings", environment = "environment"),
-         function(k) values[kind == k])
+  lapply(c(parameters = "animal_parameters", settings = "run_settings", environment = "environment_conditions"),
+         function(g) values[group == g])
 }
 
 read_environment <- function(name) utils::read.csv(file.path(test_dir, "data", name))
@@ -466,8 +466,8 @@ test_cases <- function() {
 
 # a case: a run in its mode, or one of the two calculations that are not runs
 run_case <- function(case) {
-  # the values of a case are of the three kinds: the animal, the run and the environment
-  values <- values_by_kind(case$values)
+  # the values of a case are of the three groups: the animal, the run and the environment
+  values <- values_by_group(case$values)
   parameters <- model_parameters(case$preset, values$parameters)
   settings <- do.call(model_settings, values$settings)
   conditions <- values$environment

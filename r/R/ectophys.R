@@ -22,7 +22,7 @@
 #' run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
 #' out <- run_model(site, newt, run)
 #' plot(out$temperature_core_C, type = "l")
-#' model_values()       # every value: kind, type, group, hourly, default, description
+#' model_values()       # every parameter: group, type, topic, hourly, default, description
 #' }
 #' @keywords internal
 "_PACKAGE"
@@ -144,7 +144,7 @@ load_ectophys <- function(force = FALSE) {
   .ectophys$model_runs_cpp <- function(runs, threads) .Call(model_runs, runs, as.integer(threads))
   .ectophys$value_file_cpp <- function(path) .Call(value_file, path)
   .ectophys$life_cycle_rows_cpp <- function(path) .Call(life_cycle_rows, path)
-  .ectophys$check_values_cpp <- function(kind, names, caller) .Call(check_values, kind, names, caller)
+  .ectophys$check_values_cpp <- function(group, names, caller) .Call(check_values, group, names, caller)
   .ectophys$period_hours_file_cpp <- function(path) .Call(period_hours_file, path)
   .ectophys$body_geometry_cpp <- function(parameters, standard_masses_g) {
     .Call(body_geometry, parameters, standard_masses_g)
@@ -181,44 +181,44 @@ build_ectophys <- function() {
 # ---------------------------------------------------------------------------
 # the three objects of a run: parameters, settings and environment
 # ---------------------------------------------------------------------------
-# Every value of the model is of one of three kinds (column kind of model_values()):
-#   parameters   the animal: body, skin, physiology, thermal and water limits, behavioural
-#                strategy, DEB parameters                                 model_parameters()
-#   settings     how the model runs: which processes are on and how they are computed
-#                (regulation, deb, drinking, metabolism, feeding, ...), the starting state,
-#                the solver, what to do at events                         model_settings()
-#   environment  the site: a NicheMapR micro output or an environment table, and what it
-#                does not give (soil, pond, food, water to drink, ...)    model_environment()
+# Every parameter of a run is in one of three groups (column group of model_values()):
+#   animal_parameters       the animal: body, skin, physiology, thermal and water limits,
+#                           behavioural strategy, DEB parameters             model_parameters()
+#   run_settings            how the model runs: which processes are on and how they are
+#                           computed (regulation, deb, drinking, metabolism, feeding, ...), the
+#                           starting state, the solver, what to do at events model_settings()
+#   environment_conditions  what the site's micro output or environment table does not give
+#                           (soil, pond, food, water to drink, ...)          model_environment()
 # The three are built the same way: the first argument is what to start from, and every
 # argument after it is a change, name = value or a list of them, applied from left to
 # right. A value not given keeps its built-in default. run_model() runs the three objects
 # as they are.
 
-#' Every value of the model
+#' Every parameter of a run
 #'
-#' Table of every value of the model: name, kind (parameters, settings or environment),
-#' type (number, numbers, flag, text, texts (a list of names), keyword (a word of a fixed list) or
-#' keywords), group, default (as text)
-#' and description; of one kind only if `kind` is given.
-#' @param kind "parameters", "settings" or "environment"; NULL: all.
+#' Table of every parameter of a run: name, group (animal_parameters, run_settings or
+#' environment_conditions), type (number, numbers, flag, text, texts (a list of names), keyword (a
+#' word of a fixed list) or keywords), topic, hourly, default (as text) and description; of one
+#' group only if `group` is given.
+#' @param group "animal_parameters", "run_settings" or "environment_conditions"; NULL: all.
 #' @return a data frame, one row per value.
 #' @export
-model_values <- function(kind = NULL) {
+model_values <- function(group = NULL) {
   if (is.null(.ectophys$table)) .ectophys$table <- .ectophys$model_parameter_table_cpp()
   table <- .ectophys$table
-  if (is.null(kind)) table else table[table$kind == match.arg(kind, c("parameters", "settings", "environment")), ]
+  if (is.null(group)) table else table[table$group == match.arg(group, .groups), ]
 }
 
 #' The built-in defaults
 #'
-#' Named list of the built-in defaults (of one kind if `kind` is given).
-#' @param kind "parameters", "settings" or "environment"; NULL: all.
+#' Named list of the built-in defaults (of one group if `group` is given).
+#' @param group "animal_parameters", "run_settings" or "environment_conditions"; NULL: all.
 #' @return a named list, each value as R reads it.
 #' @export
-model_defaults <- function(kind = NULL) {
-  key <- if (is.null(kind)) "all" else kind
+model_defaults <- function(group = NULL) {
+  key <- if (is.null(group)) "all" else group
   if (is.null(.ectophys$defaults[[key]])) {
-    table <- model_values(kind)
+    table <- model_values(group)
     .ectophys$defaults[[key]] <- stats::setNames(Map(.parse_value, table$default, table$type), table$name)
   }
   .ectophys$defaults[[key]]
@@ -240,7 +240,7 @@ model_presets <- function() {
 #' command-line program) or another model_parameters() object; nothing = the built-in
 #' defaults (Tracy's 1976 leopard frog). The other arguments are the changes, name = value
 #' or lists of them, from left to right. Each name must be a parameter of the animal
-#' (model_values("parameters")).
+#' (model_values("animal_parameters")).
 #' @param ... what to start from, then the changes.
 #' @return an object of class ectophys_parameters: a named list of every parameter, with
 #'   the attribute "source", where each value came from.
@@ -251,14 +251,14 @@ model_presets <- function() {
 #' }
 #' @export
 model_parameters <- function(...) {
-  .construct("parameters", list(...), .labels(substitute(list(...))))
+  .construct("animal_parameters", list(...), .labels(substitute(list(...))))
 }
 
 #' The settings of the run
 #'
 #' The first argument is what to start from, another model_settings() object or a file of
 #' "key = value" lines; nothing = the built-in defaults. The other arguments are the changes
-#' (model_values("settings")): the mode, the processes and how they are computed, the
+#' (model_values("run_settings")): the mode, the processes and how they are computed, the
 #' starting state, the solver, what to do at events.
 #' @param ... what to start from, then the changes.
 #' @return an object of class ectophys_settings.
@@ -268,7 +268,7 @@ model_parameters <- function(...) {
 #' }
 #' @export
 model_settings <- function(...) {
-  .construct("settings", list(...), .labels(substitute(list(...))))
+  .construct("run_settings", list(...), .labels(substitute(list(...))))
 }
 
 #' The environment of the run
@@ -278,7 +278,7 @@ model_settings <- function(...) {
 #' pond (the habitat route); an environment data frame (the columns of
 #' src/environment/conditions.h), one place (the table route); or another model_environment()
 #' object; nothing = only the conditions, for run_deb(). The other arguments are the
-#' conditions it does not give (model_values("environment")), name = value or lists of them;
+#' conditions it does not give (model_values("environment_conditions")), name = value or lists of them;
 #' each one value or, where it changes in time, one per hour (food deb_X..., water to drink
 #' drinking_water_available, the pond: a run of aquaclim, run_aqua(), whose water and ice are
 #' taken from it, or measured water temperatures as temperature_water_profile_C,
@@ -320,7 +320,7 @@ model_environment <- function(...) {
     data <- base
     start <- list()
   }
-  values <- .build_values("environment", NULL, c(list(start), arguments), c("conditions", labels), "")
+  values <- .build_values("environment_conditions", NULL, c(list(start), arguments), c("conditions", labels), "")
   conditions <- .unclass_values(values)[attr(values, "source") != "default"]
   structure(list(data = data, conditions = conditions), class = "ectophys_environment")
 }
@@ -340,14 +340,14 @@ model_environment <- function(...) {
 # ---- the building of the three objects (internal) ----
 
 # The first argument of a constructor is what it starts from when it is not named and is a
-# name (a preset or a file) or an object of the kind; every other argument is a change. (A
+# name (a preset or a file) or an object of the group; every other argument is a change. (A
 # list is always a change, wherever it is.)
-.construct <- function(kind, arguments, labels) {
+.construct <- function(group, arguments, labels) {
   named <- if (is.null(names(arguments))) rep(FALSE, length(arguments)) else names(arguments) != ""
   first_is_base <- length(arguments) > 0 && !named[1] &&
-    (is.character(arguments[[1]]) || inherits(arguments[[1]], .classes[[kind]]))
-  if (!first_is_base) return(.build_values(kind, NULL, arguments, labels, ""))
-  .build_values(kind, arguments[[1]], arguments[-1], labels[-1], labels[1])
+    (is.character(arguments[[1]]) || inherits(arguments[[1]], .classes[[group]]))
+  if (!first_is_base) return(.build_values(group, NULL, arguments, labels, ""))
+  .build_values(group, arguments[[1]], arguments[-1], labels[-1], labels[1])
 }
 
 # A value written as text (by the program, or in a file; lists comma-separated) as an R
@@ -371,29 +371,30 @@ model_environment <- function(...) {
   stats::setNames(lapply(seq_along(lines$key), function(i) .parse_value(lines$value[i], types[i])), lines$key)
 }
 
-.constructor <- c(parameters = "model_parameters()", settings = "model_settings()",
-                  environment = "model_environment()")
-.classes <- c(parameters = "ectophys_parameters", settings = "ectophys_settings",
-              environment = "ectophys_conditions")
+.groups <- c("animal_parameters", "run_settings", "environment_conditions")
+.constructor <- c(animal_parameters = "model_parameters()", run_settings = "model_settings()",
+                  environment_conditions = "model_environment()")
+.classes <- c(animal_parameters = "ectophys_parameters", run_settings = "ectophys_settings",
+              environment_conditions = "ectophys_conditions")
 
-# Checks values of a kind (names, kind and type) and returns them.
-.check_values <- function(values, kind, label) {
+# Checks values of a group (names, group and type) and returns them.
+.check_values <- function(values, group, label) {
   if (length(values) == 0) return(values)
   if (is.null(names(values)) || any(names(values) == "")) stop(label, ": values must be named", call. = FALSE)
-  .ectophys$check_values_cpp(kind, names(values), label) # known, of the kind, once (the model's check)
+  .ectophys$check_values_cpp(group, names(values), label) # known, of the group, once (the model's check)
   values
 }
 
-# The values of one kind: the built-in defaults, then `base` (an object of the kind, a
+# The values of one group: the built-in defaults, then `base` (an object of the group, a
 # preset name for the parameters, or a file), then the changes (name = value or lists of
 # them) from left to right, with attribute "source": where each value came from (default,
 # a preset, a file, a list, or "given" for name = value).
-.build_values <- function(kind, base, changes, labels, base_label) {
-  class_name <- .classes[[kind]]
-  values <- model_defaults(kind)
+.build_values <- function(group, base, changes, labels, base_label) {
+  class_name <- .classes[[group]]
+  values <- model_defaults(group)
   source <- stats::setNames(rep("default", length(values)), names(values))
   apply_values <- function(new, label, new_source = NULL, checked = FALSE) {
-    if (!checked) new <- .check_values(new, kind, paste0(.constructor[[kind]], " ", label))
+    if (!checked) new <- .check_values(new, group, paste0(.constructor[[group]], " ", label))
     values[names(new)] <<- new
     source[names(new)] <<- if (is.null(new_source)) label else new_source[names(new)]
   }
@@ -402,24 +403,24 @@ model_environment <- function(...) {
       apply_values(.unclass_values(base), base_label, attr(base, "source"))
     } else if (is.character(base) && length(base) == 1) {
       preset <- file.path(.ectophys$dir, "presets", paste0(base, ".txt"))
-      if (kind == "parameters" && file.exists(preset)) {
+      if (group == "animal_parameters" && file.exists(preset)) {
         apply_values(.read_value_file(preset), base)
       } else if (file.exists(base)) {
         apply_values(.read_value_file(base), basename(base))
       } else {
-        stop(.constructor[[kind]], ": no ", if (kind == "parameters") "preset or ", "file ", base,
-             if (kind == "parameters") paste0(" (presets: ", paste(model_presets(), collapse = ", "), ")"),
+        stop(.constructor[[group]], ": no ", if (group == "animal_parameters") "preset or ", "file ", base,
+             if (group == "animal_parameters") paste0(" (presets: ", paste(model_presets(), collapse = ", "), ")"),
              call. = FALSE)
       }
     } else {
-      stop(.constructor[[kind]], ": the first argument is what to start from: ",
-           if (kind == "parameters") "a preset name, ", "a file of key = value lines or a ", .constructor[[kind]],
+      stop(.constructor[[group]], ": the first argument is what to start from: ",
+           if (group == "animal_parameters") "a preset name, ", "a file of key = value lines or a ", .constructor[[group]],
            " object; the changes come after it", call. = FALSE)
     }
   }
   named <- if (is.null(names(changes))) rep("", length(changes)) else names(changes)
   # the name = value changes checked together, so that a name given twice is refused
-  if (any(named != "")) .check_values(changes[named != ""], kind, paste0(.constructor[[kind]], " given"))
+  if (any(named != "")) .check_values(changes[named != ""], group, paste0(.constructor[[group]], " given"))
   for (i in seq_along(changes)) {
     change <- changes[[i]]
     if (named[i] != "") {
@@ -427,7 +428,7 @@ model_environment <- function(...) {
     } else if (is.list(change) && !inherits(change, c(.classes, "ectophys_environment", "ectophys_life_cycle"))) {
       apply_values(change, labels[i])
     } else {
-      stop(.constructor[[kind]], ": after the first argument give the changes, name = value or lists of them",
+      stop(.constructor[[group]], ": after the first argument give the changes, name = value or lists of them",
            if (inherits(change, .classes)) " (an object can only be the first argument)", call. = FALSE)
     }
   }
@@ -459,7 +460,7 @@ model_environment <- function(...) {
 # A value of the environment: the condition given, or its default.
 .condition <- function(environment, name) {
   value <- environment$conditions[[name]]
-  if (is.null(value)) model_defaults("environment")[[name]] else value
+  if (is.null(value)) model_defaults("environment_conditions")[[name]] else value
 }
 
 # A value as short text: a long vector (e.g. hourly) as its length and range.
@@ -533,7 +534,7 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
       stop("model_life_cycle: ", name, " must be a list of the changes to the animal, e.g. list(microhabitat = \"water\")",
            call. = FALSE)
     }
-    .build_values("parameters", animal, list(values), name, "animal")
+    .build_values("animal_parameters", animal, list(values), name, "animal")
   }
   stages <- Map(with_changes, .life_stages, changes)
   if (length(periods) && (is.null(names(periods)) || any(names(periods) == ""))) stop("model_life_cycle: the periods must be named", call. = FALSE)
@@ -999,7 +1000,7 @@ environment_at <- function(environment, parameters = model_parameters(), setting
 # A run as the library is given it (src/apps/r_glue.c, give_run): the parameters as text, the
 # environment's columns or the microclimate (with the conditions given hourly), the life cycle.
 .run_spec <- function(input, parameters, settings) {
-  conditions <- .check_values(input$conditions, "environment", "conditions")
+  conditions <- .check_values(input$conditions, "environment_conditions", "conditions")
   with_microclimate <- !is.null(input$microclimate)
   hourly <- .hourly_conditions(conditions, if (with_microclimate) input$microclimate else as.list(as.data.frame(input$environment)))
   conditions <- hourly$conditions
@@ -1144,14 +1145,14 @@ amp_parameters <- function(species, base = NULL, sex = c("female", "male"),
     warning("the Add-my-Pet entry is typified model ", unlist(amp$model), "; ectophys has the standard model (std)")
   }
   label <- if (from_mat) paste("DEBtool", basename(species)) else if (is.character(species)) paste("Add-my-Pet", species) else "Add-my-Pet"
-  animal <- .build_values("parameters", base, list(out), label, .label(substitute(base)))
+  animal <- .build_values("animal_parameters", base, list(out), label, .label(substitute(base)))
   if (sex == "female") return(animal)
   if (!"z_m" %in% names(amp)) stop("amp_parameters: sex = \"male\" needs the zoom factor of the males, z_m, which ", label, " does not have", call. = FALSE)
   # z = kappa {p_Am} / [p_M]; a male has z_m instead: {p_Am} = z_m [p_M] / kappa
   v <- .unclass_values(animal)
   male <- list(deb_p_Am = value("z_m") * v$deb_p_M / v$deb_kap, deb_reproduction = "continuous")
   if ("E_Hpm" %in% names(amp)) male$deb_E_Hp <- value("E_Hpm")
-  .build_values("parameters", animal, list(male), paste(label, "male"), label)
+  .build_values("animal_parameters", animal, list(male), paste(label, "male"), label)
 }
 
 # ---- the micro output as the C++ code reads it (internal) ----

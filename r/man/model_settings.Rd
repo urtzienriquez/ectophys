@@ -15,7 +15,7 @@ an object of class ectophys_settings.
 \description{
 The first argument is what to start from, another model_settings() object or a file of
 "key = value" lines; nothing = the built-in defaults. The other arguments are the changes
-(model_values("settings")): the mode, the processes and how they are computed, the
+(model_values("run_settings")): the mode, the processes and how they are computed, the
 starting state, the solver, what to do at events.
 }
 \examples{

@@ -12,7 +12,7 @@ struct Composition
 static Composition composition(const F64Array *indices) // 4 values (check_parameters)
 {
     Composition result = {};
-    memcpy(result.n, indices->values, sizeof(result.n));
+    memcpy(result.n, indices->numbers, sizeof(result.n));
     return result;
 }
 
