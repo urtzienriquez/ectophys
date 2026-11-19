@@ -11,13 +11,6 @@
 #ifndef ECTOPHYS_PHYSICS_EVAPORATION_H
 #define ECTOPHYS_PHYSICS_EVAPORATION_H
 
-#include "../base/types.h"
-
-#include "../animal/geometry.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-#include "air_properties.h"
-
 // Skin relative humidity (%) in equilibrium with Psi (J/kg): h_s = exp(Psi M_w / (R T_s)), <= 100%.
 static f64 humidity_skin_from_potential(f64 water_potential_body_J_kg, f64 temperature_skin_C);
 

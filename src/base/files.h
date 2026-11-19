@@ -4,15 +4,6 @@
 #ifndef ECTOPHYS_BASE_FILES_H
 #define ECTOPHYS_BASE_FILES_H
 
-#include "types.h"
-
-#include <stdio.h>
-#include <string.h>
-#include <sys/stat.h>
-
-#include "arena.h"
-#include "text.h"
-
 // the contents of a file, in the arena and ended by a 0, and in *size their length; false if it
 // cannot be opened or read (a directory). A file is read at its size, in one request; what has
 // no size (a pipe) in blocks to its end. A UTF-8 byte order mark at the start (as spreadsheets

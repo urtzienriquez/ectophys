@@ -1,12 +1,3 @@
-#include "conditions.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <stdio.h>
-
-#include "../base/numbers.h"
-#include "../base/text.h"
-
 // The definition of a column ectophys knows (no data): its name, the member of Conditions it
 // fills, its default when the column is absent, and whether a run with the weather needs it;
 // made from CONDITIONS_COLUMNS (conditions.h), in the order of the members (the order of the

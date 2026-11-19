@@ -1,11 +1,3 @@
-#include "water_properties.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "constants.h"
-#include "powers.h"
-
 // Kell's numerator N(t) and the denominator's coefficient
 const f64 kell[6] = {999.83952, 16.945176, -7.9870401e-3, -46.170461e-6, 105.56302e-9, -280.54253e-12};
 const f64 kell_denominator = 16.879850e-3;

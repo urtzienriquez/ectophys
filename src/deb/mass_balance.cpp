@@ -1,10 +1,3 @@
-#include "mass_balance.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-#include <string.h>
-
 struct Composition
 {
     f64 n[4];

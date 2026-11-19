@@ -5,8 +5,6 @@
 #ifndef ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_AIR_PROPERTIES_H
 
-#include "../base/types.h"
-
 struct DryAirProperties
 {
     f64 density_kg_m3;                 // kg / m3

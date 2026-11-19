@@ -1,11 +1,3 @@
-#include "air_properties.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "constants.h"
-#include "powers.h"
-
 // Of dry air (molar_mass_dry_air).
 static DryAirProperties dry_air_properties(f64 temperature_air_C, f64 pressure_Pa)
 {

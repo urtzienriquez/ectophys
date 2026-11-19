@@ -1,19 +1,3 @@
-#include "microclimate_input.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-
-#include "../base/csv.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
-#include "../parameters/keywords.h"
-#include "../parameters/checks.h"
-#include "../physics/air_properties.h"
-
 // The names of the values (struct Microclimate): the food density of each kind of place
 // (deb_X_names, microhabitats.h), the others, and the sides' after their side.
 // clang-format off

@@ -109,8 +109,9 @@ Performance gives the rules that keep the model fast.
 
 - The command-line program and the C library are one translation unit each: `src/apps/main.cpp`
   and `src/apps/ectophys.cpp` include `src/model.cpp`, which includes every module (a unity
-  build). A build compiles each module once (13 s instead of 19 s when measured) and the
-  compiler sees every function at once; the runs take the same time or less.
+  build): `src/model.h`, every declaration in order, then every module's code. A build compiles
+  each module once (13 s instead of 19 s when measured) and the compiler sees every function at
+  once; the runs take the same time or less.
 - Each file holds one topic, its row in `docs/code.md` (Source layout), in the folder of its
   topic and in the order of that table, from the environment to the behaviour: everything of the
   topic is in that file, and nothing of another topic. A process's logic stays in its own file:
@@ -132,10 +133,12 @@ Performance gives the rules that keep the model fast.
   name can clash with another library loaded beside it.
 - A header declares what other files use (the module's interface), in the order of its `.cpp`;
   a function used only in its own file has no declaration, and its comment is at its definition.
-- Includes: only what a file uses and its own header does not include. First its own header (in
-  a `.cpp`), then `base/types.h` and `base/errors.h` if it uses them; then the system headers, then
-  the project's, each block sorted, the project's by path from `src/` (one of the same folder by
-  its name alone). `.clangd` hides only the warnings the unity build makes when a file is read alone.
+- Includes: a module includes nothing. Every system header and every module's header is in
+  `src/model.h`, a header after those it uses; every module's code is in `src/model.cpp`, after
+  `model.h`. Only a platform's own system header stays in the file that chooses it, inside its
+  `#if`, and an X-macro list is included where it is expanded (`parameter_list.h`). Headers keep
+  their include guards; `.clangd` reads `model.h` before each module and hides only the warnings
+  the unity build makes when a file is read alone.
 - `build.sh` builds the command line (`./build.sh`), the C library (`library`), the profiler
   build (`profiler`), the debug build (`debug`: unoptimised, asserts, the address and
   undefined-behaviour sanitizers), the test of the library (`library_test`) and the tool of

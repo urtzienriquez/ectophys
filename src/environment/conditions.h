@@ -52,14 +52,6 @@
 #ifndef ECTOPHYS_ENVIRONMENT_CONDITIONS_H
 #define ECTOPHYS_ENVIRONMENT_CONDITIONS_H
 
-#include "../base/types.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/arena.h"
-#include "../base/csv.h"
-
 // The columns, one per member of Conditions, in the order of the members: X(member, default,
 // required), each column named as its member. The default is taken when the column is absent or
 // NA (NaN: not given); a required column is needed by every run with the weather. The

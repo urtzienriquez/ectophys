@@ -1,16 +1,3 @@
-#include "behaviour.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <string.h>
-
-#include "../base/profiler.h"
-#include "decision.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 static LongText describe_choice(const Choice *choice, const Microclimate *climate, const Animal *animal)
 {
     LongText text = {};

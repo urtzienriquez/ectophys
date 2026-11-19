@@ -3,14 +3,6 @@
 // places (the surface: its shade and postures, to the edge of the range; the water: its depths),
 // else a shelter (shelter.cpp).
 
-#include "decision.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../base/numbers.h"
-#include "../numerics/root_finding.h"
-
 const f64 shade_tolerance_percent = 0.5;
 const f64 depth_tolerance_fraction = 0.005; // of the pond depth
 

@@ -3,16 +3,6 @@
 #ifndef ECTOPHYS_BASE_NUMBERS_H
 #define ECTOPHYS_BASE_NUMBERS_H
 
-#include "types.h"
-
-#include <errno.h>
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "text.h"
-
 // A decimal number that fills the text (whitespace around it allowed), as strtod reads it: no
 // hexadecimal, no NaN, inf only when infinite_allowed, and none out of the range of f64 (overflow,
 // or underflow to a denormal or zero). Every value read from text (style.md).

@@ -1,14 +1,3 @@
-#include "animal.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/text.h"
-#include "../environment/conditions.h"
-#include "../physics/constants.h"
-
 static void compute_geometries(Animal *animal, f64 standard_mass_g)
 {
     for (u64 state_index = 0; state_index < animal->body_states.count; ++state_index)

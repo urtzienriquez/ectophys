@@ -1,12 +1,3 @@
-#include "convection.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "constants.h"
-#include "powers.h"
-#include "water_properties.h"
-
 // of dry air, for the Prandtl number, as NicheMapR's CONV.f (moist_air_specific_heat takes Tracy et al.
 // 2016's 1004.84)
 const f64 dry_air_specific_heat_J_kg_K = 1005.7;

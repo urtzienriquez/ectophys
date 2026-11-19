@@ -3,19 +3,6 @@
 // of an explanation; decide_choice() hands the hour to the threshold rules (thresholds.cpp) or
 // the target-range rules (target_range.cpp).
 
-#include "decision.h"
-#include "../base/types.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/numbers.h"
-#include "../base/profiler.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../physiology/drinking.h"
-
 static Choice surface_choice(f64 shade_percent, const Posture *posture)
 {
     Choice choice = {};

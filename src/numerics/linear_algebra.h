@@ -4,13 +4,6 @@
 #ifndef ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 #define ECTOPHYS_NUMERICS_LINEAR_ALGEBRA_H
 
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-#include <string.h>
-
 // LU with partial pivoting, P A = L U (Golub and Van Loan 2013, Alg. 3.4.1; Press et al. 1992
 // ludcmp, lubksb): L (unit diagonal) and U stored in place of A; one factorisation, every solve.
 const u64 max_lu_rows = 16; // states of an integration (ode_solver.h)

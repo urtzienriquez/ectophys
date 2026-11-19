@@ -17,16 +17,6 @@
 // stage and period (now.<name> for the moment of explain). OUTPUT_CSV.info records the
 // parameters of the first stage and how the run ended.
 
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-
-#include "../base/profiler.h"
-#include "../base/threads.h"
 #include "../model.cpp" // the whole model (a unity build)
 
 // prints the error of the call and gives the exit status of a failed call

@@ -8,13 +8,6 @@
 #ifndef ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 #define ECTOPHYS_PHYSICS_SOIL_WATER_UPTAKE_H
 
-#include "../base/types.h"
-
-#include "../animal/geometry.h"
-#include "../environment/conditions.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // m_s (kg / s, negative = loss), Eq. 2 and Eq. I-13 as evaluated (soil_water_uptake.cpp):
 //   m_eq = (Psi_soil - Psi) / [1 / (2 pi r0^2 K_frog) + 1 / (2 pi r0 k_soil)]
 //   m_s  = m_eq [1 + (K_frog r0 / k_soil) exp(s^2) erfc(s)],  s = (1 + K_frog r0 / k_soil) (D t / r0^2)^(1/2)

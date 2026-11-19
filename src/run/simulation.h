@@ -13,20 +13,6 @@
 #ifndef ECTOPHYS_RUN_SIMULATION_H
 #define ECTOPHYS_RUN_SIMULATION_H
 
-#include "../base/types.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../animal/life_cycle.h"
-#include "../base/arena.h"
-#include "../base/csv.h"
-#include "../deb/energy_budget.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/parameters.h"
-#include "output.h"
-
 // The environment of a run: one place given as a table, or a habitat whose places behaviour chooses
 // (one of them is set).
 struct RunEnvironment

@@ -68,15 +68,6 @@
 #ifndef ECTOPHYS_DEB_ENERGY_BUDGET_H
 #define ECTOPHYS_DEB_ENERGY_BUDGET_H
 
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "mass_balance.h"
-#include "reproduction.h"
-#include "../parameters/keywords.h" // IWYU pragma: keep (its keyword families)
-#include "../parameters/parameters.h"
-
 struct DebState
 {
     f64 reserve_J;           // E

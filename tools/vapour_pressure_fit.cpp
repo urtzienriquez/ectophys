@@ -14,11 +14,9 @@
 // Where long double is a double (ARM Macs, MSVC) the coefficients come out slightly
 // different and less accurate.
 
-#include "../src/base/types.h"
+#include "../src/model.h" // every declaration of the model (a unity build)
 
 #include <float.h>
-#include <math.h>
-#include <stdio.h>
 
 #include "../src/physics/air_properties.cpp"
 

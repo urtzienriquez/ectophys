@@ -17,14 +17,6 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_DRINKING_H
 #define ECTOPHYS_PHYSIOLOGY_DRINKING_H
 
-#include "../base/types.h"
-
-#include "../base/arena.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // Hourly weather for the surface water; empty arrays are not given.
 struct DrinkingWeather
 {

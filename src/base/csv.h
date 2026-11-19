@@ -4,19 +4,6 @@
 #ifndef ECTOPHYS_BASE_CSV_H
 #define ECTOPHYS_BASE_CSV_H
 
-#include "types.h"
-#include "errors.h"
-
-#include <charconv>
-#include <math.h>
-#include <string.h>
-#include <system_error>
-
-#include "arena.h"
-#include "files.h"
-#include "numbers.h"
-#include "text.h"
-
 // A column of numbers by name (of a CSV file, an environment table, the values given to the
 // library); names and values in the arena of the call.
 struct NamedColumn

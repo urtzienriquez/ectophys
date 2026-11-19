@@ -1,11 +1,3 @@
-#include "soil_water_uptake.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "constants.h"
-
 // Skin hydraulic conductance K_frog (kg / (m2 s (J/kg))): Tracy's 1.3e-5 g/(cm2 min mb) at
 // 12-28 C and 4e-6 at 6 C, linear in between (Fig. 13), constant outside.
 static f64 uptake_conductance(const Parameters *pars, f64 temperature_core_C)

@@ -13,12 +13,6 @@
 #ifndef ECTOPHYS_DEB_MASS_BALANCE_H
 #define ECTOPHYS_DEB_MASS_BALANCE_H
 
-#include "../base/types.h"
-
-#include "../numerics/linear_algebra.h"
-#include "../parameters/parameters.h"
-#include "../physics/constants.h"
-
 struct MassFluxes
 {
     f64 food_mol;           // J_X (< 0: food used)

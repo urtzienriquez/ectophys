@@ -1,16 +1,3 @@
-#include "checks.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "../base/text.h"
-#include "../deb/energy_budget.h"
-#include "../deb/mass_balance.h"
-#include "../deb/reproduction.h"
-#include "../environment/microhabitats.h"
-#include "../physics/constants.h"
-
 // The range of a numeric parameter: from lowest to highest, each end in the range or not.
 struct ParameterRange
 {

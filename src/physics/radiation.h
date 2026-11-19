@@ -3,14 +3,6 @@
 #ifndef ECTOPHYS_PHYSICS_RADIATION_H
 #define ECTOPHYS_PHYSICS_RADIATION_H
 
-#include "../base/types.h"
-
-#include "../animal/geometry.h"
-#include "../environment/conditions.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-#include "air_properties.h"
-
 // Q_abs, total radiation absorbed (W).
 // Given radiation_absorbed_W_m2 (Tracy's Q_abs per area, Tables 4, 5, 7): Q_abs = value F A_s.
 // Otherwise Tracy (1976) Eq. 5 (p. 297, after Porter and Gates 1969), as printed:

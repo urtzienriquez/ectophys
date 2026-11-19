@@ -3,10 +3,6 @@
 #ifndef ECTOPHYS_PHYSICS_POWERS_H
 #define ECTOPHYS_PHYSICS_POWERS_H
 
-#include "../base/types.h"
-
-#include <math.h>
-
 static f64 cube(f64 x)
 {
     return x * x * x;

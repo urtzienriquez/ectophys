@@ -8,14 +8,6 @@
 #ifndef ECTOPHYS_ANIMAL_GEOMETRY_H
 #define ECTOPHYS_ANIMAL_GEOMETRY_H
 
-#include "../base/types.h"
-
-#include <assert.h>
-
-#include "body_states.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 struct BodyGeometry
 {
     f64 volume_m3;               // m3 (standard mass / body density)

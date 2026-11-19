@@ -4,8 +4,6 @@
 #ifndef ECTOPHYS_PHYSICS_CONSTANTS_H
 #define ECTOPHYS_PHYSICS_CONSTANTS_H
 
-#include "../base/types.h"
-
 const f64 pi = 3.14159265358979323846;
 // the accepted values: CODATA 2018 (the SI of 2019: sigma, R and the molar volume are exact)
 // and IUPAC's standard atomic weights

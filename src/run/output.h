@@ -7,25 +7,6 @@
 #ifndef ECTOPHYS_RUN_OUTPUT_H
 #define ECTOPHYS_RUN_OUTPUT_H
 
-#include "../base/types.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../animal/animal.h"
-#include "../animal/life_cycle.h"
-#include "../balance/heat_water_balance.h"
-#include "../base/arena.h"
-#include "../base/csv.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
-#include "../behaviour/behaviour.h"
-#include "../deb/energy_budget.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // What a run reports besides its rows, as name and text.
 struct InfoItem
 {

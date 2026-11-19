@@ -1,13 +1,3 @@
-#include "geometry.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "../base/text.h"
-#include "../physics/conduction.h"
-#include "../physics/constants.h"
-
 // Tracy 1976 Eq. 11 (p. 300), z = angle (deg) between the beam and the frontal-plane normal:
 //   [A_silo / (A_s + A_v)] 100 = 1.38171e-6 z^4 - 1.93335e-4 z^3 + 4.75761e-3 z^2 - 0.167912 z + 45.8228
 // coefficients from silhouette_polynomial_percent in increasing powers, z limited to 0-90; returned

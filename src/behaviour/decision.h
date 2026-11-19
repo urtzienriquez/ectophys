@@ -5,17 +5,6 @@
 #ifndef ECTOPHYS_BEHAVIOUR_DECISION_H
 #define ECTOPHYS_BEHAVIOUR_DECISION_H
 
-#include "../base/types.h"
-
-#include <stdarg.h>
-#include <stdio.h>
-
-#include "../animal/animal.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
-#include "behaviour.h"
-#include "../environment/microhabitats.h"
-
 // within this of the target range counts as in it (the shade is solved to this precision)
 const f64 thermal_tolerance_C = 0.05;
 // shortfalls closer than these are ties

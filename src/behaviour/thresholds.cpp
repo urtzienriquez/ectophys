@@ -4,19 +4,6 @@
 // (behaviour_shelter = "thresholds": the shallowest soil within CT_min and
 // CT_max - (CT_max - VT_max) / 2, SELDEP.f).
 
-#include "decision.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../base/numbers.h"
-#include "../base/profiler.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../numerics/root_finding.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // the hour in an active period, with NicheMapR's crepuscular rule
 static bool in_threshold_active_period(Decision *decision, u64 hour)
 {

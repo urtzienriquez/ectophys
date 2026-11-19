@@ -8,10 +8,6 @@
 #ifndef ECTOPHYS_PARAMETERS_CHECKS_H
 #define ECTOPHYS_PARAMETERS_CHECKS_H
 
-#include "../base/types.h"
-
-#include "parameters.h"
-
 // Fails (base/errors.h) on a value out of its range, each value alone, whatever the keywords: those
 // that must be positive or fractions, the initial and lethal hydration, the shade, the food
 // density of each kind of place, the values that belong to a microclimate, whole numbers

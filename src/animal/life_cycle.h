@@ -14,17 +14,6 @@
 #ifndef ECTOPHYS_ANIMAL_LIFE_CYCLE_H
 #define ECTOPHYS_ANIMAL_LIFE_CYCLE_H
 
-#include "../base/types.h"
-
-#include "animal.h"
-#include "../base/arena.h"
-#include "../base/text.h"
-#include "../behaviour/behaviour.h"
-#include "../deb/energy_budget.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // in the order of the energy budget (a keyword family, parameters/keywords.h)
 #define STAGE_VALUES(X) X(Stage, embryo) X(Stage, larva) X(Stage, juvenile) X(Stage, adult)
 KEYWORD_FAMILY(Stage, STAGE_VALUES)

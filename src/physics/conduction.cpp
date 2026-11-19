@@ -1,11 +1,3 @@
-#include "conduction.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "constants.h"
-
 // Tracy's shape factor (m), hollow hemisphere (Fig. 2): S = [2 pi A_in A_out / (A_out - A_in)]^(1/2)
 static f64 hemisphere_shape_factor(f64 inner_area, f64 outer_area)
 {

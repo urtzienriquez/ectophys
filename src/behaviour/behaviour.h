@@ -31,18 +31,6 @@
 #ifndef ECTOPHYS_BEHAVIOUR_BEHAVIOUR_H
 #define ECTOPHYS_BEHAVIOUR_BEHAVIOUR_H
 
-#include "../base/types.h"
-
-#include "../animal/animal.h"
-#include "../balance/heat_water_balance.h"
-#include "../base/arena.h"
-#include "../base/text.h"
-#include "../deb/energy_budget.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // What behaviour chooses for an hour: where the animal is, and how it holds its body there.
 struct Choice
 {

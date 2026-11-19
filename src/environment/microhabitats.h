@@ -21,18 +21,6 @@
 #ifndef ECTOPHYS_ENVIRONMENT_MICROHABITATS_H
 #define ECTOPHYS_ENVIRONMENT_MICROHABITATS_H
 
-#include "../base/types.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/arena.h"
-#include "../base/csv.h"
-#include "../base/numbers.h"
-#include "conditions.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // Hourly conditions above the surface at one shade level.
 struct SurfaceWeather
 {

@@ -1,10 +1,3 @@
-#include "water_potential.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../physics/constants.h"
-
 static f64 water_potential(const Parameters *pars, f64 hydration)
 {
     if (pars->water_potential == WaterPotential_specific_hydration)

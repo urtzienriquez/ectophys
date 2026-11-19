@@ -1,29 +1,3 @@
-#include "transient.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-#include <string.h>
-
-#include "../animal/animal.h"
-#include "../balance/heat_water_balance.h"
-#include "../balance/skin_balance.h"
-#include "../base/arena.h"
-#include "../base/numbers.h"
-#include "../base/profiler.h"
-#include "../base/text.h"
-#include "../behaviour/behaviour.h"
-#include "../deb/energy_budget.h"
-#include "../deb/reproduction.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../numerics/ode_solver.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-#include "../physics/constants.h"
-#include "../physiology/drinking.h"
-#include "output.h"
-
 // The times the integration must reach: output and environment times (steps never cross
 // them), merged within the time tolerance.
 struct IntegrationTargets

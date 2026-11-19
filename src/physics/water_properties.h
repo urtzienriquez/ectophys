@@ -6,10 +6,6 @@
 #ifndef ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 #define ECTOPHYS_PHYSICS_WATER_PROPERTIES_H
 
-#include "../base/types.h"
-
-#include "../parameters/keywords.h"
-
 struct LiquidWater
 {
     f64 conductivity_W_m_K; // k_w

@@ -73,19 +73,21 @@ animal and its surroundings.
 | `src/apps/r_glue.c` | R interface on R's C API (`.Call`, no package), compiled with `ectophys.cpp` by `r/R/ectophys.R` |
 | `r/` | the R package (loaded in development mode, `devtools::load_all("ectophys/r")`): `R/ectophys.R`, the R interface; `man/`, its help pages, and `NAMESPACE`, written from the comments of `R/ectophys.R` by `roxygen2::roxygenise("r")`; `DESCRIPTION`. `./build.sh rpackage` makes it self-contained, `bin/ectophys_<version>.tar.gz` (the sources of `src/` in its `src/`, compiled when it is installed, and `presets/` in `inst/presets`) |
 | `julia/` | the Julia package (`] dev ectophys/julia`): `src/Ectophys.jl`, the Julia interface, the counterpart of `r/R/ectophys.R`: the same constructors and `run_model()`, on the C library through `ccall` (compiled into `.julia_cache/` when `src/` changes) |
-| `src/model.cpp` | the whole model as one translation unit (a unity build): includes every module's `.cpp` |
+| `src/model.h` | every declaration of the model, in order: the system headers, then every module's header, each after those it uses |
+| `src/model.cpp` | the whole model as one translation unit (a unity build): `model.h`, then every module's `.cpp` |
 | `tools/vapour_pressure_fit.cpp` | not part of the model: makes and checks the table of `saturation_vapour_pressure()` (`./build.sh fit`) |
 | `tools/repetition_test.cpp` | not part of the model: repetition tests of reading and parsing an input file, each way run until no faster run comes, with its time, throughput and page faults (`./build.sh repetition`) |
 | `tools/stress_test.cpp` | not part of the model: long runs and many runs at once of `bin/ectophys`, with their time and peak memory (`./build.sh stress`) |
 
-Files include each other with paths relative to their own folder (`#include
-"../physics/constants.h"`). Every file, headers too, includes in one order: its own header (in
-a `.cpp`), then `base/types.h`, then `base/errors.h` (where it uses them); then the system
-headers; then the headers of the project, sorted by their path from `src/` (a header of the
-same folder by its name alone, as `"profiler.h"` in `base/`, which sorts as `base/profiler.h`).
-Every file compiles on its own: it includes everything it uses. The command-line program and
-the C library are each built as one translation unit: `main.cpp` and `apps/ectophys.cpp` include
-`src/model.cpp`, which includes every module. A new module's `.cpp` is added there. R
+A module includes nothing. `src/model.h` includes every system header and then every module's
+header (its types and declarations), each after the headers it uses; `src/model.cpp` includes
+`model.h` and then every module's `.cpp`. Every declaration comes before any code, so the modules
+call each other in any order. The command-line program and the C library are each built as one
+translation unit: `main.cpp` and `apps/ectophys.cpp` include `src/model.cpp`. A new module adds its
+header to `model.h` (after those it uses) and its `.cpp` to `model.cpp`. Headers keep their include
+guards, and `.clangd` reads `model.h` before each module, so that the editor sees what the build
+sees. Only a platform's own system header stays in the file that chooses it (`base/profiler.h`,
+`base/arena.h`). The tools of `tools/` include `model.h` and the modules they use. R
 compiles `apps/ectophys.cpp` with `r_glue.c` (plain C, which sees only `ectophys.h`) into one shared
 object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll`) through `ectophys.h`.
 

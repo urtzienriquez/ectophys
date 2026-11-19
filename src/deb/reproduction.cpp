@@ -1,13 +1,3 @@
-#include "reproduction.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/text.h"
-#include "energy_budget.h"
-
 static bool is_calendar(const Cue *cue)
 {
     return cue->kind == CueKind_day || cue->kind == CueKind_summer_solstice || cue->kind == CueKind_autumn_equinox ||

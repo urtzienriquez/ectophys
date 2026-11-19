@@ -1,23 +1,3 @@
-#include "simulation.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "../animal/animal.h"
-#include "../animal/body_states.h"
-#include "../animal/geometry.h"
-#include "../balance/heat_water_balance.h"
-#include "../base/text.h"
-#include "../behaviour/behaviour.h"
-#include "../parameters/checks.h"
-#include "../physics/conduction.h"
-#include "../physiology/drinking.h"
-#include "given.h"
-#include "output.h"
-#include "steady_state.h"
-#include "transient.h"
-
 static bool given_what_it_takes(const char *calculation, bool takes_microclimate, bool given, bool life_cycle)
 {
     if (!given)

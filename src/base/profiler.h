@@ -13,16 +13,12 @@
 
 #if ECTOPHYS_PROFILER
 
-#include "types.h"
-
 #include <stdio.h>
 #include <time.h>
 
 #if defined(__x86_64__)
 #include <x86intrin.h>
 #endif
-
-#include "numbers.h"
 
 // the monotonic clock of the system, in nanoseconds
 static u64 read_clock_ns()

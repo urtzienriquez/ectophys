@@ -1,15 +1,3 @@
-#include "energy_budget.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <string.h>
-
-#include "../numerics/ode_solver.h"
-#include "../numerics/root_finding.h"
-#include "../physics/constants.h"
-#include "../physics/powers.h"
-
 enum DebVariable : u32
 {
     DebVariable_reserve,

@@ -7,12 +7,6 @@
 #ifndef ECTOPHYS_PHYSICS_CONDUCTION_H
 #define ECTOPHYS_PHYSICS_CONDUCTION_H
 
-#include "../base/types.h"
-
-#include "../animal/geometry.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-
 // Core to exposed skin, K_cs (W/K): Tracy's J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t, or the
 // uniform-generation conductance.
 static f64 core_to_skin_conductance(const Parameters *pars, const BodyGeometry *geometry);

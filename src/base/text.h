@@ -4,14 +4,6 @@
 #ifndef ECTOPHYS_BASE_TEXT_H
 #define ECTOPHYS_BASE_TEXT_H
 
-#include "types.h"
-
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-
-#include "arena.h"
-
 // a copy of text in the arena
 static const char *copy_text(Arena *arena, const char *text)
 {

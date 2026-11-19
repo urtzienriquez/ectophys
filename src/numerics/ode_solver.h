@@ -21,11 +21,6 @@
 #ifndef ECTOPHYS_NUMERICS_ODE_SOLVER_H
 #define ECTOPHYS_NUMERICS_ODE_SOLVER_H
 
-#include "../base/types.h"
-
-#include "linear_algebra.h"
-#include "../parameters/keywords.h"
-
 // IntegrationMethod is a keyword family of parameters/keywords.h (the setting solver)
 
 // the body has at most 11

@@ -20,11 +20,6 @@
 #ifndef ECTOPHYS_ENVIRONMENT_MICROCLIMATE_INPUT_H
 #define ECTOPHYS_ENVIRONMENT_MICROCLIMATE_INPUT_H
 
-#include "../base/types.h"
-
-#include "../base/arena.h"
-#include "microhabitats.h"
-
 // A value as given: a number, a list, one value per hour, or a table of hours x nodes (column
 // after column, as an R or Julia matrix).
 struct ClimateValue

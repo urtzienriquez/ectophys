@@ -6,10 +6,6 @@
 #ifndef ECTOPHYS_RUN_STEADY_STATE_H
 #define ECTOPHYS_RUN_STEADY_STATE_H
 
-#include "../animal/life_cycle.h"
-#include "output.h"
-#include "simulation.h"
-
 // arena: the run's own memory, given back by the caller
 static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result,
                              Arena *arena);

@@ -5,13 +5,6 @@
 #ifndef ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 #define ECTOPHYS_PHYSIOLOGY_METABOLISM_RESPIRATION_H
 
-#include "../base/types.h"
-
-#include "../environment/conditions.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-#include "../physics/air_properties.h"
-
 // The metabolic heat of a body whose energy budget does not give it (W): none 0, else
 // metabolic_heat (no budget, a carried embryo, the core of core_from_skin).
 static f64 metabolism_without_budget(const Parameters *pars, Metabolism metabolism, f64 temperature_core_C,

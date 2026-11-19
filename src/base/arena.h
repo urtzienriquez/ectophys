@@ -17,12 +17,6 @@
 #ifndef ECTOPHYS_BASE_ARENA_H
 #define ECTOPHYS_BASE_ARENA_H
 
-#include "types.h"
-
-#include <assert.h>
-#include <stdlib.h>
-#include <string.h>
-
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/asan_interface.h>
 #define poison_memory(address, size) ASAN_POISON_MEMORY_REGION((address), (size))

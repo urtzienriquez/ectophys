@@ -1,10 +1,3 @@
-#include "evaporation.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "constants.h"
-
 static f64 humidity_skin_from_potential(f64 water_potential_body_J_kg, f64 temperature_skin_C)
 {
     // Kelvin equation, Psi in J/kg, T_s in K

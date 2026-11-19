@@ -1,13 +1,3 @@
-#include "parameters.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <string.h>
-
-#include "../base/files.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
-
 // a food density (deb_X, deb_X_<kind>): it may be unlimited
 static bool is_food_density(const char *name)
 {
@@ -84,6 +74,19 @@ static TextArray to_texts(const char *value, Arena *arena)
     }
     TextArray list = {texts, count};
     return list;
+}
+
+// the keyword of the text among names (its index, the value of its enum), or fails listing them
+// ("shape must be allometric, cylinder or ellipsoid")
+static u32 to_keyword(const char *key, const char *text, const char *const *names, u64 count)
+{
+    const u64 keyword = index_of_name(text, names, count);
+    if (keyword == count)
+    {
+        fail("%s must be %s", key, names_text(names, count, "or").chars);
+        return {};
+    }
+    return (u32)keyword;
 }
 
 // comma-separated keywords of a family (names, count of them), each once, in the order given

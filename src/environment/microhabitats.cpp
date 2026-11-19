@@ -1,17 +1,3 @@
-#include "microhabitats.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-
-#include "../base/csv.h"
-#include "../base/text.h"
-#include "../physics/constants.h"
-#include "../physics/radiation.h"
-#include "../physics/water_properties.h"
-
 // the food density of each kind of place in the conditions of the hour (deb_X_of_kind,
 // microhabitats.h)
 #define DEB_X_OF_KIND_CONDITIONS(type, kind) &Conditions::deb_X_##kind,

@@ -1,13 +1,3 @@
-#include "ode_solver.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-#include <string.h>
-
-#include "../base/profiler.h"
-
 // Scaled RMS error norm (infinite if not finite), Hairer, Norsett and Wanner (1993) Eq. II.4.11:
 //   err = sqrt( (1/n) sum_i (e_i / sc_i)^2 ),  sc_i = atol_i + rtol_i max(|y_i|, |y_new,i|)
 // accepted when err <= 1

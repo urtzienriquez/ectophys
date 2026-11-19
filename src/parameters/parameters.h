@@ -5,13 +5,6 @@
 #ifndef ECTOPHYS_PARAMETERS_PARAMETERS_H
 #define ECTOPHYS_PARAMETERS_PARAMETERS_H
 
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../base/arena.h"
-#include "keywords.h"
-
 struct Parameters
 {
 #define NUMBER(name, ...) f64 name;
@@ -52,6 +45,9 @@ struct ValueLines
 static Parameters default_parameters();
 // fails (base/errors.h) on unknown keys or bad values; texts and lists go into the arena
 static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena);
+// The keyword of the text among the names of its family (its index, the value of its enum), or fails
+// listing them ("shape must be allometric, cylinder or ellipsoid"); key names the value read.
+static u32 to_keyword(const char *key, const char *text, const char *const *names, u64 count);
 // A name known and, group given (or 0), of that group, with the messages of every entry point: caller
 // (e.g. "model_parameters()", or "") before them, and the closest names to an unknown one.
 static bool check_value_name(const char *name, const char *group, const char *caller);

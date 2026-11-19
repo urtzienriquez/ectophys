@@ -1,11 +1,3 @@
-#include "skin_balance.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include "../base/profiler.h"
-#include "../numerics/root_finding.h"
-#include "../physics/constants.h"
-
 static f64 submerged_share(const Parameters *pars, const Conditions *conditions)
 {
     if (isnan(conditions->temperature_water_C))

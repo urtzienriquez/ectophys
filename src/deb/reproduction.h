@@ -42,11 +42,6 @@
 #ifndef ECTOPHYS_DEB_REPRODUCTION_H
 #define ECTOPHYS_DEB_REPRODUCTION_H
 
-#include "../base/types.h"
-
-#include "../parameters/keywords.h" // IWYU pragma: keep (its keyword families)
-#include "../parameters/parameters.h"
-
 struct DebState;
 
 // the cues allowed at the start and at the end of a season, in the order of the messages

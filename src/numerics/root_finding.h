@@ -3,12 +3,6 @@
 #ifndef ECTOPHYS_NUMERICS_ROOT_FINDING_H
 #define ECTOPHYS_NUMERICS_ROOT_FINDING_H
 
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-
 // A scalar function and its data. Each finder is compiled once and calls the function through
 // the pointer.
 

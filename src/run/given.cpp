@@ -1,24 +1,3 @@
-#include "given.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "../animal/animal.h"
-#include "../balance/heat_water_balance.h"
-#include "../balance/skin_balance.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
-#include "../behaviour/behaviour.h"
-#include "../deb/energy_budget.h"
-#include "../deb/reproduction.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/checks.h"
-#include "../physics/constants.h"
-#include "../physiology/drinking.h"
-#include "output.h"
-#include "simulation.h"
-
 static void run_given(const Parameters *pars, const EnvironmentTable *environment, SimulationResult *result)
 {
     const u64 rows = environment->row_count;

@@ -5,10 +5,6 @@
 #ifndef ECTOPHYS_RUN_GIVEN_H
 #define ECTOPHYS_RUN_GIVEN_H
 
-#include "../environment/conditions.h"
-#include "../parameters/parameters.h"
-#include "output.h"
-
 static void run_given(const Parameters *pars, const EnvironmentTable *environment,
                       SimulationResult *result); // pars: checked (check_parameters)
 

@@ -1,20 +1,3 @@
-#include "output.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <stdio.h>
-
-#include "../base/arena.h"
-#include "../base/csv.h"
-#include "../base/files.h"
-#include "../base/profiler.h"
-#include "../base/text.h"
-#include "../deb/mass_balance.h"
-#include "../parameters/keywords.h"
-#include "../physics/constants.h"
-#include "../physics/radiation.h"
-
 // the code of a text in the result's texts (added, copied into its arena, the first time)
 static f64 text_code(SimulationResult *result, const char *text)
 {

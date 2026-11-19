@@ -12,25 +12,16 @@
 // growth from the 1-year run. Time and memory should grow with the years and the workers only as
 // the data held: about 10 MB a year with behaviour, 8 MB without (measured 2026-11-15).
 
-#include "../src/base/types.h"
+#include "../src/model.h" // every declaration of the model (a unity build)
 
-#include <charconv>
 #include <dirent.h>
 #include <fcntl.h>
 #include <ftw.h>
 #include <spawn.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
-#include "../src/base/arena.h"
-#include "../src/base/files.h"
-#include "../src/base/numbers.h"
 
 extern char **environ;
 

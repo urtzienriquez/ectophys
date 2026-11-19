@@ -8,12 +8,6 @@
 #ifndef ECTOPHYS_BASE_ERRORS_H
 #define ECTOPHYS_BASE_ERRORS_H
 
-#include "types.h"
-
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-
 struct ErrorState
 {
     bool failed;

@@ -1,25 +1,3 @@
-#include "steady_state.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <math.h>
-
-#include "../animal/animal.h"
-#include "../balance/heat_water_balance.h"
-#include "../base/arena.h"
-#include "../base/numbers.h"
-#include "../base/text.h"
-#include "../behaviour/behaviour.h"
-#include "../deb/energy_budget.h"
-#include "../deb/reproduction.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-#include "../physics/constants.h"
-#include "../physiology/drinking.h"
-#include "output.h"
-
 static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment, SimulationResult *result, Arena *arena)
 {
     const Parameters *pars = &cycle->stages[0];

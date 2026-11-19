@@ -8,6 +8,13 @@ CompileFlags:
 Diagnostics:
   Suppress: [undefined-internal, undefined-inline, unused-function, unused-const-variable]
 ---
+# A module includes nothing (src/model.h has every declaration, in order): clangd reads model.h
+# before each module, as the build does (each module is compiled from its own folder in src/).
+If:
+  PathMatch: src/[^/]+/[^/]+\.(h|cpp)
+CompileFlags:
+  Add: [-I.., -include, model.h, -ferror-limit=0]
+---
 # the R interface needs R's headers (from R: R.home("include"))
 If:
   PathMatch: src/apps/r_glue\.c

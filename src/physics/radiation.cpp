@@ -1,11 +1,3 @@
-#include "radiation.h"
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "constants.h"
-#include "powers.h"
-
 static f64 emitted_longwave_W_m2(f64 emissivity, f64 temperature_C)
 {
     return emissivity * stefan_boltzmann_constant * fourth_power(celsius_to_kelvin(temperature_C));

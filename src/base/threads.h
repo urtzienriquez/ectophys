@@ -7,12 +7,6 @@
 #ifndef ECTOPHYS_BASE_THREADS_H
 #define ECTOPHYS_BASE_THREADS_H
 
-#include "types.h"
-
-#include <thread>
-
-#include "profiler.h"
-
 const u64 max_worker_count = 64;
 
 // the items first, first + step, ... of the work's data

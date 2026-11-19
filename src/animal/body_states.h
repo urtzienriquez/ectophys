@@ -4,13 +4,6 @@
 #ifndef ECTOPHYS_ANIMAL_BODY_STATES_H
 #define ECTOPHYS_ANIMAL_BODY_STATES_H
 
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../base/text.h"
-#include "../parameters/parameters.h"
-
 // A body state (parameter body_states), e.g. "water_conserving exposed=0.764 when=dry".
 // Geometry factors on the usual body (animal/geometry.cpp):
 //   exposed     A_s' = exposed A_s; not given: A_s' = A - A_v'

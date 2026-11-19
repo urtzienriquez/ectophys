@@ -4,16 +4,6 @@
 // retreat_by_soil_temperature), and a body state for dry when the animal is still short of water
 // there.
 
-#include "decision.h"
-#include "../base/types.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/numbers.h"
-#include "../environment/conditions.h"
-#include "../environment/microhabitats.h"
-
 const f64 wettest_tie_J_kg = 0.01;
 
 static Choice refuge_choice(Decision *decision, const Microhabitat *refuge)

@@ -1,14 +1,3 @@
-#include "drinking.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-#include <string.h>
-
-#include "../physics/air_properties.h"
-#include "../physics/constants.h"
-
 const f64 full_hydration = 0.999; // a thirsty animal drinks until this hydration
 const f64 taper_hydration = 0.01; // the drinking rate falls to 0 over the last 1%
 

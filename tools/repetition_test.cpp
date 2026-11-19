@@ -16,19 +16,10 @@
 // read from the system's file cache after the first run: what is measured is the program's
 // side of reading, not the disk.
 
-#include "../src/base/types.h"
-#include "../src/base/errors.h"
+#include "../src/model.h" // every declaration of the model (a unity build)
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 #include <time.h>
-
-#include "../src/base/arena.h"
-#include "../src/base/csv.h"
-#include "../src/base/files.h"
 
 static u64 clock_ns()
 {

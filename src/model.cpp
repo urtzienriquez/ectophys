@@ -1,5 +1,9 @@
 // The whole model as one translation unit (a unity build), included by apps/main.cpp (the
-// command-line program) and apps/ectophys.cpp (the C library, used by R and other languages).
+// command-line program) and apps/ectophys.cpp (the C library, used by R and other languages): its
+// declarations (model.h), then every module's code. Every declaration comes first, so the modules
+// may call each other in any order.
+
+#include "model.h"
 
 #include "physics/air_properties.cpp"
 #include "physics/water_properties.cpp"

@@ -6,13 +6,6 @@
 #ifndef ECTOPHYS_ANIMAL_ANIMAL_H
 #define ECTOPHYS_ANIMAL_ANIMAL_H
 
-#include "../base/types.h"
-
-#include "body_states.h"
-#include "geometry.h"
-#include "../environment/microhabitats.h"
-#include "../parameters/parameters.h"
-
 // How the animal holds its body: its orientation to the sun and one of its body states (an index
 // into Animal::body_states, 0: usual).
 struct Posture

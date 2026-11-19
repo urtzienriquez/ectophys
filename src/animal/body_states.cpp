@@ -1,13 +1,3 @@
-#include "body_states.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <ctype.h>
-#include <stdio.h>
-#include <string.h>
-
-#include "../base/numbers.h"
-
 static bool body_state_unchanged(const BodyState *state)
 {
     return isnan(state->exposed) && state->contact == 1.0 && isnan(state->silhouette) &&

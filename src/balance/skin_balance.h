@@ -3,19 +3,6 @@
 #ifndef ECTOPHYS_BALANCE_SKIN_BALANCE_H
 #define ECTOPHYS_BALANCE_SKIN_BALANCE_H
 
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../animal/geometry.h"
-#include "../environment/conditions.h"
-#include "../parameters/keywords.h"
-#include "../parameters/parameters.h"
-#include "../physics/air_properties.h"
-#include "../physics/convection.h"
-#include "../physics/evaporation.h"
-#include "../physics/radiation.h"
-
 // Tracy Eq. 6 (p. 297), as printed:
 //   Q_abs + J [2 pi A_c A_s / (A_s - A_c)]^(1/2) k_t (T_c - T_s)
 //     = epsilon sigma A_s F T_s^4 + h_c A_s (T_s - T_a) + L h_D A_s (rho_s - rho_a)

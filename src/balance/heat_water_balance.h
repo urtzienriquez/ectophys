@@ -19,16 +19,6 @@
 #ifndef ECTOPHYS_BALANCE_HEAT_WATER_BALANCE_H
 #define ECTOPHYS_BALANCE_HEAT_WATER_BALANCE_H
 
-#include "../base/types.h"
-
-#include <math.h>
-
-#include "../animal/animal.h"
-#include "skin_balance.h"
-#include "../deb/energy_budget.h"
-#include "../environment/conditions.h"
-#include "../parameters/parameters.h"
-
 // NaN: taken at the core temperature.
 struct NodeTemperatures
 {

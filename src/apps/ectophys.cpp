@@ -4,13 +4,6 @@
 // by any language that calls C. Not part of the command-line program.
 
 #include "ectophys.h"
-#include "../base/types.h"
-#include "../base/errors.h"
-
-#include <assert.h>
-#include <math.h>
-
-#include "../base/threads.h"
 #include "../model.cpp" // the whole model (a unity build)
 
 // A column of a result: numbers (the value of row i at numbers[i * stride]) or texts.
