@@ -6,7 +6,6 @@
  *   bin/library_test ENVIRONMENT_CSV OUTPUT_CSV */
 
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

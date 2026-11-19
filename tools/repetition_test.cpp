@@ -19,7 +19,6 @@
 #include "../src/model.h" // every declaration of the model (a unity build)
 
 #include <sys/resource.h>
-#include <time.h>
 
 static u64 clock_ns()
 {

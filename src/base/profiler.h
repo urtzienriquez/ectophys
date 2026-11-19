@@ -13,9 +13,6 @@
 
 #if ECTOPHYS_PROFILER
 
-#include <stdio.h>
-#include <time.h>
-
 #if defined(__x86_64__)
 #include <x86intrin.h>
 #endif

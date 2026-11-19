@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <system_error>
 #include <thread>
+#include <time.h>
 
 #include "base/types.h"
 #include "base/errors.h"
