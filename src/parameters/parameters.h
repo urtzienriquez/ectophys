@@ -4,8 +4,6 @@
 #ifndef ECTOPHYS_PARAMETERS_PARAMETERS_H
 #define ECTOPHYS_PARAMETERS_PARAMETERS_H
 
-struct Parameters
-{
 #define NUMBER(name, ...) f64 name;
 #define NUMBERS(name, ...) F64Array name;
 #define FLAG(name, ...) bool name;
@@ -13,7 +11,12 @@ struct Parameters
 #define TEXTS(name, ...) TextArray name;
 #define KEYWORD(name, Type, ...) Type name;
 #define KEYWORDS(name, Type, ...) KeywordArray name;
+
+struct Parameters
+{
 #include "parameter_list.h"
+};
+
 #undef NUMBER
 #undef NUMBERS
 #undef FLAG
@@ -21,7 +24,6 @@ struct Parameters
 #undef TEXTS
 #undef KEYWORD
 #undef KEYWORDS
-};
 
 const u64 max_retreat_depths = 64; // of retreat_depths_cm, and of retreats (depths times grounds)
 
