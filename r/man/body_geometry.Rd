@@ -19,6 +19,6 @@ The body geometry (areas, lengths, volume, internal conductances) for each stand
 }
 \examples{
 \dontrun{
-body_geometry(model_parameters("lizard"), c(1, 10, 40))
+body_geometry(model_parameters(preset = "lizard"), c(1, 10, 40))
 }
 }

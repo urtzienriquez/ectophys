@@ -17,8 +17,8 @@
 #' library(NicheMapR)
 #' devtools::load_all("~/Documents/GitHub/ectophys/r")
 #' micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, runmoist = 1, runshade = 1)
-#' site <- model_environment(micro)                                  # the environment
-#' newt <- model_parameters("newt", standard_mass_g = 8)             # the animal
+#' site <- model_environment(microclimate = micro)                   # the environment
+#' newt <- model_parameters(preset = "newt", standard_mass_g = 8)    # the animal
 #' run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
 #' out <- run_model(site, newt, run)
 #' plot(out$temperature_core_C, type = "l")
@@ -220,92 +220,129 @@ model_presets <- function() {
 
 #' The parameters of the animal
 #'
-#' The first argument is what to start from: a preset name (model_presets(): "frog",
-#' "newt", "lizard"), a file of "key = value" lines (the format of the presets and of the
-#' command-line program) or another model_parameters() object; nothing = the built-in
-#' defaults (Tracy's 1976 leopard frog). The other arguments are the changes, name = value
-#' or lists of them, from left to right. Each name must be a parameter of the animal
-#' (model_values("animal_parameters")).
-#' @param ... what to start from, then the changes.
+#' Starts from at most one of preset, parameter_file and base (none: the built-in defaults,
+#' Tracy's 1976 leopard frog), then applies the changes, name = value or lists of them, from
+#' left to right. Each name must be a parameter of the animal (model_values("animal_parameters")).
+#' @param preset a preset name (model_presets(): "frog", "newt", "lizard").
+#' @param parameter_file a file of "key = value" lines, the command line's PARAMETER_FILE (the
+#'   format of the presets).
+#' @param base another model_parameters() object.
+#' @param ... the changes.
 #' @return an object of class ectophys_parameters: a named list of every parameter, with
 #'   the attribute "source", where each value came from.
 #' @examples
 #' \dontrun{
-#' newt <- model_parameters("newt", standard_mass_g = 8)
-#' small_newt <- model_parameters(newt, standard_mass_g = 2)
+#' newt <- model_parameters(preset = "newt", standard_mass_g = 8)
+#' small_newt <- model_parameters(base = newt, standard_mass_g = 2)
 #' }
 #' @export
-model_parameters <- function(...) {
-  .construct("animal_parameters", list(...), .labels(substitute(list(...))))
+model_parameters <- function(..., preset = NULL, parameter_file = NULL, base = NULL) {
+  .one_source("model_parameters()", list(preset = preset, parameter_file = parameter_file, base = base))
+  start <- if (!is.null(preset)) {
+    path <- file.path(.ectophys$dir, "presets", paste0(preset, ".txt"))
+    if (!file.exists(path)) stop("model_parameters(): no preset ", preset, " (presets: ", paste(model_presets(), collapse = ", "), ")", call. = FALSE)
+    stats::setNames(list(.read_value_file(path)), preset)
+  } else if (!is.null(parameter_file)) {
+    stats::setNames(list(.read_value_file(parameter_file)), basename(parameter_file))
+  }
+  .build_values("animal_parameters", base, c(unname(start), list(...)), c(names(start), .labels(substitute(list(...)))),
+                .label(substitute(base)))
 }
 
 #' The settings of the run
 #'
-#' The first argument is what to start from, another model_settings() object or a file of
-#' "key = value" lines; nothing = the built-in defaults. The other arguments are the changes
-#' (model_values("run_settings")): the mode, the processes and how they are computed, the
-#' starting state, the solver, what to do at events.
-#' @param ... what to start from, then the changes.
+#' Starts from at most one of settings_file and base (none: the built-in defaults), then
+#' applies the changes (model_values("run_settings")): the mode, the processes and how they
+#' are computed, the starting state, the solver, what to do at events.
+#' @param settings_file a file of "key = value" lines, the command line's SETTINGS_FILE.
+#' @param base another model_settings() object.
+#' @param ... the changes.
 #' @return an object of class ectophys_settings.
 #' @examples
 #' \dontrun{
 #' model_settings(mode = "steady_state", deb = "std", regulation = c("temperature", "water"))
 #' }
 #' @export
-model_settings <- function(...) {
-  .construct("run_settings", list(...), .labels(substitute(list(...))))
+model_settings <- function(..., settings_file = NULL, base = NULL) {
+  .one_source("model_settings()", list(settings_file = settings_file, base = base))
+  start <- if (!is.null(settings_file)) stats::setNames(list(.read_value_file(settings_file)), basename(settings_file))
+  .build_values("run_settings", base, c(unname(start), list(...)), c(names(start), .labels(substitute(list(...)))),
+                .label(substitute(base)))
+}
+
+# at most one of the sources (named, NULL when not given); a name or path is one text
+.one_source <- function(caller, sources) {
+  given <- names(sources)[!vapply(sources, is.null, logical(1))]
+  if (length(given) > 1) {
+    stop(caller, ": give one of ", paste(names(sources), collapse = ", "), ", not ", paste(given, collapse = " and "),
+         call. = FALSE)
+  }
+  if (length(given) && given %in% c("preset", "parameter_file", "settings_file", "microclimate_folder") &&
+      !(is.character(sources[[given]]) && length(sources[[given]]) == 1)) {
+    stop(caller, ": ", given, " must be one text", if (given == "preset") " (another object: base =)", call. = FALSE)
+  }
 }
 
 #' The environment of the run
 #'
-#' The first argument is what to start from: a microclimate (a NicheMapR micro output, or a
-#' folder written by write_model_input()), with which the animal has its places, behaviour and
-#' pond (the habitat route); an environment table, a data frame or the path of a CSV file (the
-#' columns of src/environment/conditions.h), one place (the table route); or another model_environment()
-#' object; nothing = only the conditions, for run_deb(). The other arguments are the
-#' conditions it does not give (model_values("environment_conditions")), name = value or lists of them;
-#' each one value or, where it changes in time, one per hour (food deb_X..., water to drink
-#' drinking_water_available, the pond: a run of aquaclim, run_aqua(), whose water and ice are
-#' taken from it, or measured water temperatures as temperature_water_profile_C,
-#' water_depth_cm and water_ice_m). The soil's hydraulic parameters of a micro output are
-#' taken from it at every depth (the place's depth applies), unless given (then at every
-#' depth).
-#' @param ... what to start from, then the conditions.
+#' Starts from at most one of microclimate, microclimate_folder, environment_table and base
+#' (none: only the conditions, for run_deb()). With a microclimate the animal has its places,
+#' behaviour and pond (the habitat route); a table is one place (the table route). The other
+#' arguments are the conditions it does not give (model_values("environment_conditions")),
+#' name = value or lists of them; each one value or, where it changes in time, one per hour
+#' (food deb_X..., water to drink drinking_water_available, the pond: a run of aquaclim,
+#' run_aqua(), whose water and ice are taken from it, or measured water temperatures as
+#' temperature_water_profile_C, water_depth_cm and water_ice_m). The soil's hydraulic
+#' parameters of a micro output are taken from it at every depth (the place's depth applies),
+#' unless given (then at every depth).
+#' @param microclimate a NicheMapR micro output.
+#' @param microclimate_folder a folder written by write_model_input(), with its environment.txt.
+#' @param environment_table a data frame, or the path of a CSV file (read as the command line
+#'   reads it), with the columns of src/environment/conditions.h, one row per hour.
+#' @param base another model_environment() object.
+#' @param ... the conditions.
 #' @return an object of class ectophys_environment: list(data, conditions).
 #' @examples
 #' \dontrun{
-#' site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3),
-#'                                           aqua_settings()),
-#'                           deb_X_water = 20)
+#' pond <- run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3), aqua_settings())
+#' site <- model_environment(microclimate = micro, pond, deb_X_water = 20)
 #' }
 #' @export
-model_environment <- function(...) {
+model_environment <- function(..., microclimate = NULL, microclimate_folder = NULL, environment_table = NULL, base = NULL) {
+  .one_source("model_environment()", list(microclimate = microclimate, microclimate_folder = microclimate_folder,
+                                          environment_table = environment_table, base = base))
   arguments <- list(...)
   labels <- .labels(substitute(list(...)))
-  # a run_aqua() output after the first argument is the pond
-  for (k in seq_along(arguments)[-1]) if (.is_aqua_run(arguments[[k]])) arguments[[k]] <- .pond_from_aqua(arguments[[k]])
-  named <- if (is.null(names(arguments))) rep(FALSE, length(arguments)) else names(arguments) != ""
-  first <- if (length(arguments) && !named[1]) arguments[[1]] else NULL
-  base <- NULL
-  folder <- is.character(first) && length(first) == 1 && dir.exists(first)
-  if (folder && !file.exists(file.path(first, "climate.csv"))) stop("model_environment: ", first, " is not a microclimate folder (no climate.csv)", call. = FALSE)
-  # any other path is a table (CSV), read as the command line reads it
-  if (is.character(first) && length(first) == 1 && !folder) first <- as.data.frame(.ectophys$table_file_cpp(first), check.names = FALSE)
-  if (inherits(first, "ectophys_environment") || is.data.frame(first) || (is.list(first) && !is.null(first$metout)) || folder) {
-    base <- first
-    arguments <- arguments[-1]
-    labels <- labels[-1]
+  unnamed <- if (is.null(names(arguments))) rep(TRUE, length(arguments)) else names(arguments) == ""
+  for (k in seq_along(arguments)) {
+    given <- arguments[[k]]
+    if (.is_aqua_run(given)) {
+      arguments[[k]] <- .pond_from_aqua(given)
+    } else if (unnamed[k] && (is.character(given) || is.data.frame(given) || inherits(given, "ectophys_environment") ||
+                              (is.list(given) && !is.null(given$metout)))) {
+      stop("model_environment(): what to start from is named (microclimate = , microclimate_folder = , ",
+           "environment_table = or base = )", call. = FALSE)
+    }
   }
-  if (inherits(base, "ectophys_environment")) {
+  data <- NULL
+  start <- list()
+  if (!is.null(microclimate)) {
+    if (!is.list(microclimate) || is.null(microclimate$metout)) stop("model_environment(): microclimate must be a NicheMapR micro output", call. = FALSE)
+    data <- microclimate
+  } else if (!is.null(microclimate_folder)) {
+    if (!file.exists(file.path(microclimate_folder, "climate.csv"))) stop("model_environment(): ", microclimate_folder, " is not a microclimate folder (no climate.csv)", call. = FALSE)
+    data <- structure(normalizePath(microclimate_folder), class = "ectophys_microclimate_folder")
+    conditions_file <- file.path(microclimate_folder, "environment.txt")
+    if (file.exists(conditions_file)) start <- .read_value_file(conditions_file)
+  } else if (is.character(environment_table) && length(environment_table) == 1) {
+    data <- as.data.frame(.ectophys$table_file_cpp(environment_table), check.names = FALSE)
+  } else if (!is.null(environment_table)) {
+    if (!is.data.frame(environment_table)) stop("model_environment(): environment_table must be a data frame or the path of a CSV file", call. = FALSE)
+    data <- environment_table
+  } else if (!is.null(base)) {
+    if (!inherits(base, "ectophys_environment")) stop("model_environment(): base must be a model_environment() object", call. = FALSE)
     data <- base$data
     start <- base$conditions
-  } else if (folder) {
-    data <- structure(normalizePath(first), class = "ectophys_microclimate_folder")
-    conditions_file <- file.path(first, "environment.txt")
-    start <- if (file.exists(conditions_file)) .read_value_file(conditions_file) else list()
-  } else {
-    data <- base
-    start <- list()
   }
   values <- .build_values("environment_conditions", NULL, c(list(start), arguments), c("conditions", labels), "")
   conditions <- .unclass_values(values)[attr(values, "source") != "default"]
@@ -322,16 +359,6 @@ model_environment <- function(...) {
 }
 
 # ---- the building of the three objects (internal) ----
-
-# An unnamed first argument that is a name (preset or file) or an object of the group is the
-# base; every other argument, and any list, is a change.
-.construct <- function(group, arguments, labels) {
-  named <- if (is.null(names(arguments))) rep(FALSE, length(arguments)) else names(arguments) != ""
-  first_is_base <- length(arguments) > 0 && !named[1] &&
-    (is.character(arguments[[1]]) || inherits(arguments[[1]], .classes[[group]]))
-  if (!first_is_base) return(.build_values(group, NULL, arguments, labels, ""))
-  .build_values(group, arguments[[1]], arguments[-1], labels[-1], labels[1])
-}
 
 # `type` is column type of model_values(); lists are comma-separated
 .parse_value <- function(text, type) {
@@ -376,24 +403,8 @@ model_environment <- function(...) {
     source[names(new)] <<- if (is.null(new_source)) label else new_source[names(new)]
   }
   if (!is.null(base)) {
-    if (inherits(base, class_name)) {
-      apply_values(.unclass_values(base), base_label, attr(base, "source"))
-    } else if (is.character(base) && length(base) == 1) {
-      preset <- file.path(.ectophys$dir, "presets", paste0(base, ".txt"))
-      if (group == "animal_parameters" && file.exists(preset)) {
-        apply_values(.read_value_file(preset), base)
-      } else if (file.exists(base)) {
-        apply_values(.read_value_file(base), basename(base))
-      } else {
-        stop(.constructor[[group]], ": no ", if (group == "animal_parameters") "preset or ", "file ", base,
-             if (group == "animal_parameters") paste0(" (presets: ", paste(model_presets(), collapse = ", "), ")"),
-             call. = FALSE)
-      }
-    } else {
-      stop(.constructor[[group]], ": the first argument is what to start from: ",
-           if (group == "animal_parameters") "a preset name, ", "a file of key = value lines or a ", .constructor[[group]],
-           " object; the changes come after it", call. = FALSE)
-    }
+    if (!inherits(base, class_name)) stop(.constructor[[group]], ": base must be a ", .constructor[[group]], " object", call. = FALSE)
+    apply_values(.unclass_values(base), base_label, attr(base, "source"))
   }
   named <- if (is.null(names(changes))) rep("", length(changes)) else names(changes)
   # checked together so that a name given twice is refused
@@ -405,8 +416,9 @@ model_environment <- function(...) {
     } else if (is.list(change) && !inherits(change, c(.classes, "ectophys_environment", "ectophys_life_cycle"))) {
       apply_values(change, labels[i])
     } else {
-      stop(.constructor[[group]], ": after the first argument give the changes, name = value or lists of them",
-           if (inherits(change, .classes)) " (an object can only be the first argument)", call. = FALSE)
+      stop(.constructor[[group]], ": the changes are name = value or lists of them; what to start from is named",
+           " (", if (group == "animal_parameters") "preset = , parameter_file = " else if (group == "run_settings") "settings_file = "
+           else "microclimate = , microclimate_folder = , environment_table = ", "or base = )", call. = FALSE)
     }
   }
   attr(values, "source") <- source
@@ -487,18 +499,25 @@ print.ectophys_environment <- function(x, ...) {
 #'   the animal as it is).
 #' @param periods a named list of model_period(), times of the year (or any hours) in which
 #'   the animal has other values, e.g. adults in the pond in the breeding season.
+#' @param life_cycle_file a life cycle file, as the command line reads it (the animal, then
+#'   [stage ...] and [period ...] sections), in place of the other arguments.
 #' @return an object of class ectophys_life_cycle, to give run_model() as its parameters.
 #' @examples
 #' \dontrun{
-#' frog <- model_parameters("frog")
+#' frog <- model_parameters(preset = "frog")
 #' model_life_cycle(frog, larva = list(microhabitat = "water"),
 #'                  periods = list(breeding = model_period(list(microhabitat = "water"),
 #'                                                         stages = "adult", days = 60:120)))
+#' model_life_cycle(life_cycle_file = "frog_cycle.txt")
 #' }
 #' @export
-model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NULL, adult = NULL, periods = list()) {
-  if (is.character(animal) && length(animal) == 1 && file.exists(animal)) return(.life_cycle_from_file(animal))
-  if (!inherits(animal, "ectophys_parameters")) stop("model_life_cycle: the first argument is the animal, from model_parameters(), or a life cycle file", call. = FALSE)
+model_life_cycle <- function(animal = NULL, embryo = NULL, larva = NULL, juvenile = NULL, adult = NULL, periods = list(),
+                             life_cycle_file = NULL) {
+  if (!is.null(life_cycle_file)) {
+    if (!is.null(animal)) stop("model_life_cycle: give the animal or life_cycle_file, not both", call. = FALSE)
+    return(.life_cycle_from_file(life_cycle_file))
+  }
+  if (!inherits(animal, "ectophys_parameters")) stop("model_life_cycle: animal must come from model_parameters() (or give life_cycle_file)", call. = FALSE)
   changes <- list(embryo = embryo, larva = larva, juvenile = juvenile, adult = adult)
   with_changes <- function(name, values) {
     if (is.null(values)) return(animal)
@@ -526,7 +545,7 @@ model_life_cycle <- function(animal, embryo = NULL, larva = NULL, juvenile = NUL
     rows <- rows & lines$key != ""
     .read_value_file(path, list(key = lines$key[rows], value = lines$value[rows]))
   }
-  animal <- model_parameters(values(base))
+  animal <- .build_values("animal_parameters", NULL, list(values(base)), basename(path), "")
   stages <- list()
   periods <- list()
   for (section in unique(lines$section[!base])) {
@@ -621,7 +640,7 @@ print.ectophys_life_cycle <- function(x, ...) {
 #' @export
 run_model <- function(environment, parameters = model_parameters(), settings = model_settings()) {
   .check_run(environment, parameters, settings, "run_model")
-  if (is.null(environment$data)) stop("run_model: the environment has no weather: model_environment(micro) or model_environment(a table)", call. = FALSE)
+  if (is.null(environment$data)) stop("run_model: the environment has no weather: model_environment(microclimate = ...) or model_environment(environment_table = ...)", call. = FALSE)
   output <- .run_one(.run_spec(.model_input(environment), parameters, settings), parameters, settings)
   info <- attr(output, "info")
   if (identical(unname(info["stopped_early"]), "true")) message(info[["stop_notice"]])
@@ -637,12 +656,12 @@ run_model <- function(environment, parameters = model_parameters(), settings = m
 #' as its environment, with any parameters and settings:
 #' `bin/ectophys PARAMETER_FILE DIR OUTPUT.csv [SETTINGS_FILE] [key=value ...]` (a run from a
 #' microclimate: the animal has its places, behaviour and pond).
-#' @param environment from model_environment(micro, ...): a NicheMapR micro output.
+#' @param environment from model_environment(microclimate = micro, ...): a NicheMapR micro output.
 #' @param dir the folder, made if it does not exist.
 #' @return `dir`, invisibly.
 #' @examples
 #' \dontrun{
-#' write_model_input(model_environment(micro), "madison")
+#' write_model_input(model_environment(microclimate = micro), "madison")
 #' # then: bin/ectophys presets/lizard.txt madison out.csv regulation=temperature
 #' }
 #' @export
@@ -749,7 +768,7 @@ run_deb <- function(temperature_C, parameters, settings, environment = model_env
 #' @return a data frame, one row per mass.
 #' @examples
 #' \dontrun{
-#' body_geometry(model_parameters("lizard"), c(1, 10, 40))
+#' body_geometry(model_parameters(preset = "lizard"), c(1, 10, 40))
 #' }
 #' @export
 body_geometry <- function(parameters = model_parameters(), standard_mass_g = NULL) {
@@ -1050,8 +1069,8 @@ amp_entry <- function(species, file = Sys.getenv("AMP_ALLSTAT", path.expand("~/D
 #' @param species a species name (read with amp_entry() from the collection in `file`), a
 #'   DEBtool results_<species>.mat file (an estimation of one's own, read with R.matlab), or
 #'   an entry as a named list (names such as "p.Am" or "p_Am").
-#' @param base as for model_parameters() (a preset name, a file or a model_parameters()
-#'   object; nothing = the built-in defaults).
+#' @param base the animal the entry's parameters go on, a model_parameters() object (nothing:
+#'   the built-in defaults).
 #' @param sex "male" gives the male of an entry with a male zoom factor z_m, as
 #'   Add-my-Pet estimates males: the surface-specific rates times z_m / z (\{p_Am\}, so [E_m]
 #'   = \{p_Am\} / v and the stomach's meal rate when computed, 10 \{p_Am\} / kap_X, too), the puberty threshold of the males E_Hpm when
@@ -1062,8 +1081,9 @@ amp_entry <- function(species, file = Sys.getenv("AMP_ALLSTAT", path.expand("~/D
 #' @return a model_parameters() object.
 #' @examples
 #' \dontrun{
-#' newt <- amp_parameters("Ichthyosaura alpestris", base = "newt")
-#' male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
+#' newt <- amp_parameters("Ichthyosaura alpestris", base = model_parameters(preset = "newt"))
+#' male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = model_parameters(preset = "newt"),
+#'                        sex = "male")
 #' }
 #' @export
 amp_parameters <- function(species, base = NULL, sex = c("female", "male"),

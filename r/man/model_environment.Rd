@@ -4,32 +4,44 @@
 \alias{model_environment}
 \title{The environment of the run}
 \usage{
-model_environment(...)
+model_environment(
+  ...,
+  microclimate = NULL,
+  microclimate_folder = NULL,
+  environment_table = NULL,
+  base = NULL
+)
 }
 \arguments{
-\item{...}{what to start from, then the conditions.}
+\item{...}{the conditions.}
+
+\item{microclimate}{a NicheMapR micro output.}
+
+\item{microclimate_folder}{a folder written by write_model_input(), with its environment.txt.}
+
+\item{environment_table}{a data frame, or the path of a CSV file (read as the command line
+reads it), with the columns of src/environment/conditions.h, one row per hour.}
+
+\item{base}{another model_environment() object.}
 }
 \value{
 an object of class ectophys_environment: list(data, conditions).
 }
 \description{
-The first argument is what to start from: a microclimate (a NicheMapR micro output, or a
-folder written by write_model_input()), with which the animal has its places, behaviour and
-pond (the habitat route); an environment table, a data frame or the path of a CSV file (the
-columns of src/environment/conditions.h), one place (the table route); or another model_environment()
-object; nothing = only the conditions, for run_deb(). The other arguments are the
-conditions it does not give (model_values("environment_conditions")), name = value or lists of them;
-each one value or, where it changes in time, one per hour (food deb_X..., water to drink
-drinking_water_available, the pond: a run of aquaclim, run_aqua(), whose water and ice are
-taken from it, or measured water temperatures as temperature_water_profile_C,
-water_depth_cm and water_ice_m). The soil's hydraulic parameters of a micro output are
-taken from it at every depth (the place's depth applies), unless given (then at every
-depth).
+Starts from at most one of microclimate, microclimate_folder, environment_table and base
+(none: only the conditions, for run_deb()). With a microclimate the animal has its places,
+behaviour and pond (the habitat route); a table is one place (the table route). The other
+arguments are the conditions it does not give (model_values("environment_conditions")),
+name = value or lists of them; each one value or, where it changes in time, one per hour
+(food deb_X..., water to drink drinking_water_available, the pond: a run of aquaclim,
+run_aqua(), whose water and ice are taken from it, or measured water temperatures as
+temperature_water_profile_C, water_depth_cm and water_ice_m). The soil's hydraulic
+parameters of a micro output are taken from it at every depth (the place's depth applies),
+unless given (then at every depth).
 }
 \examples{
 \dontrun{
-site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3),
-                                          aqua_settings()),
-                          deb_X_water = 20)
+pond <- run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3), aqua_settings())
+site <- model_environment(microclimate = micro, pond, deb_X_water = 20)
 }
 }

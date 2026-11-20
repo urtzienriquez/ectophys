@@ -19,8 +19,8 @@ library(NicheMapR)
 devtools::load_all("ectophys/r")         # compiles the model the first time
 micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365,
                       runmoist = 1, runshade = 1, minshade = 0, maxshade = 90)
-site <- model_environment(micro)                                            # the environment
-newt <- model_parameters("newt", standard_mass_g = 8, shade_percent = 50)   # the animal
+site <- model_environment(microclimate = micro)                             # the environment
+newt <- model_parameters(preset = "newt", standard_mass_g = 8, shade_percent = 50)   # the animal
 settings <- model_settings(on_lethal_dehydration = "rehydrate")             # the run
 out <- run_model(site, newt, settings)
 plot(out$time_s / 86400, out$temperature_core_C, type = "l")
@@ -29,7 +29,7 @@ plot(out$time_s / 86400, out$temperature_core_C, type = "l")
 `run_model()` returns a data frame with one row per hour: the temperatures of the body, its
 mass, hydration and water potential, every flux of heat and water, and with behaviour where the
 animal was; `attr(out, "info")` says how the run ended. The water of a pond comes from aquaclim
-(`model_environment(micro, run_aqua(...))`). The same model runs from the command line,
+(`model_environment(microclimate = micro, run_aqua(...))`). The same model runs from the command line,
 `bin/ectophys PARAMETER_FILE ENVIRONMENT_CSV OUTPUT_CSV`.
 
 ## Documentation

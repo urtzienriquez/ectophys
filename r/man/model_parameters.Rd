@@ -4,26 +4,30 @@
 \alias{model_parameters}
 \title{The parameters of the animal}
 \usage{
-model_parameters(...)
+model_parameters(..., preset = NULL, parameter_file = NULL, base = NULL)
 }
 \arguments{
-\item{...}{what to start from, then the changes.}
+\item{...}{the changes.}
+
+\item{preset}{a preset name (model_presets(): "frog", "newt", "lizard").}
+
+\item{parameter_file}{a file of "key = value" lines, the command line's PARAMETER_FILE (the
+format of the presets).}
+
+\item{base}{another model_parameters() object.}
 }
 \value{
 an object of class ectophys_parameters: a named list of every parameter, with
   the attribute "source", where each value came from.
 }
 \description{
-The first argument is what to start from: a preset name (model_presets(): "frog",
-"newt", "lizard"), a file of "key = value" lines (the format of the presets and of the
-command-line program) or another model_parameters() object; nothing = the built-in
-defaults (Tracy's 1976 leopard frog). The other arguments are the changes, name = value
-or lists of them, from left to right. Each name must be a parameter of the animal
-(model_values("animal_parameters")).
+Starts from at most one of preset, parameter_file and base (none: the built-in defaults,
+Tracy's 1976 leopard frog), then applies the changes, name = value or lists of them, from
+left to right. Each name must be a parameter of the animal (model_values("animal_parameters")).
 }
 \examples{
 \dontrun{
-newt <- model_parameters("newt", standard_mass_g = 8)
-small_newt <- model_parameters(newt, standard_mass_g = 2)
+newt <- model_parameters(preset = "newt", standard_mass_g = 8)
+small_newt <- model_parameters(base = newt, standard_mass_g = 2)
 }
 }

@@ -10,8 +10,8 @@ with its group, topic, default and description, is listed by `model_values()` in
     devtools::load_all("ectophys/r")         # compiles once, then loads from cache
     micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365,
                           runmoist = 1, runshade = 1, minshade = 0, maxshade = 90)
-    site <- model_environment(micro)                                            # the environment
-    newt <- model_parameters("newt", standard_mass_g = 8, shade_percent = 50)   # the animal
+    site <- model_environment(microclimate = micro)                             # the environment
+    newt <- model_parameters(preset = "newt", standard_mass_g = 8, shade_percent = 50)   # the animal
     settings <- model_settings(on_lethal_dehydration = "rehydrate")             # the run
     out <- run_model(site, newt, settings)
     plot(out$time_s / 86400, out$temperature_core_C, type = "l")
@@ -91,7 +91,7 @@ on the same library: `model_values`, `model_defaults`, `model_presets`, `model_p
 ~/Documents/GitHub/ectophys/julia`, then `using Ectophys`). What differs is only the form of
 the language:
 
-- the changes are keywords, `model_parameters("newt"; standard_mass_g = 8)`, and so are the
+- the sources and the changes are keywords, `model_parameters(; preset = "newt", standard_mass_g = 8)`, and so are the
   optional arguments (`run_deb(temperatures, animal, settings; foraging = [true, false])`);
 - an output is a DataFrame; its information, parameters and settings are its metadata
   (`run_info(out)`, as R's attributes); a microclimate is a Dict of its values (or a folder);
@@ -150,27 +150,31 @@ A choice that switches a process on or says how to compute it is a setting; what
 the animal, a formulation measured on or fitted to it among them (Tracy's convection and
 conduction, the water-potential curve), is a parameter.
 
-The three constructors are used the same way: the first argument is what to start from,
-and every argument after it is a change, `name = value` or a list of them, applied from
-left to right. A value not given keeps its built-in default (for the animal, Tracy's 60 g
-leopard frog).
+The three constructors are used the same way: what to start from is named (at most one
+source; none: the built-in defaults), and every other argument is a change, `name = value` or
+a list of them, applied from left to right. A value not given keeps its built-in default (for
+the animal, Tracy's 60 g leopard frog). The files are those of the command line.
 
 | constructor | starts from |
 |---|---|
-| `model_parameters()` | a preset name, a file of `key = value` lines, or another animal |
-| `model_settings()` | a file or other settings |
-| `model_environment()` | a NicheMapR `micro` output, a microclimate folder, an environment table (a data frame or the path of a CSV file, read as the command line reads it), or another environment (nothing: only conditions, for `run_deb()`) |
+| `model_parameters()` | `preset` (a preset name), `parameter_file` (a file of `key = value` lines) or `base` (another animal) |
+| `model_settings()` | `settings_file` or `base` (other settings) |
+| `model_environment()` | `microclimate` (a NicheMapR `micro` output), `microclimate_folder`, `environment_table` (a data frame or the path of a CSV file, read as the command line reads it) or `base` (another environment); none: only conditions, for `run_deb()` |
+| `model_life_cycle()` | the animal and its changes, or `life_cycle_file` |
 
     model_values()                          # every parameter: group, type, topic, hourly, default, allowed, description
-    site <- model_environment(micro)
-    newt <- model_parameters("newt", standard_mass_g = 8, skin_resistance_s_m = 20)
-    pale_newt <- model_parameters(newt, solar_absorptivity = 0.9)    # a variant
+    site <- model_environment(microclimate = micro)
+    newt <- model_parameters(preset = "newt", standard_mass_g = 8, skin_resistance_s_m = 20)
+    pale_newt <- model_parameters(base = newt, solar_absorptivity = 0.9)    # a variant
     steady <- model_settings(mode = "steady_state")
-    out <- run_model(site, model_parameters(pale_newt, shade_percent = 50), steady)
-    rocky <- model_environment(site, substrate_conductivity_W_m_K = 2)
+    out <- run_model(site, model_parameters(base = pale_newt, shade_percent = 50), steady)
+    rocky <- model_environment(base = site, substrate_conductivity_W_m_K = 2)
     out <- run_model(rocky, newt, steady)
     rules <- list(behaviour_active = "thresholds", behaviour_shelter = "thresholds")
-    lizard <- model_parameters("lizard", rules, temperature_preferred_C = 32)  # a reusable list
+    lizard <- model_parameters(rules, preset = "lizard", temperature_preferred_C = 32)  # a reusable list
+    frog <- model_parameters(parameter_file = "analyses/frog.txt")    # the command line's files
+    run <- model_settings(settings_file = "analyses/settings.txt")
+    open <- model_environment(environment_table = "analyses/open.csv")
 
 Unknown names, values of another group and wrong types are errors; `print()` lists the
 values set and where each came from (`[newt]`, `[given]`, ...). `run_model()` takes no
@@ -204,7 +208,7 @@ way:
 A species with measured areas is an allometric body with its own coefficients (`area_total_*`,
 `area_contact_*`, `snout_vent_*`, `silhouette_*`, `shape_solid`), best kept in a preset of
 its own with their sources, e.g. `presets/salamander.txt`; then
-`model_parameters("salamander")`.
+`model_parameters(preset = "salamander")`.
 
 The defaults, groups and descriptions come from the C++ code itself, so R and C++ always
 agree.
@@ -229,7 +233,7 @@ animal stays at the surface (and how) or shelters; `behaviour_shelter` decides w
 it takes when it shelters, outside its active periods or when the surface fails. The
 defaults are `"target_range"` and `"first_in_range"`, described below.
 
-    lizard <- run_model(model_environment(micro), model_parameters("lizard", temperature_precision = 1),
+    lizard <- run_model(model_environment(microclimate = micro), model_parameters(preset = "lizard", temperature_precision = 1),
                         model_settings(regulation = "temperature", on_lethal_dehydration = "rehydrate"))
     table(lizard$microhabitat); mean(lizard$active)
 
@@ -287,7 +291,7 @@ defaults are `"target_range"` and `"first_in_range"`, described below.
       source("~/Documents/GitHub/aquaclim/R/aquaclim.R")
       pond <- run_aqua(aqua_weather(micro), aqua_parameters(depth_max_m = 1, area_m2 = 100,
                        light_attenuation_per_m = 3), aqua_settings())
-      site <- model_environment(micro, pond)
+      site <- model_environment(microclimate = micro, pond)
 
   The pond is two conditions of the environment, one row per hour of the microclimate:
   `temperature_water_profile_C`, the water temperature at evenly spaced depth fractions (an
@@ -384,7 +388,7 @@ water, 0 in a retreat. At the surface it comes from the environment condition
 A thirsty animal that regulates its hydration goes where it can drink, because the
 predictions of its choice include the water drunk.
 
-    out <- run_model(model_environment(micro, drinking_water = c("rain", "dew")), model_parameters("lizard"),
+    out <- run_model(model_environment(microclimate = micro, drinking_water = c("rain", "dew")), model_parameters(preset = "lizard"),
                      model_settings(regulation = c("temperature", "water"), drinking = "rate"))
     attr(out, "info")[c("drinking_g", "drinking_refills")]
 
@@ -462,9 +466,9 @@ and the respiration exhales the CO2 of the budget (its respiratory quotient).
 The parameters of the model are named `deb_` plus their symbol in Add-my-Pet and DEBtool
 (`deb_p_Am`, `deb_v`, `deb_kap`, `deb_E_Hb`, `deb_T_A`, ...), in its units (cm, J, d, K,
 rates at `deb_T_ref`), so that an Add-my-Pet entry maps one to one:
-`amp_parameters("Ichthyosaura alpestris", base = "newt")` puts them on an animal, from the
+`amp_parameters("Ichthyosaura alpestris", base = newt)` puts them on an animal, from the
 collection `allStat.Rda` (`amp_entry()` gives the whole entry), or from a DEBtool
-estimation of one's own, `amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt")`
+estimation of one's own, `amp_parameters("results_Ichthyosaura_alpestris.mat", base = newt)`
 (read with the R package R.matlab; p_Am = z p_M / kappa, as those files have no p_Am). The switches (`deb`,
 `feeding`), the metabolic heat (`metabolism = "auto"`, the default: that of the budget when
 it runs, otherwise the allometry; or `"none"`), the initial state (`deb_start`, ...) and
@@ -496,12 +500,12 @@ buffer released continuously (`deb_reproduction = "continuous"`), only where and
 can spawn (`spawning_places`, e.g. in a breeding period of a life cycle; see below). The defaults are the lizard Eulamprus quoyii of Add-my-Pet. The egg reserve E_0 is computed unless given. The initial state
 and the outputs keep descriptive names (`structure_cm3`, `reserve_J`, `maturity_J`, ...).
 
-    out <- run_model(model_environment(micro, deb_f = 0.8),
-                     model_parameters("lizard", behaviour_active = "thresholds",
+    out <- run_model(model_environment(microclimate = micro, deb_f = 0.8),
+                     model_parameters(preset = "lizard", behaviour_active = "thresholds",
                                       behaviour_shelter = "thresholds"),
                      model_settings(regulation = "temperature", deb = "std", feeding = "stomach"))
     # the energy budget alone, from an egg, at a body temperature series (hourly)
-    egg <- run_deb(rep(25, 24 * 365), model_parameters("lizard"), model_settings(deb_start = "egg"))
+    egg <- run_deb(rep(25, 24 * 365), model_parameters(preset = "lizard"), model_settings(deb_start = "egg"))
 
 A life cycle is an animal and how it differs (a list of changes to it) at each stage of its
 life, set by the energy budget from its maturity: embryo (E_H < E_Hb), larva (to
@@ -519,11 +523,11 @@ of) is that of the hour that starts there; `life_stage` is the state at the row'
     life <- model_life_cycle(newt, embryo = in_pond, larva = in_pond,
                              periods = list(breeding = model_period(in_pond, stages = "adult",
                                                                     days = 80:172)))
-    site <- model_environment(micro, run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3),
-                                              aqua_settings()))
+    site <- model_environment(microclimate = micro,
+                              run_aqua(aqua_weather(micro), aqua_parameters(light_attenuation_per_m = 3), aqua_settings()))
     out <- run_model(site, life, model_settings(mode = "steady_state", deb = "std", deb_start = "egg"))
     # a male that releases his buffer only in the pond, in the breeding season
-    male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
+    male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = newt, sex = "male")
     male_life <- model_life_cycle(male, adult = list(spawning_places = character(0)),
       periods = list(breeding = model_period(c(in_pond, list(spawning_places = "water")),
                                              stages = "adult", days = 80:173)))
@@ -623,8 +627,8 @@ row, its `foraging` the fraction of that time spent foraging (0 or 1 with hourly
   names are those of `src/environment/microclimate_input.h`, and a name it does not know is an
   error, in a folder as in R's and Julia's values (`depths_cm.csv` also holds the soil's
   hydraulic parameters at each depth; `climate.csv` the calendar, `day_of_year`, `hour` and, with
-  real dates, `date_s`). R and Julia take a folder as an environment too, `model_environment(dir)`, and a table
-  as its CSV file, `model_environment("table.csv")`.
+  real dates, `date_s`). R and Julia take a folder as an environment too, `model_environment(microclimate_folder = dir)`, and
+  a table as its CSV file, `model_environment(environment_table = "table.csv")`.
 - OUTPUT_CSV gets the same columns as `run_model()` in R and Julia (made by the model for all
   three): first `date` (with real dates: `micro$dates`, or a table's `date_s`; on the clock of
   the site without summer time, as NicheMapR's hours), `day_of_year` and

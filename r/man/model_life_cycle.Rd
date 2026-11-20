@@ -5,12 +5,13 @@
 \title{A life cycle}
 \usage{
 model_life_cycle(
-  animal,
+  animal = NULL,
   embryo = NULL,
   larva = NULL,
   juvenile = NULL,
   adult = NULL,
-  periods = list()
+  periods = list(),
+  life_cycle_file = NULL
 )
 }
 \arguments{
@@ -21,6 +22,9 @@ the animal as it is).}
 
 \item{periods}{a named list of model_period(), times of the year (or any hours) in which
 the animal has other values, e.g. adults in the pond in the breeding season.}
+
+\item{life_cycle_file}{a life cycle file, as the command line reads it (the animal, then
+[stage ...] and [period ...] sections), in place of the other arguments.}
 }
 \value{
 an object of class ectophys_life_cycle, to give run_model() as its parameters.
@@ -34,9 +38,10 @@ share the settings, the environment and the parameters of the energy budget (deb
 }
 \examples{
 \dontrun{
-frog <- model_parameters("frog")
+frog <- model_parameters(preset = "frog")
 model_life_cycle(frog, larva = list(microhabitat = "water"),
                  periods = list(breeding = model_period(list(microhabitat = "water"),
                                                         stages = "adult", days = 60:120)))
+model_life_cycle(life_cycle_file = "frog_cycle.txt")
 }
 }

@@ -4,19 +4,22 @@
 \alias{model_settings}
 \title{The settings of the run}
 \usage{
-model_settings(...)
+model_settings(..., settings_file = NULL, base = NULL)
 }
 \arguments{
-\item{...}{what to start from, then the changes.}
+\item{...}{the changes.}
+
+\item{settings_file}{a file of "key = value" lines, the command line's SETTINGS_FILE.}
+
+\item{base}{another model_settings() object.}
 }
 \value{
 an object of class ectophys_settings.
 }
 \description{
-The first argument is what to start from, another model_settings() object or a file of
-"key = value" lines; nothing = the built-in defaults. The other arguments are the changes
-(model_values("run_settings")): the mode, the processes and how they are computed, the
-starting state, the solver, what to do at events.
+Starts from at most one of settings_file and base (none: the built-in defaults), then
+applies the changes (model_values("run_settings")): the mode, the processes and how they
+are computed, the starting state, the solver, what to do at events.
 }
 \examples{
 \dontrun{

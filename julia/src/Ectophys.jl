@@ -150,7 +150,7 @@ The built-in defaults, by name, each as a Julia value (of one group if `group` i
 model_defaults(group = nothing) =
     Dict(String(row.name) => parse_value(row.default, row.type) for row in eachrow(model_values(group)))
 
-"the names of the presets (presets/*.txt), for model_parameters(name)"
+"the names of the presets (presets/*.txt), for model_parameters(; preset = name)"
 model_presets() = [splitext(f)[1] for f in readdir(joinpath(root, "presets")) if endswith(f, ".txt")]
 
 text_of(x::AbstractString) = String(x)
@@ -164,10 +164,11 @@ struct Values
     group::String
     values::Vector{Pair{String,String}}
 end
-function start_values(start::Values, group)
-    start.group == group ||
-        error("$(constructors[group]): start from $(constructors[group])(), not $(constructors[start.group])()")
-    return Values(group, copy(start.values))
+# a copy of base (nothing: no values, the defaults)
+function start_values(caller, base, group; name = "base")
+    base === nothing && return Values(group, Pair{String,String}[])
+    base isa Values && base.group == group || error("$caller: $name must be a $(constructors[group])()")
+    return Values(group, copy(base.values))
 end
 
 const constructors = Dict("animal_parameters" => "model_parameters", "run_settings" => "model_settings",
@@ -193,33 +194,44 @@ Base.show(io::IO, v::Values) = print(io, "ectophys $(v.group): ",
                                      isempty(v.values) ? "the defaults" : join(["$k = $x" for (k, x) in v.values], ", "))
 
 """
-    model_parameters(start = nothing; changes...)
+    model_parameters(; preset, parameter_file, base, changes...)
 
-The parameters of the animal: from the defaults (Tracy's leopard frog), a preset
-(`"newt"`, see `model_presets()`), a file of `key = value` lines or another `model_parameters()`,
-then the changes: `model_parameters("newt"; standard_mass_g = 8)`.
+The parameters of the animal: from at most one of a preset (`"newt"`, see `model_presets()`), a
+parameter_file of `key = value` lines (the command line's PARAMETER_FILE) or a base, another
+`model_parameters()` (none: the defaults, Tracy's leopard frog), then the changes:
+`model_parameters(; preset = "newt", standard_mass_g = 8)`.
 """
-function model_parameters(start = nothing; changes...)
-    values = start isa Values ? start_values(start, "animal_parameters") : Values("animal_parameters", Pair{String,String}[])
-    if start isa AbstractString
-        preset = joinpath(root, "presets", start * ".txt") # a preset first, as in R
-        path = isfile(preset) ? preset : start
-        isfile(path) || error("model_parameters: no preset or file $start (presets: $(join(model_presets(), ", ")))")
+function model_parameters(; preset = nothing, parameter_file = nothing, base = nothing, changes...)
+    one_source("model_parameters", (; preset, parameter_file, base))
+    values = start_values("model_parameters", base, "animal_parameters")
+    if preset !== nothing
+        path = joinpath(root, "presets", preset * ".txt")
+        isfile(path) || error("model_parameters: no preset $preset (presets: $(join(model_presets(), ", ")))")
         add_values!(values, read_value_file(path))
     end
+    parameter_file === nothing || add_values!(values, read_value_file(parameter_file))
     return add_values!(values, changes)
 end
 
 """
-    model_settings(start = nothing; changes...)
+    model_settings(; settings_file, base, changes...)
 
-The settings of the run (mode, processes, solver, what to do at events), from the defaults or
-another `model_settings()`: `model_settings(; mode = "steady_state", deb = "std")`.
+The settings of the run (mode, processes, solver, what to do at events): from at most one of a
+settings_file of `key = value` lines (the command line's SETTINGS_FILE) or a base, another
+`model_settings()` (none: the defaults), then the changes:
+`model_settings(; mode = "steady_state", deb = "std")`.
 """
-function model_settings(start = nothing; changes...)
-    values = start isa Values ? start_values(start, "run_settings") : Values("run_settings", Pair{String,String}[])
-    start isa AbstractString && add_values!(values, read_value_file(start))
+function model_settings(; settings_file = nothing, base = nothing, changes...)
+    one_source("model_settings", (; settings_file, base))
+    values = start_values("model_settings", base, "run_settings")
+    settings_file === nothing || add_values!(values, read_value_file(settings_file))
     return add_values!(values, changes)
+end
+
+# at most one of the sources (nothing when not given)
+function one_source(caller, sources::NamedTuple)
+    given = [String(name) for (name, value) in pairs(sources) if value !== nothing]
+    length(given) > 1 && error("$caller: give one of $(join(keys(sources), ", ")), not $(join(given, " and "))")
 end
 
 # files are read by the library with the command line's reader
@@ -257,39 +269,52 @@ function read_value_file(path)
     return [String(k) => String(v) for (k, v) in zip(lines.key, lines.value)]
 end
 
-"""
-    model_environment(data; conditions...)
-
-The site: a table (a DataFrame, or the path of a CSV file, with the columns of an environment, one
-row per hour: time_s, temperature_air_C, humidity_air_percent, ...; one place), the path of a microclimate folder
-written by write_model_input() (in R or Julia), or the values of a microclimate (a Dict of name =>
-number, hourly vector or hours x nodes matrix, the names of struct Microclimate in
-src/environment/microhabitats.h: solar_global_W_m2, open_temperature_air_C,
-open_soil_temperature_C, ...; with behaviour, the animal chooses its place every hour), and the
-conditions it does not give (soil, food, ...). With no data, only conditions: the environment of
-run_deb().
-"""
-function model_environment end
-
 struct Environment
     data::Union{DataFrame,AbstractDict,AbstractString}
     conditions::Values
 end
-model_environment(data::Union{DataFrame,AbstractDict}; conditions...) =
-    Environment(with_hourly(data, conditions)...)
-# for run_deb: a table with no weather, holding any hourly conditions
-model_environment(; conditions...) = Environment(with_hourly(DataFrame(), conditions)...)
-only_conditions(e::Environment) = e.data isa DataFrame && all(in(hourly_names()), names(e.data))
-function model_environment(folder::AbstractString; conditions...)
-    isdir(folder) || return model_environment(table_file(folder); conditions...) # a table (CSV)
-    isfile(joinpath(folder, "climate.csv")) || error("model_environment: $folder is not a microclimate folder (no climate.csv)")
-    values = Values("environment_conditions", Pair{String,String}[])
-    file = joinpath(folder, "environment.txt")
-    isfile(file) && add_values!(values, read_value_file(file))
-    Environment(with_hourly(abspath(folder), conditions, values)...)
+
+"""
+    model_environment(; microclimate, microclimate_folder, environment_table, base, conditions...)
+
+The site, from at most one of: a microclimate (a Dict of name => number, hourly vector or hours x
+nodes matrix, the names of struct Microclimate in src/environment/microhabitats.h:
+solar_global_W_m2, open_temperature_air_C, open_soil_temperature_C, ...; with behaviour, the
+animal chooses its place every hour); a microclimate_folder written by write_model_input() (in R
+or Julia); an environment_table (a DataFrame, or the path of a CSV file read as the command line
+reads it, with the columns of an environment, one row per hour: time_s, temperature_air_C,
+humidity_air_percent, ...; one place); or a base, another `model_environment()`. Then the
+conditions it does not give (soil, food, ...). With none, only conditions: the environment of
+run_deb().
+"""
+function model_environment(; microclimate = nothing, microclimate_folder = nothing, environment_table = nothing,
+                           base = nothing, conditions...)
+    one_source("model_environment", (; microclimate, microclimate_folder, environment_table, base))
+    if microclimate !== nothing
+        microclimate isa AbstractDict || error("model_environment: microclimate must be a Dict of its values")
+        return Environment(with_hourly(microclimate, conditions)...)
+    elseif microclimate_folder !== nothing
+        folder = microclimate_folder
+        isfile(joinpath(folder, "climate.csv")) ||
+            error("model_environment: $folder is not a microclimate folder (no climate.csv)")
+        values = Values("environment_conditions", Pair{String,String}[])
+        file = joinpath(folder, "environment.txt")
+        isfile(file) && add_values!(values, read_value_file(file))
+        return Environment(with_hourly(abspath(folder), conditions, values)...)
+    elseif environment_table !== nothing
+        table = environment_table isa AbstractString ? table_file(environment_table) : environment_table
+        table isa DataFrame ||
+            error("model_environment: environment_table must be a DataFrame or the path of a CSV file")
+        return Environment(with_hourly(table, conditions)...)
+    elseif base !== nothing
+        base isa Environment || error("model_environment: base must be a model_environment()")
+        return Environment(with_hourly(base.data, conditions,
+                                       Values("environment_conditions", copy(base.conditions.values)))...)
+    end
+    # for run_deb: a table with no weather, holding any hourly conditions
+    return Environment(with_hourly(DataFrame(), conditions)...)
 end
-model_environment(e::Environment; conditions...) =
-    Environment(with_hourly(e.data, conditions, Values("environment_conditions", copy(e.conditions.values)))...)
+only_conditions(e::Environment) = e.data isa DataFrame && all(in(hourly_names()), names(e.data))
 
 # Hourly conditions (food, water to drink) move into the microclimate or table columns; the
 # model checks their lengths. A folder has them in its climate.csv.
@@ -402,21 +427,22 @@ const stage_names = ["embryo", "larva", "juvenile", "adult"]
 
 """
     model_life_cycle(animal; embryo, larva, juvenile, adult, periods = Pair{String,Period}[])
-    model_life_cycle(file)
+    model_life_cycle(; life_cycle_file)
 
 A life cycle: the animal (model_parameters()) and its changes at each stage (a NamedTuple or
-pairs) and in each period (name => model_period()); or a life cycle file, as the command line
+pairs) and in each period (name => model_period()); or a life_cycle_file, as the command line
 reads it (the animal, then [stage ...] and [period ...] sections).
 """
 function model_life_cycle(animal::Values; embryo = nothing, larva = nothing, juvenile = nothing, adult = nothing,
                           periods = Pair{String,Period}[])
-    start_values(animal, "animal_parameters")
-    changed(changes) = changes === nothing ? animal : add_values!(start_values(animal, "animal_parameters"), changes)
+    copy_of_animal() = start_values("model_life_cycle", animal, "animal_parameters"; name = "the animal")
+    copy_of_animal() # fails unless the animal comes from model_parameters()
+    changed(changes) = changes === nothing ? animal : add_values!(copy_of_animal(), changes)
     LifeCycle([changed(changes) for changes in (embryo, larva, juvenile, adult)],
               [(String(name), changed(period.changes), period) for (name, period) in periods])
 end
-function model_life_cycle(file::AbstractString)
-    lines = life_cycle_rows(file)
+function model_life_cycle(; life_cycle_file::AbstractString)
+    lines = life_cycle_rows(life_cycle_file)
     # selection: the keys of a period that say when it holds
     rows(section, selection = "false") = [String(k) => String(v) for (s, k, v, w) in
                                           zip(lines.section, lines.key, lines.value, lines.selection)
@@ -480,7 +506,8 @@ ended.
 function run_model(environment::Environment, parameters::Union{Values,LifeCycle} = model_parameters(),
                    settings::Values = model_settings())
     only_conditions(environment) &&
-        error("run_model: the environment has no weather: model_environment(a table) or model_environment(a microclimate)")
+        error("run_model: the environment has no weather: model_environment(; environment_table = ...) or ",
+              "model_environment(; microclimate = ...)")
     output = with_call() do call
         give_run(call, environment, parameters, settings)
         check(call, ccall(c(:ectophys_run), Cint, (Ptr{Cvoid},), call))

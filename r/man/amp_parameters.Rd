@@ -16,8 +16,8 @@ amp_parameters(
 DEBtool results_<species>.mat file (an estimation of one's own, read with R.matlab), or
 an entry as a named list (names such as "p.Am" or "p_Am").}
 
-\item{base}{as for model_parameters() (a preset name, a file or a model_parameters()
-object; nothing = the built-in defaults).}
+\item{base}{the animal the entry's parameters go on, a model_parameters() object (nothing:
+the built-in defaults).}
 
 \item{sex}{"male" gives the male of an entry with a male zoom factor z_m, as
 Add-my-Pet estimates males: the surface-specific rates times z_m / z (\{p_Am\}, so [E_m]
@@ -41,7 +41,8 @@ entry's data is not taken (the food is a condition of the environment, deb_f).
 }
 \examples{
 \dontrun{
-newt <- amp_parameters("Ichthyosaura alpestris", base = "newt")
-male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = "newt", sex = "male")
+newt <- amp_parameters("Ichthyosaura alpestris", base = model_parameters(preset = "newt"))
+male <- amp_parameters("results_Ichthyosaura_alpestris.mat", base = model_parameters(preset = "newt"),
+                       sex = "male")
 }
 }

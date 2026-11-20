@@ -25,8 +25,8 @@ help pages.
 library(NicheMapR)
 devtools::load_all("~/Documents/GitHub/ectophys/r")
 micro <- micro_global(loc = c(-89.40, 43.07), timeinterval = 365, runmoist = 1, runshade = 1)
-site <- model_environment(micro)                                  # the environment
-newt <- model_parameters("newt", standard_mass_g = 8)             # the animal
+site <- model_environment(microclimate = micro)                   # the environment
+newt <- model_parameters(preset = "newt", standard_mass_g = 8)    # the animal
 run <- model_settings(mode = "steady_state", regulation = "temperature")  # the run
 out <- run_model(site, newt, run)
 plot(out$temperature_core_C, type = "l")

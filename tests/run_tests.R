@@ -55,8 +55,8 @@ if (!all(vapply(common, function(k) identical(plain[[k]], still[[k]]), TRUE))) {
 }
 # male from an Add-my-Pet entry: {p_Am} = z_m [p_M] / kappa, puberty at E_Hpm, continuous release
 entry <- list(z = 2, z.m = 1.5, p.M = 20, kap = 0.8, E.Hp = 1000, E.Hpm = 600)
-female <- amp_parameters(entry, base = "newt")
-male <- amp_parameters(entry, base = "newt", sex = "male")
+female <- amp_parameters(entry, base = model_parameters(preset = "newt"))
+male <- amp_parameters(entry, base = model_parameters(preset = "newt"), sex = "male")
 male_ok <- isTRUE(all.equal(c(female$deb_p_Am, male$deb_p_Am, male$deb_E_Hp), c(50, 37.5, 600))) &&
   male$deb_reproduction == "continuous"
 if (!male_ok) failures["male"] <- "amp_parameters(sex = \"male\") does not give the male"
@@ -64,7 +64,7 @@ if (!male_ok) failures["male"] <- "amp_parameters(sex = \"male\") does not give 
 fed_hours <- 24 * 60
 fed <- data.frame(time_s = 3600 * (seq_len(fed_hours) - 1), temperature_core_C = 25, foraging = 1)
 fed_reserve <- function(...) {
-  run_model(model_environment(fed, ...), model_parameters("lizard", deb_K = 1),
+  run_model(model_environment(..., environment_table = fed), model_parameters(preset = "lizard", deb_K = 1),
             model_settings(mode = "given", deb = "std", metabolism = "deb", deb_start = "egg"))$reserve_J
 }
 food_ok <- identical(fed_reserve(deb_X = 2, deb_X_surface = rep(2, fed_hours)), fed_reserve(deb_X = 2)) &&
@@ -78,44 +78,44 @@ if (!holed_ok) failures["missing_value"] <- "a missing value in a microclimate i
 # inputs the model must refuse rather than run with
 refused <- function(expr) inherits(tryCatch({ force(expr); NULL }, error = function(e) e), "error")
 week <- read_environment("madison_year_open.csv")[1:48, ]
-checks_ok <- refused(run_model(model_environment(week), model_parameters(skin_wet_fraction = 3), model_settings())) &&
-  refused(model_parameters({ file <- tempfile(); writeLines(c("standard_mass_g = 5", "standard_mass_g = 6"), file); file })) &&
-  refused(run_model(model_environment(week, solar_diffuse_fraction = 0.3), model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(week, deb_X_surface = -5), model_parameters(), model_settings())) &&
+checks_ok <- refused(run_model(model_environment(environment_table = week), model_parameters(skin_wet_fraction = 3), model_settings())) &&
+  refused(model_parameters(parameter_file = { file <- tempfile(); writeLines(c("standard_mass_g = 5", "standard_mass_g = 6"), file); file })) &&
+  refused(run_model(model_environment(environment_table = week, solar_diffuse_fraction = 0.3), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(environment_table = week, deb_X_surface = -5), model_parameters(), model_settings())) &&
   refused({ bad <- still_case; bad$microclimate$shade_max_percent[5] <- -5; run_case(bad) }) &&
-  refused(run_model(model_environment(week), model_parameters(soil_campbell_b = 0), model_settings())) &&
-  refused(run_model(model_environment(week), model_parameters(soil_bulk_density_Mg_m3 = 3), model_settings())) &&
-  refused(run_model(model_environment(week), model_life_cycle(model_parameters(),
+  refused(run_model(model_environment(environment_table = week), model_parameters(soil_campbell_b = 0), model_settings())) &&
+  refused(run_model(model_environment(environment_table = week), model_parameters(soil_bulk_density_Mg_m3 = 3), model_settings())) &&
+  refused(run_model(model_environment(environment_table = week), model_life_cycle(model_parameters(),
                                                 periods = list(a = model_period(list(shade_percent = 10), days = "1-inf"))),
                     model_settings())) &&
-  refused(model_life_cycle({ file <- tempfile(); writeLines(c("[period a]", "days = 1-10", "[period a]", "days = 20"), file); file })) &&
-  refused(run_model(model_environment(week), model_life_cycle(model_parameters(),
+  refused(model_life_cycle(life_cycle_file = { file <- tempfile(); writeLines(c("[period a]", "days = 1-10", "[period a]", "days = 20"), file); file })) &&
+  refused(run_model(model_environment(environment_table = week), model_life_cycle(model_parameters(),
                                                 periods = list(a = model_period(list(shade_percent = 10), hours = c(TRUE, NA, rep(FALSE, 46))))),
                     model_settings())) &&
-  refused(run_model(model_environment(week), model_parameters("newt"),
+  refused(run_model(model_environment(environment_table = week), model_parameters(preset = "newt"),
                     model_settings(deb = "std", deb_batch = "pecquerie", deb_lambda = 0.5, deb_reproduction = "continuous"))) &&
-  refused(run_model(model_environment(week), model_parameters(skin_resistance_s_m = -40), model_settings())) &&
-  refused(run_model(model_environment(week), model_parameters(oxygen_extraction_percent = 400), model_settings())) &&
-  refused(run_model(model_environment(transform(week, cover_fraction = 1, cover_transmissivity = -0.5)),
+  refused(run_model(model_environment(environment_table = week), model_parameters(skin_resistance_s_m = -40), model_settings())) &&
+  refused(run_model(model_environment(environment_table = week), model_parameters(oxygen_extraction_percent = 400), model_settings())) &&
+  refused(run_model(model_environment(environment_table = transform(week, cover_fraction = 1, cover_transmissivity = -0.5)),
                     model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(transform(week, soil_bulk_density_Mg_m3 = 3)), model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(transform(week, day_of_year = 400)), model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(transform(week, hour = 24)), model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(week, drinking_dew_h = -5), model_parameters(), model_settings())) &&
-  refused(run_model(model_environment(transform(week, wind_speed_m_s = "calm")), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(environment_table = transform(week, soil_bulk_density_Mg_m3 = 3)), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(environment_table = transform(week, day_of_year = 400)), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(environment_table = transform(week, hour = 24)), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(environment_table = week, drinking_dew_h = -5), model_parameters(), model_settings())) &&
+  refused(run_model(model_environment(environment_table = transform(week, wind_speed_m_s = "calm")), model_parameters(), model_settings())) &&
   refused(body_geometry(model_parameters(), c(5, NA))) &&
-  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters("lizard"), model_settings(regulation = "temperature"), list())),
+  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters(preset = "lizard"), model_settings(regulation = "temperature"), list())),
                                          still_case$microclimate, c(day_of_year = "180", hour = "12", temperature_core_C = "30", hydration = "-1"))) &&
-  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters("lizard"), model_settings(regulation = "temperature"), list())),
+  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters(preset = "lizard"), model_settings(regulation = "temperature"), list())),
                                          still_case$microclimate, c(day_of_year = "180", hour = "12", temperature_core_C = "30", hydratoin = "0.7"))) &&
-  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters("lizard"), model_settings(regulation = "temperature", deb = "std"), list())),
+  refused(.ectophys$explain_behaviour_cpp(.parameter_text(.given_values(model_parameters(preset = "lizard"), model_settings(regulation = "temperature", deb = "std"), list())),
                                          still_case$microclimate, c(day_of_year = "180", hour = "12", temperature_core_C = "30"))) &&
-  refused(core_from_skin(model_environment(transform(week, temperature_skin_C = temperature_air_C + 2)),
+  refused(core_from_skin(model_environment(environment_table = transform(week, temperature_skin_C = temperature_air_C + 2)),
                          model_parameters(appendages = "limbs", appendage_area_fraction = 0.3, appendage_mass_fraction = 0.2,
                                           appendage_diameter_m = 0.01), model_settings()))
 if (!checks_ok) failures["checks"] <- "an impossible value was not refused"
 # a table given as the path of its CSV file, read as the command line reads it
-from_path <- model_environment(file.path(test_dir, "data", "madison_year_open.csv"))$data
+from_path <- model_environment(environment_table = file.path(test_dir, "data", "madison_year_open.csv"))$data
 csv_ok <- isTRUE(all.equal(from_path, read_environment("madison_year_open.csv"), tolerance = 1e-14,
                            check.attributes = FALSE))
 if (!csv_ok) failures["csv_path"] <- "an environment table from its CSV path differs from the file"

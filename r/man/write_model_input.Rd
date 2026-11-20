@@ -7,7 +7,7 @@
 write_model_input(environment, dir)
 }
 \arguments{
-\item{environment}{from model_environment(micro, ...): a NicheMapR micro output.}
+\item{environment}{from model_environment(microclimate = micro, ...): a NicheMapR micro output.}
 
 \item{dir}{the folder, made if it does not exist.}
 }
@@ -25,7 +25,7 @@ microclimate: the animal has its places, behaviour and pond).
 }
 \examples{
 \dontrun{
-write_model_input(model_environment(micro), "madison")
+write_model_input(model_environment(microclimate = micro), "madison")
 # then: bin/ectophys presets/lizard.txt madison out.csv regulation=temperature
 }
 }

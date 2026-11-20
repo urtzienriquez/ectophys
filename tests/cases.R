@@ -411,7 +411,7 @@ test_cases <- function() {
 
 run_case <- function(case) {
   values <- values_by_group(case$values)
-  parameters <- model_parameters(case$preset, values$parameters)
+  parameters <- model_parameters(values$parameters, preset = case$preset)
   settings <- do.call(model_settings, values$settings)
   conditions <- values$environment
   if (case$mode == "geometry") {
@@ -419,7 +419,7 @@ run_case <- function(case) {
     return(body_geometry(parameters, masses))
   }
   if (case$mode == "core_from_skin") {
-    return(core_from_skin(model_environment(case$environment, conditions), parameters, settings))
+    return(core_from_skin(model_environment(conditions, environment_table = case$environment), parameters, settings))
   }
   if (!is.null(case$life)) {
     periods <- lapply(case$life$periods, function(period) {
@@ -431,9 +431,9 @@ run_case <- function(case) {
     microclimate <- case$microclimate
     if (!is.null(microclimate)) microclimate$day_of_year <- case$life$day_of_year
     if (!is.null(environment)) environment$day_of_year <- case$life$day_of_year
-    return(.run_ectophys(environment, parameters, model_settings(settings, mode = case$mode), conditions,
+    return(.run_ectophys(environment, parameters, model_settings(base = settings, mode = case$mode), conditions,
                          microclimate))
   }
-  .run_ectophys(case$environment, parameters, model_settings(settings, mode = case$mode), conditions,
+  .run_ectophys(case$environment, parameters, model_settings(base = settings, mode = case$mode), conditions,
                 case$microclimate)
 }
