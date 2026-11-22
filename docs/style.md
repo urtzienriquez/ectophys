@@ -217,8 +217,8 @@ Performance gives the rules that keep the model fast.
   other list of names keeps a fact about the parameters. A group is whose parameter it is; "kind"
   names kinds of things in the model (`MicrohabitatKind`, `CueKind`).
 - Arrays that go together by position (values and their names) are made from one X list, never
-  written side by side by hand (`parameter_ranges` in `parameters/checks.cpp`: each member
-  and the name its error gives, from one macro, `POSITIVE(name)`).
+  written side by side by hand (a keyword family in `parameters/allowed.h`: its enum and its
+  words, `Type_names`, from one list, `KEYWORD_FAMILY`).
 - A struct and a table with a line for each of its members are made from one X list
   (`CONDITIONS_COLUMNS(X)` in `environment/conditions.h`: the members of `Conditions` and
   `column_definitions`, with each column's default and whether it is required), so that a member
@@ -320,8 +320,7 @@ Performance gives the rules that keep the model fast.
   freed piece by piece, and no other code calls `malloc` or `free`.
 - Three lifetimes, each an arena: the call (`main`, or one call of the C library: the parameters' texts and
   lists, the environment, the microclimate, the result, which outlives the run), the run
-  (made by `run_in_mode` for `run_transient` and `run_steady_state`: its animals, its targets and times; the integrator and
-  behaviour hold a pointer to it), and temporary memory inside the run (a decision of
+  (made by `run_in_mode` for `run_transient` and `run_steady_state`: its animals, its targets and times; behaviour holds a pointer to it), and temporary memory inside the run (a decision of
   behaviour), taken with `begin_temporary_memory()` and given back at its end. What has a
   fixed largest size needs no arena: the integrator's matrix and stages are arrays of
   `max_ode_states`. The texts and lists of the defaults are in a permanent arena, read once

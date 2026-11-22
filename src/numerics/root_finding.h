@@ -149,8 +149,8 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
     }
     const bool newton = isfinite(slope_guess) && slope_guess != 0.0;
     f64 x = newton ? x0 - f_previous / slope_guess : x0 + step;
-    // the bracket, once known (low_x, high_x of opposite sign)
-    f64 low_x = NAN, high_x = low_x, low_f = 0.0, high_f = 0.0;
+    // the bracket, once known: its two ends, f of opposite sign, in either order
+    f64 side_x = NAN, other_x = side_x, side_f = 0.0, other_f = 0.0;
     f64 previous_slope = NAN;
     for (u64 iteration = 0; iteration < 30; ++iteration)
     {
@@ -174,35 +174,35 @@ static f64 find_root_secant(RootFunction *function, void *data, f64 x0, f64 slop
         }
         if (f * f_previous < 0.0)
         { // x and x_previous bracket the root
-            low_x = x_previous;
-            low_f = f_previous;
-            high_x = x;
-            high_f = f;
+            side_x = x_previous;
+            side_f = f_previous;
+            other_x = x;
+            other_f = f;
         }
-        else if (!isnan(low_x) && f * low_f > 0.0)
+        else if (!isnan(side_x) && f * side_f > 0.0)
         {
-            low_x = x; // shrinks from the side of x
-            low_f = f;
+            side_x = x; // shrinks from the side of x
+            side_f = f;
         }
-        else if (!isnan(low_x))
+        else if (!isnan(side_x))
         {
-            high_x = x;
-            high_f = f;
+            other_x = x;
+            other_f = f;
         }
         const f64 secant_slope = (f - f_previous) / (x - x_previous);
         *slope = secant_slope;
         f64 next = x - f / secant_slope;
-        if (!isnan(low_x) && !(next > minimum(low_x, high_x) && next < maximum(low_x, high_x)))
+        if (!isnan(side_x) && !(next > minimum(side_x, other_x) && next < maximum(side_x, other_x)))
         {
-            next = 0.5 * (low_x + high_x); // bisection
+            next = 0.5 * (side_x + other_x); // bisection
         }
         const f64 reference_slope = isnan(previous_slope) ? slope_guess : previous_slope;
         const f64 ratio = secant_slope / reference_slope;
         const bool smooth = isnan(reference_slope) || (ratio > 0.5 && ratio < 2.0);
-        if (!smooth && !isnan(low_x))
+        if (!smooth && !isnan(side_x))
         {
             *slope = NAN;
-            return brent_root(function, data, low_x, low_f, high_x, high_f, tolerance);
+            return brent_root(function, data, side_x, side_f, other_x, other_f, tolerance);
         }
         if (fabs(next - x) < tolerance && smooth)
         {

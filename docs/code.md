@@ -89,7 +89,8 @@ guards, and `.clangd` reads `model.h` before each module, so that the editor see
 sees. Only a platform's own system header stays in the file that chooses it (`base/profiler.h`,
 `base/arena.h`). The tools of `tools/` include `model.h` and the modules they use. R
 compiles `apps/ectophys.cpp` with `r_glue.c` (plain C, which sees only `ectophys.h`) into one shared
-object; Julia and the other languages call `bin/libectophys.so` (`.dylib`, `.dll`) through `ectophys.h`.
+object; Julia compiles `apps/ectophys.cpp` into its own copy (`.julia_cache/`), and other languages
+call `bin/libectophys.so` (`.dylib`, `.dll`) through `ectophys.h`.
 
 ### Adding a formulation
 
@@ -272,7 +273,7 @@ sample; the R runs of `tests/speed.R`):
 
     Rscript tests/run_tests.R
 
-runs 133 reference cases (every preset, mode and calculation, every value of every keyword, a retreat,
+runs 134 reference cases (every preset, mode and calculation, every value of every keyword, a retreat,
 body states (postures, a colour change, a cocoon), behaviour transient and at steady state, the energy
 budget alone and coupled, ponds with a water column (the pond of a run of aquaclim,
 `tests/data/madison_pond.csv`, made by `tests/make_pond.R`), a drying pond, and life cycles with

@@ -95,7 +95,7 @@ ECTOPHYS_API const char *ectophys_result_name(const EctophysCall *call, uint64_t
 ECTOPHYS_API int ectophys_result_is_text(const EctophysCall *call, uint64_t column);
 /* values: room for ectophys_result_rows; NaN = missing */
 ECTOPHYS_API void ectophys_result_numbers(const EctophysCall *call, uint64_t column, double *values);
-/* dates are texts ("2015-07-01 13:00"); NULL when missing */
+/* dates are texts ("2015-07-01 13:00"); NULL for a missing cell, "" for a column that is not text */
 ECTOPHYS_API const char *ectophys_result_text(const EctophysCall *call, uint64_t column, uint64_t row);
 /* what a run reports besides its rows (how it ended, solver steps) */
 ECTOPHYS_API uint64_t ectophys_result_info_count(const EctophysCall *call);
