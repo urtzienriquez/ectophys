@@ -158,27 +158,30 @@ static NamedColumns columns_with_values(const Conditions *rows, u64 row_count, A
 
 static EnvironmentTable environment_table(const NamedColumns *data, bool needs_time, bool needs_weather, Arena *arena)
 {
-    EnvironmentTable table = {};
-    // unknown columns are ignored
+    // the columns, each looked up once: its numbers (0 when absent, so the default is used) and
+    // whether every row needs a value; unknown columns are ignored
+    const f64 *numbers[array_count(column_definitions)] = {};
+    bool needed[array_count(column_definitions)] = {};
     u64 row_count = 0;
     bool first = true;
     for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
         const ColumnDefinition *definition = &column_definitions[c];
         const NamedColumn *found = given_column(data, definition->name);
-        if (found && found->text)
-        {
-            fail("environment column %s is not numbers: %s", definition->name, found->text);
-            return {};
-        }
+        needed[c] = (definition->required && needs_weather) || (needs_time && same_text(definition->name, "time_s"));
         if (!found)
         {
-            if ((definition->required && needs_weather) || (needs_time && same_text(definition->name, "time_s")))
+            if (needed[c])
             {
                 fail("environment is missing column: %s", definition->name);
                 return {};
             }
             continue;
+        }
+        if (found->text)
+        {
+            fail("environment column %s is not numbers: %s", definition->name, found->text);
+            return {};
         }
         if (first)
         {
@@ -190,78 +193,47 @@ static EnvironmentTable environment_table(const NamedColumns *data, bool needs_t
             fail("environment columns differ in length: %s", definition->name);
             return {};
         }
+        numbers[c] = found->list.numbers;
     }
     if (row_count == 0)
     {
         fail("environment has no rows");
         return {};
     }
+    // the rows, each filled, checked and its time kept
     Conditions *rows = push_array(arena, Conditions, row_count);
-    table.rows = rows;
-    table.row_count = row_count;
-    for (u64 c = 0; c < array_count(column_definitions); ++c)
-    {
-        const ColumnDefinition *definition = &column_definitions[c];
-        const NamedColumn *found = given_column(data, definition->name);
-        for (u64 i = 0; i < row_count; ++i)
-        {
-            f64 value = definition->default_value;
-            if (found)
-            {
-                value = found->list.numbers[i];
-                if (isnan(value) && definition->required && needs_weather)
-                {
-                    fail("missing value in required column %s in row %s", definition->name, count_text(i + 1).chars);
-                    return {};
-                }
-                // weather and time must be finite (Inf means something elsewhere: unlimited food, ...)
-                const bool is_time = needs_time && same_text(definition->name, "time_s");
-                if ((isinf(value) && (definition->required || is_time)) || (isnan(value) && is_time))
-                {
-                    fail("environment: %s must be a finite number: %g in row %s", definition->name, value,
-                         count_text(i + 1).chars);
-                    return {};
-                }
-                if (isnan(value))
-                {
-                    value = definition->default_value;
-                }
-            }
-            rows[i].*(definition->conditions_member) = value;
-        }
-    }
-    for (u64 conditions_index = 0; conditions_index < row_count; ++conditions_index)
-    {
-        Conditions *conditions = &rows[conditions_index];
-        if (!check_conditions(conditions))
-        {
-            add_to_error(" (in row %s of the environment)", count_text(conditions_index + 1).chars);
-            return {};
-        }
-        if (isnan(conditions->temperature_substrate_C))
-        {
-            conditions->temperature_substrate_C = conditions->temperature_air_C;
-        }
-    }
     f64 *times = push_array(arena, f64, row_count);
     for (u64 i = 0; i < row_count; ++i)
     {
-        times[i] = rows[i].time_s;
-    }
-    table.times_s.numbers = times;
-    table.times_s.count = row_count;
-    if (needs_time)
-    {
-        for (u64 i = 1; i < row_count; ++i)
+        Conditions *row = &rows[i];
+        for (u64 c = 0; c < array_count(column_definitions); ++c)
         {
-            if (!(rows[i].time_s > rows[i - 1].time_s))
+            const ColumnDefinition *definition = &column_definitions[c];
+            const f64 value = numbers[c] ? numbers[c][i] : NAN;
+            if (isnan(value) && needed[c])
             {
-                fail("environment time_s must be strictly increasing");
+                fail("missing value in required column %s in row %s", definition->name, count_text(i + 1).chars);
                 return {};
             }
+            row->*(definition->conditions_member) = row_or_default(value, definition->default_value);
         }
+        if (!check_conditions(row))
+        {
+            add_to_error(" (in row %s of the environment)", count_text(i + 1).chars);
+            return {};
+        }
+        if (needs_time && i > 0 && !(row->time_s > rows[i - 1].time_s))
+        {
+            fail("environment time_s must be strictly increasing");
+            return {};
+        }
+        if (isnan(row->temperature_substrate_C))
+        {
+            row->temperature_substrate_C = row->temperature_air_C;
+        }
+        times[i] = row->time_s;
     }
-    return table;
+    return {rows, row_count, {times, row_count}};
 }
 
 static Conditions conditions_at(const EnvironmentTable *table, f64 time_s, u64 *time_hint)
