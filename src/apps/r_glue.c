@@ -151,13 +151,6 @@ static void give_microclimate(SEXP holder, EctophysCall *call, SEXP list)
     }
 }
 
-/* NULL value: none; the length is returned in *count */
-static const double *numbers_of(SEXP value, uint64_t *count)
-{
-    *count = value == R_NilValue ? 0 : (uint64_t)XLENGTH(value);
-    return *count ? REAL(value) : NULL;
-}
-
 /* list(stages = <parameters by stage>, periods = <list of list(name, parameters, days,
  * hours_of_day, hours, stages)>) */
 static void give_life_cycle(SEXP holder, EctophysCall *call, SEXP list)
@@ -173,12 +166,13 @@ static void give_life_cycle(SEXP holder, EctophysCall *call, SEXP list)
     for (R_xlen_t i = 0; i < XLENGTH(periods); ++i)
     {
         SEXP item = VECTOR_ELT(periods, i);
-        uint64_t hour_count;
         const SEXP days = list_element(item, "days"), hours_of_day = list_element(item, "hours_of_day");
-        const double *hours = numbers_of(list_element(item, "hours"), &hour_count);
+        const SEXP hours = list_element(item, "hours"); /* NULL: none */
+        const uint64_t hour_count = hours == R_NilValue ? 0 : (uint64_t)XLENGTH(hours);
         ectophys_period(call, text_argument(holder, list_element(item, "name")),
                         days == R_NilValue ? NULL : text_argument(holder, days),
-                        hours_of_day == R_NilValue ? NULL : text_argument(holder, hours_of_day), hours, hour_count);
+                        hours_of_day == R_NilValue ? NULL : text_argument(holder, hours_of_day),
+                        hour_count ? REAL(hours) : NULL, hour_count);
         SEXP parameters = list_element(item, "parameters");
         SEXP names = Rf_getAttrib(parameters, R_NamesSymbol);
         for (R_xlen_t k = 0; k < XLENGTH(parameters); ++k)

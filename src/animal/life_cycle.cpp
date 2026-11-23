@@ -184,12 +184,6 @@ static void add_period_stage(Period *period, const char *stage)
     period->stages[period->stage_count++] = parse_stage(stage);
 }
 
-static bool is_period_selection(const char *key)
-{
-    return same_text(key, "stages") || same_text(key, "days") || same_text(key, "hours_of_day") ||
-           same_text(key, "hours");
-}
-
 static F64Array read_period_hours(const char *path, Arena *arena)
 {
     const NamedColumns columns = read_csv_numbers(path, "period hours", arena);
@@ -203,29 +197,6 @@ static F64Array read_period_hours(const char *path, Arena *arena)
         return {};
     }
     return F64Array{columns.columns[0].list.numbers, columns.columns[0].list.count};
-}
-
-static LifeCycleSection parse_section_header(const char *header, const char *path, s32 line_number, Arena *arena)
-{
-    const TextArray words = line_words(header, arena);
-    LifeCycleSection section = {};
-    section.line_number = line_number;
-    if (words.count == 2 && same_text(words.texts[0], "stage"))
-    {
-        section.stage = parse_stage(words.texts[1]);
-        return section;
-    }
-    if (words.count == 2 && same_text(words.texts[0], "period"))
-    {
-        section.is_period = true;
-        if (!copy_name(section.name, max_name_size, words.texts[1]))
-        {
-            fail("%s:%d: the name of a period is longer than %d characters", path, line_number, (s32)max_name_size - 1);
-        }
-        return section;
-    }
-    fail("%s:%d: a section is [stage <stage>] or [period <name>]: [%s]", path, line_number, header);
-    return {};
 }
 
 static void set_period_selection(Period *period, const char *key, const char *value, const char *where, Arena *arena)
@@ -270,7 +241,27 @@ static LifeCycleFile read_life_cycle_file(const char *path, Arena *arena)
         const ValueLine *line = &lines.lines[i];
         if (!line->key)
         {
-            const LifeCycleSection header = parse_section_header(line->value, path, line->number, arena);
+            // [stage <stage>] or [period <name>]
+            const TextArray words = line_words(line->value, arena);
+            LifeCycleSection header = {};
+            header.line_number = line->number;
+            if (words.count == 2 && same_text(words.texts[0], "stage"))
+            {
+                header.stage = parse_stage(words.texts[1]);
+            }
+            else if (words.count == 2 && same_text(words.texts[0], "period"))
+            {
+                header.is_period = true;
+                if (!copy_name(header.name, max_name_size, words.texts[1]))
+                {
+                    fail("%s:%d: the name of a period is longer than %d characters", path, line->number,
+                         (s32)max_name_size - 1);
+                }
+            }
+            else
+            {
+                fail("%s:%d: a section is [stage <stage>] or [period <name>]: [%s]", path, line->number, line->value);
+            }
             for (u64 s = 0; s < file.section_count && !failed(); ++s)
             {
                 const LifeCycleSection *other = &file.sections[s];
@@ -294,7 +285,11 @@ static LifeCycleFile read_life_cycle_file(const char *path, Arena *arena)
         LifeCycleLine *read = &file.lines[file.count++];
         read->line = *line;
         read->section = section;
-        read->is_selection = section >= 0 && file.sections[section].is_period && is_period_selection(line->key);
+        // a period's keys that select its hours
+        const char *key = line->key;
+        read->is_selection = section >= 0 && file.sections[section].is_period &&
+                             (same_text(key, "stages") || same_text(key, "days") || same_text(key, "hours_of_day") ||
+                              same_text(key, "hours"));
         if (read->is_selection && same_text(line->key, "hours"))
         {
             read->line.value = path_beside(path, line->value, arena);
@@ -418,33 +413,6 @@ static void resolve_periods(LifeCycle *cycle, const F64Array *day_of_year, const
     }
 }
 
-// adult when budget and state are null
-static u64 parameter_set_of_hour(const LifeCycle *cycle, u64 hour, const EnergyBudget *budget, const DebState *state)
-{
-    // a carried embryo (viviparous) takes the adult's set
-    const Stage stage = budget && state && !carried_by_mother(budget, state) ? life_stage(budget, state) : Stage_adult;
-    for (u64 i = 0; i < cycle->period_count; ++i)
-    {
-        const Period *period = &cycle->periods[i];
-        assert(hour < period->hour_count); // resolve_periods: one per hour of the environment
-        if (!period->hours[hour])
-        {
-            continue;
-        }
-        bool applies = period->stage_count == 0;
-        for (u64 stage_index = 0; stage_index < period->stage_count; ++stage_index)
-        {
-            const Stage period_stage = period->stages[stage_index];
-            applies = applies || period_stage == stage;
-        }
-        if (applies)
-        {
-            return Stage_count + i;
-        }
-    }
-    return (u64)stage;
-}
-
 static const BehaviourRules *behaviour_of(const LifeAnimal *animal)
 {
     return animal->has_behaviour ? &animal->rules : 0;
@@ -453,7 +421,26 @@ static const BehaviourRules *behaviour_of(const LifeAnimal *animal)
 // true when the animal changed
 static bool select_animal(LifeAnimals *life, u64 hour, const EnergyBudget *budget, const DebState *state)
 {
-    life->current_set = parameter_set_of_hour(life->cycle, hour, budget, state);
+    // the parameter set of the hour: the first period with the hour and the stage, else the stage's own;
+    // adult when budget and state are null, and a carried embryo (viviparous) takes the adult's
+    const LifeCycle *cycle = life->cycle;
+    const Stage stage = budget && state && !carried_by_mother(budget, state) ? life_stage(budget, state) : Stage_adult;
+    life->current_set = (u64)stage;
+    for (u64 i = 0; i < cycle->period_count; ++i)
+    {
+        const Period *period = &cycle->periods[i];
+        assert(hour < period->hour_count); // resolve_periods: one per hour of the environment
+        bool applies = period->stage_count == 0;
+        for (u64 stage_index = 0; stage_index < period->stage_count; ++stage_index)
+        {
+            applies = applies || period->stages[stage_index] == stage;
+        }
+        if (period->hours[hour] && applies)
+        {
+            life->current_set = Stage_count + i;
+            break;
+        }
+    }
     const u64 next = life->animal_of_set[life->current_set];
     if (next == life->current_animal)
     {
@@ -558,6 +545,6 @@ inline void set_everywhere(LifeCycle *cycle, const char *key, const char *value,
 {
     for (u64 s = 0; s < parameter_set_count(cycle) && !failed(); ++s)
     {
-        set_parameter((Parameters *)parameter_set(cycle, s), key, value, arena);
+        set_parameter((Parameters *)parameter_set(cycle, s), key, value, 0, arena);
     }
 }

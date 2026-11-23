@@ -6,39 +6,6 @@
 
 const u64 max_worker_count = 64;
 
-// does items first, first + step, ...
-typedef void WorkerFunction(void *data, u64 first, u64 step);
-
-static void run_workers(WorkerFunction *work, void *data, u64 workers)
-{
-    std::thread pool[max_worker_count];
-    bool started[max_worker_count] = {};
-    for (u64 worker = 1; worker < workers; ++worker)
-    {
-        try
-        {
-            pool[worker] = std::thread(work, data, worker, workers);
-            started[worker] = true;
-        }
-        catch (...) // std::system_error
-        {
-            // its items are done below on this thread
-        }
-    }
-    work(data, 0, workers);
-    for (u64 worker = 1; worker < workers; ++worker)
-    {
-        if (started[worker])
-        {
-            pool[worker].join();
-        }
-        else
-        {
-            work(data, worker, workers);
-        }
-    }
-}
-
 // returns true when the item failed
 typedef bool ItemFunction(void *data, u64 item);
 struct ItemRun
@@ -49,9 +16,9 @@ struct ItemRun
     u64 failed_count[max_worker_count]; // per worker
 };
 
-static void run_item_share(void *data, u64 first, u64 step)
+// does items first, first + step, ...
+static void run_item_share(ItemRun *run, u64 first, u64 step)
 {
-    ItemRun *run = (ItemRun *)data;
     for (u64 item = first; item < run->count; item += step)
     {
         run->failed_count[first] += run->work(run->data, item) ? 1 : 0;
@@ -64,7 +31,32 @@ static u64 run_items(ItemFunction *work, void *data, u64 count, u64 threads)
     ItemRun run = {work, data, count, {}};
     // 1 worker when profiling: the profiler's counts are not per thread
     const u64 workers = ECTOPHYS_PROFILER ? 1 : maximum(minimum(threads, minimum(count, max_worker_count)), (u64)1);
-    run_workers(run_item_share, &run, workers);
+    std::thread pool[max_worker_count];
+    bool started[max_worker_count] = {};
+    for (u64 worker = 1; worker < workers; ++worker)
+    {
+        try
+        {
+            pool[worker] = std::thread(run_item_share, &run, worker, workers);
+            started[worker] = true;
+        }
+        catch (...) // std::system_error
+        {
+            // its items are done below on this thread
+        }
+    }
+    run_item_share(&run, 0, workers);
+    for (u64 worker = 1; worker < workers; ++worker)
+    {
+        if (started[worker])
+        {
+            pool[worker].join();
+        }
+        else
+        {
+            run_item_share(&run, worker, workers);
+        }
+    }
     u64 failed = 0;
     for (u64 worker = 0; worker < workers; ++worker)
     {

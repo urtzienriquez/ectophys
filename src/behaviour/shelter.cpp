@@ -15,51 +15,6 @@ static Choice refuge_choice(Decision *decision, const Microhabitat *refuge)
     return choice;
 }
 
-static Choice retreat_by_soil_temperature(Decision *decision, u64 hour)
-{
-    // NicheMapR's SELDEP.f: the shallowest retreat with soil within CT_min and
-    // CT_max - (CT_max - VT_max) / 2, else the deepest (grounds in retreat_ground's order)
-    const f64 lowest = decision->animal->parameters.temperature_critical_min_C;
-    const f64 highest = decision->animal->parameters.temperature_critical_max_C -
-                        0.5 * (decision->animal->parameters.temperature_critical_max_C -
-                               decision->animal->parameters.temperature_voluntary_max_C);
-    Choice choice = {};
-    choice.posture = decision->animal->usual_posture;
-    choice.place.microhabitat = decision->rules->retreats[decision->rules->retreat_count - 1];
-    if (is_explaining(decision))
-    {
-        note(decision,
-             "shelter (behaviour_shelter = thresholds, NicheMapR's SELDEP.f): the shallowest retreat whose soil is "
-             "between CT_min %s and CT_max - (CT_max - VT_max) / 2 = %s, or the deepest",
-             degrees_text(lowest).chars, degrees_text(highest).chars);
-    }
-    bool found = false;
-    for (u64 retreat_index = 0; retreat_index < decision->rules->retreat_count; ++retreat_index)
-    {
-        const Microhabitat *retreat = &decision->rules->retreats[retreat_index];
-        const f64 soil = retreat_temperature_C(decision->habitat->microclimate, retreat, hour);
-        const bool within = soil > lowest && soil < highest;
-        if (is_explaining(decision))
-        {
-            Choice at = choice;
-            at.place.microhabitat = *retreat;
-            note(decision, "  %s: soil %s%s", choice_words(decision, &at).chars, degrees_text(soil).chars,
-                 within ? ", within: it takes it" : ", outside");
-        }
-        if (within)
-        {
-            choice.place.microhabitat = *retreat;
-            found = true;
-            break;
-        }
-    }
-    if (is_explaining(decision) && !found)
-    {
-        note(decision, "  none is within: the deepest, %s", choice_words(decision, &choice).chars);
-    }
-    return choice;
-}
-
 static bool can_shelter(Decision *decision)
 {
     return decision->animal->parameters.behaviour_shelter == BehaviourShelter_thresholds
@@ -126,46 +81,6 @@ static bool better_refuge(const RankedRefuge *a, const RankedRefuge *b)
         return a->outside_C < b->outside_C;
     }
     return a->potential_J_kg > b->potential_J_kg + wettest_tie_J_kg;
-}
-
-// In a retreat and still short of water: its first body state with when=dry, if that does better
-// (regulation_priority).
-static Choice conserve_water(Decision *decision, OptionSearch *search, const HourState *hour_state,
-                             const Choice *chosen)
-{
-    const Animal *animal = decision->animal;
-    if (chosen->place.microhabitat.kind != MicrohabitatKind_retreat || !decision->rules->hydroregulation)
-    {
-        return *chosen;
-    }
-    u64 dry_state = animal->body_states.count;
-    for (u64 i = 0; i < animal->body_states.count && dry_state == animal->body_states.count; ++i)
-    {
-        dry_state = animal->body_states.states[i].when_dry ? i : dry_state;
-    }
-    if (dry_state == animal->body_states.count || chosen->posture.body_state == dry_state)
-    {
-        return *chosen;
-    }
-    PredictedChoice option = {};
-    consider_choice(decision, search, hour_state, chosen, &option);
-    if (!(option.hydration_shortfall > 0.0))
-    {
-        return *chosen;
-    }
-    Choice conserving = *chosen;
-    conserving.posture.body_state = dry_state;
-    PredictedChoice conserving_option = {};
-    decision->step = "retreat: body state for dry";
-    consider_choice(decision, search, hour_state, &conserving, &conserving_option);
-    const bool better = is_better(decision, &conserving_option, &option);
-    if (is_explaining(decision))
-    {
-        note(decision, "still short of water in the retreat: in its body state %s %s",
-             animal->body_states.states[dry_state].name,
-             better ? "it does better, and takes it" : "it does no better, and keeps its body state");
-    }
-    return better ? conserving : *chosen;
 }
 
 // False when no refuge, or none meets the targets (first_in_range).
@@ -282,7 +197,48 @@ static bool choose_shelter(Decision *decision, OptionSearch *search, const HourS
                 }
                 return false;
             }
-            *chosen = retreat_by_soil_temperature(decision, hour_state->hour);
+            // NicheMapR's SELDEP.f: the shallowest retreat with soil within CT_min and
+            // CT_max - (CT_max - VT_max) / 2, else the deepest (grounds in retreat_ground's order)
+            const f64 lowest = decision->animal->parameters.temperature_critical_min_C;
+            const f64 highest = decision->animal->parameters.temperature_critical_max_C -
+                                0.5 * (decision->animal->parameters.temperature_critical_max_C -
+                                       decision->animal->parameters.temperature_voluntary_max_C);
+            Choice choice = {};
+            choice.posture = decision->animal->usual_posture;
+            choice.place.microhabitat = decision->rules->retreats[decision->rules->retreat_count - 1];
+            if (is_explaining(decision))
+            {
+                note(decision,
+                     "shelter (behaviour_shelter = thresholds, NicheMapR's SELDEP.f): the shallowest retreat whose "
+                     "soil is "
+                     "between CT_min %s and CT_max - (CT_max - VT_max) / 2 = %s, or the deepest",
+                     degrees_text(lowest).chars, degrees_text(highest).chars);
+            }
+            bool found = false;
+            for (u64 retreat_index = 0; retreat_index < decision->rules->retreat_count; ++retreat_index)
+            {
+                const Microhabitat *retreat = &decision->rules->retreats[retreat_index];
+                const f64 soil = retreat_temperature_C(decision->habitat->microclimate, retreat, hour_state->hour);
+                const bool within = soil > lowest && soil < highest;
+                if (is_explaining(decision))
+                {
+                    Choice at = choice;
+                    at.place.microhabitat = *retreat;
+                    note(decision, "  %s: soil %s%s", choice_words(decision, &at).chars, degrees_text(soil).chars,
+                         within ? ", within: it takes it" : ", outside");
+                }
+                if (within)
+                {
+                    choice.place.microhabitat = *retreat;
+                    found = true;
+                    break;
+                }
+            }
+            if (is_explaining(decision) && !found)
+            {
+                note(decision, "  none is within: the deepest, %s", choice_words(decision, &choice).chars);
+            }
+            *chosen = choice;
             return true;
         }
         case BehaviourShelter_count:
@@ -303,5 +259,39 @@ static Choice shelter_choice(Decision *decision, OptionSearch *search, const Hou
     {
         chosen = best_or_current(decision, search, hour_state);
     }
-    return conserve_water(decision, search, hour_state, &chosen);
+    // in a retreat and still short of water: its first body state with when=dry, if that does better
+    // (regulation_priority)
+    const Animal *animal = decision->animal;
+    if (chosen.place.microhabitat.kind != MicrohabitatKind_retreat || !decision->rules->hydroregulation)
+    {
+        return chosen;
+    }
+    u64 dry_state = animal->body_states.count;
+    for (u64 i = 0; i < animal->body_states.count && dry_state == animal->body_states.count; ++i)
+    {
+        dry_state = animal->body_states.states[i].when_dry ? i : dry_state;
+    }
+    if (dry_state == animal->body_states.count || chosen.posture.body_state == dry_state)
+    {
+        return chosen;
+    }
+    PredictedChoice option = {};
+    consider_choice(decision, search, hour_state, &chosen, &option);
+    if (!(option.hydration_shortfall > 0.0))
+    {
+        return chosen;
+    }
+    Choice conserving = chosen;
+    conserving.posture.body_state = dry_state;
+    PredictedChoice conserving_option = {};
+    decision->step = "retreat: body state for dry";
+    consider_choice(decision, search, hour_state, &conserving, &conserving_option);
+    const bool better = is_better(decision, &conserving_option, &option);
+    if (is_explaining(decision))
+    {
+        note(decision, "still short of water in the retreat: in its body state %s %s",
+             animal->body_states.states[dry_state].name,
+             better ? "it does better, and takes it" : "it does no better, and keeps its body state");
+    }
+    return better ? conserving : chosen;
 }

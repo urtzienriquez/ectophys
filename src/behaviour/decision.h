@@ -86,8 +86,8 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
 static bool in_active_period(Decision *decision, u64 hour);
 static Choice choose_by_target_range(Decision *decision, const HourState *hour_state);
 static bool can_shelter(Decision *decision);
-// choose_shelter, else the best place found or where it is, then conserve_water. search: options
-// predicted so far, or 0.
+// choose_shelter, else the best place found or where it is; in a retreat and short of water, a body
+// state for dry if it does better. search: options predicted so far, or 0.
 static Choice shelter_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, bool usual_first);
 static Choice choose_by_thresholds(Decision *decision, const HourState *hour_state);
 

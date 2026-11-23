@@ -107,7 +107,7 @@ extern "C" int ectophys_parameter(EctophysCall *call, const char *key, const cha
     {
         return 1;
     }
-    set_parameter(&call->animal, key, value, &call->arena);
+    set_parameter(&call->animal, key, value, 0, &call->arena);
     return leave_call(call);
 }
 
@@ -143,7 +143,7 @@ extern "C" int ectophys_stage_parameter(EctophysCall *call, const char *stage, c
     const Stage parsed_stage = parse_stage(stage);
     if (!failed())
     {
-        set_parameter(&call->cycle.stages[parsed_stage], key, value, &call->arena);
+        set_parameter(&call->cycle.stages[parsed_stage], key, value, 0, &call->arena);
     }
     return leave_call(call);
 }
@@ -203,7 +203,7 @@ extern "C" int ectophys_period_parameter(EctophysCall *call, const char *key, co
     Period *period = last_period(call);
     if (period)
     {
-        set_parameter(&period->parameters, key, value, &call->arena);
+        set_parameter(&period->parameters, key, value, 0, &call->arena);
     }
     return leave_call(call);
 }

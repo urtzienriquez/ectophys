@@ -60,21 +60,6 @@ static void compute_jacobian(OdeIntegrator *integrator)
     }
 }
 
-static void time_rate_for(OdeIntegrator *integrator, f64 h)
-{
-    // delta = sqrt(1e-6) h, not RODAS's sqrt(u max(1e-5, |t|)): the rates carry the skin temperature
-    // solver's error, about 1e-6 of a rate near equilibrium.
-    const f64 t = integrator->base_time;
-    const f64 rate_accuracy = 1.0e-6;
-    const f64 delta = sqrt(rate_accuracy) * h;
-    f64 *rates = integrator->trial;
-    evaluate(integrator, t + delta, integrator->state, rates);
-    for (u64 i = 0; i < integrator->state_count; ++i)
-    {
-        integrator->time_rate[i] = (rates[i] - integrator->rates[i]) / delta;
-    }
-}
-
 static f64 vector_length(const f64 *x, u64 n)
 {
     f64 sum = 0.0;
@@ -181,7 +166,16 @@ static void start_at_base(OdeIntegrator *integrator, f64 h)
             return; // f is all an explicit step needs
         }
     }
-    time_rate_for(integrator, h);
+    // df/dt, delta = sqrt(1e-6) h, not RODAS's sqrt(u max(1e-5, |t|)): the rates carry the skin
+    // temperature solver's error, about 1e-6 of a rate near equilibrium.
+    const f64 rate_accuracy = 1.0e-6;
+    const f64 delta = sqrt(rate_accuracy) * h;
+    f64 *rates = integrator->trial;
+    evaluate(integrator, integrator->base_time + delta, integrator->state, rates);
+    for (u64 i = 0; i < integrator->state_count; ++i)
+    {
+        integrator->time_rate[i] = (rates[i] - integrator->rates[i]) / delta;
+    }
     integrator->step_factorised = 0.0;
 }
 

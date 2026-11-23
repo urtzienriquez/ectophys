@@ -61,152 +61,6 @@ static void check_each_value(const Parameters *pars)
     }
 }
 
-// Constants and the egg are checked in make_energy_budget.
-static void check_energy_budget_values(const Parameters *pars)
-{
-    if (!(pars->deb_E_Hp > pars->deb_E_Hb))
-    {
-        fail("deb_E_Hp must exceed deb_E_Hb");
-        return;
-    }
-    if (pars->deb_E_Hj > 0.0 && !(pars->deb_E_Hb < pars->deb_E_Hj && pars->deb_E_Hj < pars->deb_E_Hp))
-    {
-        fail("deb_E_Hj must be between deb_E_Hb and deb_E_Hp");
-        return;
-    }
-    if (pars->deb == DebModel_romoli &&
-        !(pars->deb_E_Hb < pars->deb_E_Hc && pars->deb_E_Hc < pars->deb_E_Hj && pars->deb_E_Hj < pars->deb_E_Hp))
-    {
-        fail("deb = romoli needs deb_E_Hb < deb_E_Hc < deb_E_Hj < deb_E_Hp");
-        return;
-    }
-    if (!(pars->deb_del_s0 <= pars->deb_del_s1))
-    {
-        fail("deb_del_s0 (hungry again below it) must be at most deb_del_s1 (satiated above it)");
-        return;
-    }
-    // the mineral matrix (CO2, H2O, O2, nitrogenous waste) has determinant 4 n_N: singular without nitrogen
-    if (!(fabs(pars->deb_n_N.numbers[3]) >= 1e-12))
-    {
-        fail("deb_n_N: the mineral composition matrix is singular");
-        return;
-    }
-    if (pars->deb_h_N <= 0.0 && nitrogen_waste_enthalpy(&pars->deb_n_N) == 0.0)
-    {
-        fail("deb_h_N must be given for a nitrogenous waste other than ammonia (0, 3, 0, 1), "
-             "urea (1, 4, 1, 2) or uric acid (1, 0.8, 0.6, 0.8)");
-        return;
-    }
-    const CueKind cues[] = {pars->deb_breeding_start, pars->deb_breeding_end};
-    const char *const cue_names[] = {"deb_breeding_start", "deb_breeding_end"};
-    const f64 days[] = {pars->deb_breeding_start_day, pars->deb_breeding_end_day};
-    const f64 temperatures[] = {pars->deb_breeding_start_C, pars->deb_breeding_end_C};
-    for (u64 i = 0; i < array_count(cues); ++i)
-    {
-        if (cues[i] == CueKind_day && !(days[i] >= 1.0 && days[i] <= 366.0))
-        {
-            fail("%s = day needs its day of the year (1-366)", cue_names[i]);
-            return;
-        }
-        if ((cues[i] == CueKind_warm || cues[i] == CueKind_cool) && !isfinite(temperatures[i]))
-        {
-            fail("%s = %s needs its temperature", cue_names[i], CueKind_names[cues[i]]);
-            return;
-        }
-    }
-    if (pars->deb_batch_size == BatchSize_structure && !(pars->deb_batch_J_cm3 > 0.0))
-    {
-        fail("deb_batch_size = structure needs deb_batch_J_cm3, the energy of a batch per structural volume");
-        return;
-    }
-    if (pars->deb_breeding_end == CueKind_buffer_empty && pars->deb_batch != BatchRule_pecquerie)
-    {
-        fail("deb_breeding_end = buffer_empty needs deb_batch = pecquerie");
-        return;
-    }
-    const Cue start = cue_of(pars->deb_breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
-    const Cue end = cue_of(pars->deb_breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
-    // the latitude gives the hemisphere
-    if (((is_calendar(&start) && start.kind != CueKind_day) || (is_calendar(&end) && end.kind != CueKind_day)) &&
-        isnan(pars->latitude_deg))
-    {
-        fail("a breeding season on a solstice or an equinox needs latitude_deg");
-        return;
-    }
-    const bool south = pars->latitude_deg < 0.0;
-    if (is_calendar(&start) && is_calendar(&end) && calendar_day(&start, south) == calendar_day(&end, south))
-    {
-        fail("deb_breeding_start and deb_breeding_end fall on the same day of the year");
-        return;
-    }
-    // lambda is derived only for a calendar season or one always open
-    if (!(pars->deb_lambda > 0.0) && start.kind != CueKind_always && !(is_calendar(&start) && is_calendar(&end)) &&
-        pars->deb_batch == BatchRule_pecquerie)
-    {
-        fail("deb_lambda must be given when the breeding season is not set by two days of the year");
-        return;
-    }
-    const bool continuous = pars->deb_reproduction == DebReproduction_continuous;
-    if (pars->deb_reproduction_mode == ReproductionMode_viviparous && continuous)
-    {
-        fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
-        return;
-    }
-    // a continuous release (a male) would never empty a batch buffer
-    if (pars->deb_batch == BatchRule_pecquerie && continuous)
-    {
-        fail("deb_reproduction continuous needs deb_batch none (a batch is released in clutches)");
-        return;
-    }
-}
-
-static void check_behaviour_values(const Parameters *pars, const NamedPlace *usual_place)
-{
-    const bool regulates = pars->regulation.count > 0;
-    // behaviour moves the animal, so every surface place is on the soil surface
-    if (regulates && pars->substrate_soil_node != 1.0)
-    {
-        fail("with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)");
-        return;
-    }
-    // threshold rules act on temperature (water only through a body state for dry)
-    const bool thresholds = pars->behaviour_active == BehaviourActive_thresholds;
-    if (thresholds && !has_keyword(&pars->regulation, Regulation_temperature))
-    {
-        fail("behaviour_active = thresholds regulates the temperature: regulation must include temperature");
-        return;
-    }
-    if (thresholds && has_keyword(&pars->active_places, ActivePlace_water))
-    {
-        fail("the threshold rules (behaviour_active = thresholds) are for the surface: active_places must be "
-             "surface");
-        return;
-    }
-    if (regulates && !has_keyword(&pars->active_places, ActivePlace_surface) &&
-        usual_place->kind == MicrohabitatKind_surface)
-    {
-        fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
-        return;
-    }
-    const F64Array *range = &pars->water_depth_range; // two fractions, by check_each_value
-    if (!(pars->water_depth_fraction >= range->numbers[0] && pars->water_depth_fraction <= range->numbers[1]))
-    {
-        fail("water_depth_fraction must be within water_depth_range");
-        return;
-    }
-    const f64 t_pref = pars->temperature_preferred_C;
-    if (!(pars->temperature_voluntary_min_C <= t_pref && t_pref <= pars->temperature_voluntary_max_C))
-    {
-        fail("temperature_preferred_C must be between the voluntary minimum and maximum");
-        return;
-    }
-    if (!(pars->hydration_voluntary_min <= pars->hydration_resume))
-    {
-        fail("hydration_resume must be at least hydration_voluntary_min");
-        return;
-    }
-}
-
 static void check_cue(const char *key, CueKind cue, const CueKind *allowed, u64 count)
 {
     const char *names[CueKind_count];
@@ -281,9 +135,107 @@ static void check_parameters(const Parameters *pars)
     }
     check_cue("deb_breeding_start", pars->deb_breeding_start, start_cues, array_count(start_cues));
     check_cue("deb_breeding_end", pars->deb_breeding_end, end_cues, array_count(end_cues));
-    if (deb && !failed())
+    if (failed())
     {
-        check_energy_budget_values(pars);
+        return;
+    }
+    // the energy budget's values together (its constants and the egg: set_up_budget)
+    if (deb)
+    {
+        if (!(pars->deb_E_Hp > pars->deb_E_Hb))
+        {
+            fail("deb_E_Hp must exceed deb_E_Hb");
+            return;
+        }
+        if (pars->deb_E_Hj > 0.0 && !(pars->deb_E_Hb < pars->deb_E_Hj && pars->deb_E_Hj < pars->deb_E_Hp))
+        {
+            fail("deb_E_Hj must be between deb_E_Hb and deb_E_Hp");
+            return;
+        }
+        if (pars->deb == DebModel_romoli &&
+            !(pars->deb_E_Hb < pars->deb_E_Hc && pars->deb_E_Hc < pars->deb_E_Hj && pars->deb_E_Hj < pars->deb_E_Hp))
+        {
+            fail("deb = romoli needs deb_E_Hb < deb_E_Hc < deb_E_Hj < deb_E_Hp");
+            return;
+        }
+        if (!(pars->deb_del_s0 <= pars->deb_del_s1))
+        {
+            fail("deb_del_s0 (hungry again below it) must be at most deb_del_s1 (satiated above it)");
+            return;
+        }
+        // the mineral matrix (CO2, H2O, O2, nitrogenous waste) has determinant 4 n_N: singular without nitrogen
+        if (!(fabs(pars->deb_n_N.numbers[3]) >= 1e-12))
+        {
+            fail("deb_n_N: the mineral composition matrix is singular");
+            return;
+        }
+        if (pars->deb_h_N <= 0.0 && nitrogen_waste_enthalpy(&pars->deb_n_N) == 0.0)
+        {
+            fail("deb_h_N must be given for a nitrogenous waste other than ammonia (0, 3, 0, 1), "
+                 "urea (1, 4, 1, 2) or uric acid (1, 0.8, 0.6, 0.8)");
+            return;
+        }
+        const CueKind cues[] = {pars->deb_breeding_start, pars->deb_breeding_end};
+        const char *const cue_names[] = {"deb_breeding_start", "deb_breeding_end"};
+        const f64 days[] = {pars->deb_breeding_start_day, pars->deb_breeding_end_day};
+        const f64 temperatures[] = {pars->deb_breeding_start_C, pars->deb_breeding_end_C};
+        for (u64 i = 0; i < array_count(cues); ++i)
+        {
+            if (cues[i] == CueKind_day && !(days[i] >= 1.0 && days[i] <= 366.0))
+            {
+                fail("%s = day needs its day of the year (1-366)", cue_names[i]);
+                return;
+            }
+            if ((cues[i] == CueKind_warm || cues[i] == CueKind_cool) && !isfinite(temperatures[i]))
+            {
+                fail("%s = %s needs its temperature", cue_names[i], CueKind_names[cues[i]]);
+                return;
+            }
+        }
+        if (pars->deb_batch_size == BatchSize_structure && !(pars->deb_batch_J_cm3 > 0.0))
+        {
+            fail("deb_batch_size = structure needs deb_batch_J_cm3, the energy of a batch per structural volume");
+            return;
+        }
+        if (pars->deb_breeding_end == CueKind_buffer_empty && pars->deb_batch != BatchRule_pecquerie)
+        {
+            fail("deb_breeding_end = buffer_empty needs deb_batch = pecquerie");
+            return;
+        }
+        const Cue start = cue_of(pars->deb_breeding_start, pars->deb_breeding_start_day, pars->deb_breeding_start_C);
+        const Cue end = cue_of(pars->deb_breeding_end, pars->deb_breeding_end_day, pars->deb_breeding_end_C);
+        // the latitude gives the hemisphere
+        if (((is_calendar(&start) && start.kind != CueKind_day) || (is_calendar(&end) && end.kind != CueKind_day)) &&
+            isnan(pars->latitude_deg))
+        {
+            fail("a breeding season on a solstice or an equinox needs latitude_deg");
+            return;
+        }
+        const bool south = pars->latitude_deg < 0.0;
+        if (is_calendar(&start) && is_calendar(&end) && calendar_day(&start, south) == calendar_day(&end, south))
+        {
+            fail("deb_breeding_start and deb_breeding_end fall on the same day of the year");
+            return;
+        }
+        // lambda is derived only for a calendar season or one always open
+        if (!(pars->deb_lambda > 0.0) && start.kind != CueKind_always && !(is_calendar(&start) && is_calendar(&end)) &&
+            pars->deb_batch == BatchRule_pecquerie)
+        {
+            fail("deb_lambda must be given when the breeding season is not set by two days of the year");
+            return;
+        }
+        const bool continuous = pars->deb_reproduction == DebReproduction_continuous;
+        if (pars->deb_reproduction_mode == ReproductionMode_viviparous && continuous)
+        {
+            fail("deb_reproduction_mode viviparous needs deb_reproduction clutches");
+            return;
+        }
+        // a continuous release (a male) would never empty a batch buffer
+        if (pars->deb_batch == BatchRule_pecquerie && continuous)
+        {
+            fail("deb_reproduction continuous needs deb_batch none (a batch is released in clutches)");
+            return;
+        }
     }
     // animal/animal.cpp reads them again and keeps them
     read_body_states(pars);
@@ -292,9 +244,48 @@ static void check_parameters(const Parameters *pars)
     {
         return;
     }
-    check_behaviour_values(pars, &usual_place);
-    if (failed())
+    // behaviour
+    const bool regulates = pars->regulation.count > 0;
+    // behaviour moves the animal, so every surface place is on the soil surface
+    if (regulates && pars->substrate_soil_node != 1.0)
     {
+        fail("with behaviour the ground at the surface is the soil surface (substrate_soil_node = 1)");
+        return;
+    }
+    // threshold rules act on temperature (water only through a body state for dry)
+    const bool thresholds = pars->behaviour_active == BehaviourActive_thresholds;
+    if (thresholds && !has_keyword(&pars->regulation, Regulation_temperature))
+    {
+        fail("behaviour_active = thresholds regulates the temperature: regulation must include temperature");
+        return;
+    }
+    if (thresholds && has_keyword(&pars->active_places, ActivePlace_water))
+    {
+        fail("the threshold rules (behaviour_active = thresholds) are for the surface: active_places must be "
+             "surface");
+        return;
+    }
+    if (regulates && !has_keyword(&pars->active_places, ActivePlace_surface) &&
+        usual_place.kind == MicrohabitatKind_surface)
+    {
+        fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
+        return;
+    }
+    const F64Array *range = &pars->water_depth_range; // two fractions, by check_each_value
+    if (!(pars->water_depth_fraction >= range->numbers[0] && pars->water_depth_fraction <= range->numbers[1]))
+    {
+        fail("water_depth_fraction must be within water_depth_range");
+        return;
+    }
+    const f64 t_pref = pars->temperature_preferred_C;
+    if (!(pars->temperature_voluntary_min_C <= t_pref && t_pref <= pars->temperature_voluntary_max_C))
+    {
+        fail("temperature_preferred_C must be between the voluntary minimum and maximum");
+        return;
+    }
+    if (!(pars->hydration_voluntary_min <= pars->hydration_resume))
+    {
+        fail("hydration_resume must be at least hydration_voluntary_min");
         return;
     }
     if (pars->water_light == WaterLight_attenuated &&

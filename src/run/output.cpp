@@ -530,39 +530,49 @@ static void core_from_skin_columns(const Conditions *conditions, f64 standard_ma
 
 // ---- the result as files (the command line) ----
 
-static void write_csv(FileWriter *out, const SimulationResult *result, Arena *arena)
+inline void write_result_files(const char *path, const Parameters *pars, const SimulationResult *result, Arena *arena)
 {
+    TimeBlock("write output");
+    FileWriter out = {};
+    if (!begin_file_writer(&out, path, arena))
+    {
+        fail("cannot write output file: %s", path);
+        return;
+    }
+    // the table: a header, then a row per output
     const u64 columns = result->column_count, rows = result_rows(result);
     for (u64 j = 0; j < columns; ++j)
     {
-        write_text(out, j ? "," : "");
-        write_text(out, result->columns[j]);
+        write_text(&out, j ? "," : "");
+        write_text(&out, result->columns[j]);
     }
-    write_text(out, "\n");
+    write_text(&out, "\n");
     const f64 *values = result->cells.numbers;
     for (u64 i = 0; i < rows; ++i)
     {
         const TemporaryMemory row_texts = begin_temporary_memory(arena); // its cells' texts
         for (u64 j = 0; j < columns; ++j)
         {
-            write_text(out, j ? "," : "");
+            write_text(&out, j ? "," : "");
             if (result->column_kinds[j] == ColumnKind_number)
             {
-                write_csv_number(out, values[i * columns + j], 10);
+                write_csv_number(&out, values[i * columns + j], 10);
                 continue;
             }
             const char *cell = cell_text(result, i, j, arena);
-            write_text(out, cell ? cell : "NA");
+            write_text(&out, cell ? cell : "NA");
         }
-        write_text(out, "\n");
+        write_text(&out, "\n");
         end_temporary_memory(row_texts);
     }
-}
-
-static void write_info(const char *output_path, const Parameters *pars, const SimulationResult *result, Arena *arena)
-{
-    TextBuilder path = make_text_builder(arena);
-    append_format(&path, "%s.info", output_path);
+    if (!end_file_writer(&out))
+    {
+        fail("cannot write output file: %s", path);
+        return;
+    }
+    // the information file: how the run went, its steps, the parameters used
+    TextBuilder info_path = make_text_builder(arena);
+    append_format(&info_path, "%s.info", path);
     TextBuilder text = make_text_builder(arena);
     for (u64 item_index = 0; item_index < result->info_count; ++item_index)
     {
@@ -575,26 +585,8 @@ static void write_info(const char *output_path, const Parameters *pars, const Si
     }
     append_text(&text, "# parameters used\n");
     append_text(&text, describe_parameters(pars, 0, false, arena));
-    if (!write_entire_file(path.chars, text.chars))
+    if (!write_entire_file(info_path.chars, text.chars))
     {
-        fail("cannot write the information file: %s", path.chars);
+        fail("cannot write the information file: %s", info_path.chars);
     }
-}
-
-inline void write_result_files(const char *path, const Parameters *pars, const SimulationResult *result, Arena *arena)
-{
-    TimeBlock("write output");
-    FileWriter out = {};
-    if (!begin_file_writer(&out, path, arena))
-    {
-        fail("cannot write output file: %s", path);
-        return;
-    }
-    write_csv(&out, result, arena);
-    if (!end_file_writer(&out))
-    {
-        fail("cannot write output file: %s", path);
-        return;
-    }
-    write_info(path, pars, result, arena);
 }

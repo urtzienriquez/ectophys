@@ -332,9 +332,9 @@ static const ParameterEntry *find_entry(const char *key)
     return 0;
 }
 
-static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena)
+static void set_parameter(Parameters *pars, const char *key, const char *value, const char *group, Arena *arena)
 {
-    if (check_value_name(key, 0, ""))
+    if (check_value_name(key, group, ""))
     {
         find_entry(key)->set(pars, key, value, arena);
     }
@@ -345,20 +345,6 @@ static const char *group_text(const char *group)
     return same_text(group, "animal_parameters") ? "an animal parameter"
            : same_text(group, "run_settings")    ? "a run setting"
                                                  : "an environment condition";
-}
-
-// what gives a group's parameters: in R and Julia (caller named), or on the command line
-static const char *given_in(const char *group, bool command_line)
-{
-    if (command_line)
-    {
-        return same_text(group, "animal_parameters") ? "the parameter file"
-               : same_text(group, "run_settings")    ? "the settings file"
-                                                     : "the environment (a column of its table, or environment.txt)";
-    }
-    return same_text(group, "animal_parameters") ? "model_parameters()"
-           : same_text(group, "run_settings")    ? "model_settings()"
-                                                 : "model_environment()";
 }
 
 static bool check_value_name(const char *name, const char *group, const char *caller)
@@ -387,8 +373,17 @@ static bool check_value_name(const char *name, const char *group, const char *ca
     }
     if (group && !same_text(entry->group, group))
     {
+        // what gives its group's parameters: in R and Julia (caller named), or on the command line
+        const bool animal = same_text(entry->group, "animal_parameters");
+        const bool run = same_text(entry->group, "run_settings");
+        const char *given_in = caller[0] ? (animal ? "model_parameters()"
+                                            : run  ? "model_settings()"
+                                                   : "model_environment()")
+                                         : (animal ? "the parameter file"
+                                            : run  ? "the settings file"
+                                                   : "the environment (a column of its table, or environment.txt)");
         fail("%s%s%s is %s, not %s: give it in %s", caller, caller[0] ? ": " : "", name, group_text(entry->group),
-             group_text(group), given_in(entry->group, !caller[0]));
+             group_text(group), given_in);
         return false;
     }
     return true;
@@ -455,10 +450,7 @@ static ValueLines read_plain_value_lines(const char *path, Arena *arena)
 static void set_parameter_line(Parameters *pars, const char *path, const ValueLine *line, const char *group,
                                Arena *arena)
 {
-    if (check_value_name(line->key, group, ""))
-    {
-        find_entry(line->key)->set(pars, line->key, line->value, arena);
-    }
+    set_parameter(pars, line->key, line->value, group, arena);
     if (failed())
     {
         add_to_error(" (%s:%d)", path, line->number);

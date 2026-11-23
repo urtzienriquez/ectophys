@@ -38,7 +38,7 @@ struct DebState
 
 static DebState default_deb_state()
 {
-    DebState state = {}; // season set at its first update, its fraction by initial_deb_state
+    DebState state = {}; // season set at its first update, its fraction by set_up_budget
     state.survival = 1.0;
     return state;
 }
@@ -174,7 +174,7 @@ static bool carried_by_mother(const EnergyBudget *budget, const DebState *state)
 
 // Returns energy_budget, or 0 without the DEB model or when its parameters fail. Sets the start state
 // (the default one without a budget).
-static EnergyBudget *set_up_budget(const Parameters *pars, EnergyBudget *energy_budget, DebState *state);
+static EnergyBudget *set_up_budget(const Parameters *unzoomed, EnergyBudget *energy_budget, DebState *state);
 // The budget's wet mass, or for a carried embryo the mother's (pars->standard_mass_g).
 static f64 body_standard_mass_g(const Parameters *pars, const EnergyBudget *budget, const DebState *state);
 // An egg (oviparous embryo) stays at its usual place.

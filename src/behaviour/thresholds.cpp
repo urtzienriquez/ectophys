@@ -2,19 +2,6 @@
 // state T_ss at the start of the hour is compared with thresholds (T_B_min, T_pref, VT_max, ...) to
 // choose between the surface, its shade and postures, and the burrow.
 
-static bool in_threshold_active_period(Decision *decision, u64 hour)
-{
-    // NicheMapR: an animal active only at twilight may be at the surface at every hour (its checks
-    // cover only diurnal, nocturnal and none)
-    const KeywordArray *periods = &decision->animal->parameters.active_periods;
-    if (has_keyword(periods, ActivePeriod_twilight) && !has_keyword(periods, ActivePeriod_day) &&
-        !has_keyword(periods, ActivePeriod_night))
-    {
-        return true;
-    }
-    return in_active_period(decision, hour);
-}
-
 // T_ss - target at a trial shade (below: target - T_ss)
 struct SteadyExcess
 {
@@ -65,7 +52,6 @@ struct ThresholdHour
     Choice hour_start_choice; // in the open, the posture the hour starts in
     bool kept_cold_posture;   // from the last hour
     f64 steady_at_start_C;
-    f64 steady_in_open_C; // at open_choice; NaN until predicted
 };
 
 // Without retreats, at_surface.
@@ -124,29 +110,6 @@ static Choice least_shade(ThresholdHour *threshold_hour, const Posture *posture,
              decimal_text(step, 1).chars, choice_words(decision, &choice).chars);
     }
     return choice;
-}
-
-// T_ss at open_choice, predicted once.
-static f64 predict_steady_in_open(ThresholdHour *threshold_hour)
-{
-    Decision *decision = threshold_hour->decision;
-    if (!threshold_hour->kept_cold_posture)
-    {
-        return threshold_hour->steady_at_start_C;
-    }
-    if (isnan(threshold_hour->steady_in_open_C))
-    {
-        decision->step = "open, usual posture";
-        threshold_hour->steady_in_open_C =
-            steady_temperature(decision, threshold_hour->hour_state, &threshold_hour->open_choice);
-        if (is_explaining(decision))
-        {
-            note(decision, "  in the open in the posture of the parameters, %s: T_ss %s",
-                 choice_words(decision, &threshold_hour->open_choice).chars,
-                 degrees_text(threshold_hour->steady_in_open_C).chars);
-        }
-    }
-    return threshold_hour->steady_in_open_C;
 }
 
 // below T_B_min: normal to the sun, pressed against warmer ground; kept once taken
@@ -242,7 +205,12 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
     }
     // 2. outside its active periods, underground (without retreats, at the surface)
     const bool can_burrow = can_shelter(decision);
-    const bool active_period = in_threshold_active_period(decision, hour_state->hour);
+    // NicheMapR: an animal active only at twilight may be at the surface at every hour (its checks
+    // cover only diurnal, nocturnal and none)
+    const KeywordArray *periods = &decision->animal->parameters.active_periods;
+    const bool active_period = (has_keyword(periods, ActivePeriod_twilight) &&
+                                !has_keyword(periods, ActivePeriod_day) && !has_keyword(periods, ActivePeriod_night)) ||
+                               in_active_period(decision, hour_state->hour);
     if (is_explaining(decision))
     {
         const bool twilight_only = active_period && !in_active_period(decision, hour_state->hour);
@@ -299,7 +267,7 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
              degrees_text(at_start).chars);
     }
     ThresholdHour threshold_hour = {decision,   hour_state, can_burrow, shade_min,         shade_max, usual,
-                                    orientable, open,       start,      kept_cold_posture, at_start,  NAN};
+                                    orientable, open,       start,      kept_cold_posture, at_start};
 
     if (climate->zenith_deg.numbers[hour_state->hour] >= 90.0)
     {
@@ -387,7 +355,18 @@ static Choice choose_by_thresholds(Decision *decision, const HourState *hour_sta
         {
             note(decision, "  T_ss is above T_pref: too hot");
         }
-        const f64 steady_open_C = predict_steady_in_open(&threshold_hour);
+        // T_ss in the open in the usual posture: the start's, unless it kept the cold posture
+        f64 steady_open_C = at_start;
+        if (kept_cold_posture)
+        {
+            decision->step = "open, usual posture";
+            steady_open_C = steady_temperature(decision, hour_state, &open);
+            if (is_explaining(decision))
+            {
+                note(decision, "  in the open in the posture of the parameters, %s: T_ss %s",
+                     choice_words(decision, &open).chars, degrees_text(steady_open_C).chars);
+            }
+        }
         if (kept_cold_posture && steady_open_C <= pars->temperature_preferred_C)
         { // as NicheMapR: back to the usual posture, one step of shade
             const Choice choice =

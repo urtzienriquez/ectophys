@@ -16,7 +16,7 @@ static bool given_what_it_takes(const char *calculation, bool takes_microclimate
 static SimulationResult run_place_environment(const Parameters *pars, const Microclimate *climate, Arena *arena)
 {
     check_parameters(pars);
-    const Place place = usual_place(pars, climate);
+    const Place place = place_of(pars->microhabitat, pars->shade_percent, pars->water_depth_fraction, pars, climate);
     if (failed())
     {
         return {};
@@ -224,10 +224,7 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
     }
     const BehaviourRules rules = make_behaviour_rules(pars, &animal, &habitat);
     Choice current = {};
-    const NamedPlace now_place = parse_place_name(now->microhabitat);
-    current.place.microhabitat = place_microhabitat(&now_place, climate, substrate_depth_index(pars));
-    current.place.shade_percent = now->shade_percent;
-    current.place.water_depth_fraction = now->water_depth_fraction;
+    current.place = place_of(now->microhabitat, now->shade_percent, now->water_depth_fraction, pars, climate);
     current.posture = animal.usual_posture;
     if (now->orientation)
     {
@@ -314,10 +311,10 @@ static SimulationResult explain_decision(const Parameters *pars, const Microclim
 static SimulationResult run_energy_budget(const Parameters *pars, const NamedColumns *columns, Arena *arena)
 {
     Parameters budget_alone = *pars;
-    set_parameter(&budget_alone, "mode", "given", arena);
+    set_parameter(&budget_alone, "mode", "given", 0, arena);
     if (pars->deb == DebModel_none)
     {
-        set_parameter(&budget_alone, "deb", "std", arena);
+        set_parameter(&budget_alone, "deb", "std", 0, arena);
     }
     const LifeCycle cycle = single_set_cycle(&budget_alone);
     return run_simulation(&cycle, columns, arena);

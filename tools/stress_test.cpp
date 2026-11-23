@@ -242,8 +242,11 @@ static s32 remove_entry(const char *path, const struct stat *status, s32 type, F
     return remove(path);
 }
 
-static void remove_outputs(const char *work, const char *prefix)
+static ProcessUsage run_ectophys(const char *program, char *const *arguments, const char *work, const char *prefix)
 {
+    const Path errors = path_of("%s/%s", work, "errors.txt");
+    const ProcessUsage usage = run_process(program, arguments, errors.chars);
+    // its outputs, whose names start with prefix
     DIR *directory = opendir(work);
     for (dirent *entry = directory ? readdir(directory) : 0; entry; entry = readdir(directory))
     {
@@ -256,13 +259,6 @@ static void remove_outputs(const char *work, const char *prefix)
     {
         closedir(directory);
     }
-}
-
-static ProcessUsage run_ectophys(const char *program, char *const *arguments, const char *work, const char *prefix)
-{
-    const Path errors = path_of("%s/%s", work, "errors.txt");
-    const ProcessUsage usage = run_process(program, arguments, errors.chars);
-    remove_outputs(work, prefix);
     if (usage.exit_status != 0)
     {
         Arena arena = {};

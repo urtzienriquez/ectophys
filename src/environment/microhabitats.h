@@ -192,19 +192,12 @@ static f64 drinking_water_in(MicrohabitatKind kind, f64 at_surface)
     }
     return 0.0;
 }
-// The row's kind of place (table_place_kind); sets the row's drinking water for that kind.
-static MicrohabitatKind table_place(MicrohabitatKind usual, Conditions *row)
-{
-    const MicrohabitatKind kind = table_place_kind(usual, row);
-    row->drinking_water_available = drinking_water_in(kind, row->drinking_water_available);
-    return kind;
-}
 static f64 retreat_temperature_C(const Microclimate *climate, const Microhabitat *retreat, u64 hour);
 // Fails, naming what needs it, when the microclimate has no pond.
 static bool require_water(const Microclimate *climate, const char *what);
 // Fails when the microclimate has no shaded soil (no shade run).
 static bool require_shaded_ground(const Microclimate *climate);
-// A place as named, before its soil node is found in the microclimate (place_microhabitat).
+// A place as named, before its soil node is found in the microclimate (place_of).
 struct NamedPlace
 {
     MicrohabitatKind kind;
@@ -217,13 +210,11 @@ static NamedPlace parse_place_name(const char *name);
 static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, const char *what);
 // At most `most` depths into depths; returns how many.
 static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u64 most);
-// The surface with its ground at substrate_depth_index (0: soil surface), a retreat at its named
-// depth, or the water. Fails when the microclimate lacks that depth, shaded ground or water.
-static Microhabitat place_microhabitat(const NamedPlace *place, const Microclimate *climate, u64 substrate_depth_index);
-// substrate_soil_node (1: the soil surface) as an index into depths_cm
-static u64 substrate_depth_index(const Parameters *pars);
-// At shade_percent at the surface, water_depth_fraction in water.
-static Place usual_place(const Parameters *pars, const Microclimate *climate);
+// The place of that name (parse_place_name) at shade_percent at the surface, water_depth_fraction in
+// water: the surface with its ground at substrate_soil_node, a retreat at its named depth, or the
+// water. Fails when the microclimate lacks that depth, shaded ground or water.
+static Place place_of(const char *name, f64 shade_percent, f64 water_depth_fraction, const Parameters *pars,
+                      const Microclimate *climate);
 // the name as parse_place_name reads it
 static ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
 

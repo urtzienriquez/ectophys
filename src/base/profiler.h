@@ -76,9 +76,11 @@ struct ProfileBlock
     u32 anchor_index;
 };
 
-// ticks per second, measured against the monotonic clock over 100 ms
-static f64 profile_timer_frequency()
+inline void print_profile()
 {
+    const u64 total = read_profile_timer() - profile_start;
+    // ticks per second, measured against the monotonic clock over 100 ms
+    f64 frequency = 1.0e9;
 #if defined(__x86_64__)
     const u64 clock_start = read_clock_ns();
     const u64 timer_start = read_profile_timer();
@@ -87,16 +89,8 @@ static f64 profile_timer_frequency()
     {
         elapsed_ns = read_clock_ns() - clock_start;
     }
-    return (f64)(read_profile_timer() - timer_start) / (1.0e-9 * (f64)elapsed_ns);
-#else
-    return 1.0e9;
+    frequency = (f64)(read_profile_timer() - timer_start) / (1.0e-9 * (f64)elapsed_ns);
 #endif
-}
-
-inline void print_profile()
-{
-    const u64 total = read_profile_timer() - profile_start;
-    const f64 frequency = profile_timer_frequency();
     fprintf(stderr, "\nprofile: %.1f ms in total\n", 1000.0 * (f64)total / frequency);
     for (u64 anchor_index = 0; anchor_index < array_count(profile_anchors); ++anchor_index)
     {

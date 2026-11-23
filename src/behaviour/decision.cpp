@@ -46,59 +46,6 @@ static f64 soil_contact_of(const HourState *hour_state, const Choice *choice, f6
                                                                  : elapsed_s;
 }
 
-static PredictedChoice predict_option(Decision *decision, const HourState *hour_state, const Choice *choice)
-{
-    TimeBlock("behaviour prediction");
-    const BodyInputs *inputs = &decision->inputs->of_kind[choice->place.microhabitat.kind];
-    ++decision->memory->prediction_count;
-    const f64 dt = hour_state->duration_s;
-    const Conditions conditions =
-        conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
-    const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // mid-hour
-    // Tracy 1976, Eq. 7 linearised at T: T_ss = T + tau dT/dt, T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau),
-    // T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau)). drinking = refill: refilled by a (W - m)
-    const f64 standard_mass_kg = decision->animal->standard_mass_kg;
-    const f64 body_mass_kg = inputs->refilling && conditions.drinking_water_available > 0.0
-                                 ? hour_state->body_mass_kg + refill_kg(conditions.drinking_water_available,
-                                                                        standard_mass_kg, hour_state->body_mass_kg)
-                                 : hour_state->body_mass_kg;
-    const ConditionsTerms terms = conditions_terms(decision->animal, &conditions, &choice->posture);
-    // shell and limbs at their steady state for the core: tau treats them as series conductances
-    // without heat capacity, so the rate must too
-    const Fluxes now = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact,
-                                           hour_state->temperature_core_C, body_mass_kg, &choice->posture, true);
-    const f64 tau = now.time_constant_s;
-    f64 end_temperature = hour_state->temperature_core_C, mean_temperature = hour_state->temperature_core_C;
-    f64 steady_temperature = hour_state->temperature_core_C;
-    // the whole-body rate: the core alone lags behind the shell
-    if (tau > 0.0 && isfinite(tau))
-    {
-        const f64 target = hour_state->temperature_core_C + tau * now.temperature_body_rate_K_s;
-        steady_temperature = target;
-        const f64 decay = exp(-dt / tau);
-        end_temperature = target + (hour_state->temperature_core_C - target) * decay;
-        mean_temperature = target + (hour_state->temperature_core_C - target) * (tau / dt) * (1.0 - decay);
-    }
-    // theta(t + dt) = (m + m_st dt) / W, m_st at T_mean
-    const Fluxes mean = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact, mean_temperature,
-                                            body_mass_kg, &choice->posture, false);
-    PredictedChoice option = {};
-    option.choice = *choice;
-    option.temperature_predicted_C = end_temperature;
-    option.temperature_steady_C = steady_temperature;
-    // at most full: the run holds m = W (urination)
-    option.hydration_predicted = minimum((body_mass_kg + mean.storage_kg_s * dt) / standard_mass_kg, 1.0);
-    option.temperature_shortfall_C = decision->rules->thermoregulation
-                                         ? maximum(maximum(decision->rules->target_low_C - end_temperature, 0.0),
-                                                   end_temperature - decision->rules->target_high_C)
-                                         : 0.0;
-    option.hydration_shortfall = decision->rules->hydroregulation
-                                     ? maximum(hour_state->hydration_target - option.hydration_predicted, 0.0)
-                                     : 0.0;
-    record_option(decision, &option);
-    return option;
-}
-
 static bool meets_targets(const PredictedChoice *option)
 {
     return option->temperature_shortfall_C <= thermal_tolerance_C && option->hydration_shortfall <= 0.0;
@@ -151,16 +98,6 @@ static LongText option_verdict(Decision *decision, const PredictedChoice *option
     return text;
 }
 
-static LongText describe_period(Decision *decision, u64 hour)
-{
-    const Microclimate *climate = decision->habitat->microclimate;
-    const char *period = ActivePeriod_names[period_of_hour(climate, hour)];
-    LongText text = {};
-    snprintf(text.chars, sizeof(text.chars), "%s (global radiation %.0f W/m2, zenith angle %.1f deg)", period,
-             climate->solar_global_W_m2.numbers[hour], climate->zenith_deg.numbers[hour]);
-    return text;
-}
-
 static bool is_better(Decision *decision, const PredictedChoice *a, const PredictedChoice *b)
 {
     const bool hydration_first = decision->animal->parameters.regulation_priority == RegulationPriority_hydration;
@@ -178,23 +115,18 @@ static bool is_better(Decision *decision, const PredictedChoice *a, const Predic
     return a_second < b_second - second_tie;
 }
 
-// or 0
-static const PredictedChoice *predicted_before(const OptionSearch *search, const Choice *choice)
-{
-    for (u64 i = 0; i < search->predicted_count; ++i)
-    {
-        if (same_choice(&search->predicted[i].choice, choice))
-        {
-            return &search->predicted[i];
-        }
-    }
-    return 0;
-}
-
 static bool consider_choice(Decision *decision, OptionSearch *search, const HourState *hour_state, const Choice *choice,
                             PredictedChoice *result)
 {
-    const PredictedChoice *before = predicted_before(search, choice);
+    // predicted before in this search, or 0
+    const PredictedChoice *before = 0;
+    for (u64 i = 0; i < search->predicted_count && !before; ++i)
+    {
+        if (same_choice(&search->predicted[i].choice, choice))
+        {
+            before = &search->predicted[i];
+        }
+    }
     PredictedChoice option;
     if (before)
     {
@@ -206,7 +138,54 @@ static bool consider_choice(Decision *decision, OptionSearch *search, const Hour
     }
     else
     {
-        option = predict_option(decision, hour_state, choice);
+        TimeBlock("behaviour prediction");
+        const BodyInputs *inputs = &decision->inputs->of_kind[choice->place.microhabitat.kind];
+        ++decision->memory->prediction_count;
+        const f64 dt = hour_state->duration_s;
+        const Conditions conditions =
+            conditions_at(decision->habitat, decision->cache, &choice->place, hour_state->conditions_time_s);
+        const f64 contact = soil_contact_of(hour_state, choice, 0.5 * hour_state->duration_s); // mid-hour
+        // Tracy 1976, Eq. 7 linearised at T: T_ss = T + tau dT/dt, T(t + dt) = T_ss + (T - T_ss) exp(-dt / tau),
+        // T_mean = T_ss + (T - T_ss) (tau / dt) (1 - exp(-dt / tau)). drinking = refill: refilled by a (W - m)
+        const f64 standard_mass_kg = decision->animal->standard_mass_kg;
+        const f64 body_mass_kg = inputs->refilling && conditions.drinking_water_available > 0.0
+                                     ? hour_state->body_mass_kg + refill_kg(conditions.drinking_water_available,
+                                                                            standard_mass_kg, hour_state->body_mass_kg)
+                                     : hour_state->body_mass_kg;
+        const ConditionsTerms terms = conditions_terms(decision->animal, &conditions, &choice->posture);
+        // shell and limbs at their steady state for the core: tau treats them as series conductances
+        // without heat capacity, so the rate must too
+        const Fluxes now = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact,
+                                               hour_state->temperature_core_C, body_mass_kg, &choice->posture, true);
+        const f64 tau = now.time_constant_s;
+        f64 end_temperature = hour_state->temperature_core_C, mean_temperature = hour_state->temperature_core_C;
+        f64 steady_temperature = hour_state->temperature_core_C;
+        // the whole-body rate: the core alone lags behind the shell
+        if (tau > 0.0 && isfinite(tau))
+        {
+            const f64 target = hour_state->temperature_core_C + tau * now.temperature_body_rate_K_s;
+            steady_temperature = target;
+            const f64 decay = exp(-dt / tau);
+            end_temperature = target + (hour_state->temperature_core_C - target) * decay;
+            mean_temperature = target + (hour_state->temperature_core_C - target) * (tau / dt) * (1.0 - decay);
+        }
+        // theta(t + dt) = (m + m_st dt) / W, m_st at T_mean
+        const Fluxes mean = fluxes_nodes_steady(decision->animal, inputs, &conditions, &terms, contact,
+                                                mean_temperature, body_mass_kg, &choice->posture, false);
+        option = {};
+        option.choice = *choice;
+        option.temperature_predicted_C = end_temperature;
+        option.temperature_steady_C = steady_temperature;
+        // at most full: the run holds m = W (urination)
+        option.hydration_predicted = minimum((body_mass_kg + mean.storage_kg_s * dt) / standard_mass_kg, 1.0);
+        option.temperature_shortfall_C = decision->rules->thermoregulation
+                                             ? maximum(maximum(decision->rules->target_low_C - end_temperature, 0.0),
+                                                       end_temperature - decision->rules->target_high_C)
+                                             : 0.0;
+        option.hydration_shortfall = decision->rules->hydroregulation
+                                         ? maximum(hour_state->hydration_target - option.hydration_predicted, 0.0)
+                                         : 0.0;
+        record_option(decision, &option);
         if (search->predicted_count < array_count(search->predicted))
         {
             search->predicted[search->predicted_count++] = option;
@@ -318,8 +297,11 @@ static Choice decide_choice(Decision *decision, u64 hour, f64 time_s, f64 next_t
         {
             append_long_text(&named, "%s%s", i ? ", " : "", ActivePeriod_names[periods->keywords[i]]);
         }
-        note(decision, "the period of the hour: %s; active_periods: %s", describe_period(decision, hour).chars,
-             periods->count ? named.chars : "none");
+        const Microclimate *climate = decision->habitat->microclimate;
+        note(decision,
+             "the period of the hour: %s (global radiation %.0f W/m2, zenith angle %.1f deg); active_periods: %s",
+             ActivePeriod_names[period_of_hour(climate, hour)], climate->solar_global_W_m2.numbers[hour],
+             climate->zenith_deg.numbers[hour], periods->count ? named.chars : "none");
     }
     if (decision->animal->parameters.behaviour_active == BehaviourActive_thresholds)
     {

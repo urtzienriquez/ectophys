@@ -70,7 +70,8 @@ static BehaviourRules make_behaviour_rules(const Parameters *pars, const Animal 
     BehaviourRules rules = {};
     const Microclimate *climate = habitat->microclimate;
     // at the surface its ground is the soil surface, as behaviour needs (check_parameters)
-    rules.usual_choice.place = usual_place(pars, climate);
+    rules.usual_choice.place =
+        place_of(pars->microhabitat, pars->shade_percent, pars->water_depth_fraction, pars, climate);
     rules.usual_choice.posture = animal->usual_posture;
     if (rules.usual_choice.place.microhabitat.kind == MicrohabitatKind_surface)
     {

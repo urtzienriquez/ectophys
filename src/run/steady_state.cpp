@@ -117,7 +117,9 @@ static void run_steady_state(const LifeCycle *cycle, RunEnvironment environment,
         else
         {
             conditions = table->rows[time_index];
-            choice.place.microhabitat.kind = table_place(animal->microhabitat.kind, &conditions);
+            choice.place.microhabitat.kind = table_place_kind(animal->microhabitat.kind, &conditions);
+            conditions.drinking_water_available =
+                drinking_water_in(choice.place.microhabitat.kind, conditions.drinking_water_available);
             if (!budget)
             {
                 standard_mass_g = take_row_mass(animal, conditions.standard_mass_g, animal_pars->standard_mass_g);

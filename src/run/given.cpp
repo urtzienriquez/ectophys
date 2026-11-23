@@ -80,7 +80,8 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     for (u64 i = 0; i < rows; ++i)
     {
         Conditions row = environment->rows[i];
-        const MicrohabitatKind kind_now = table_place(given_place, &row);
+        const MicrohabitatKind kind_now = table_place_kind(given_place, &row);
+        row.drinking_water_available = drinking_water_in(kind_now, row.drinking_water_available);
         const Conditions *conditions = &row;
         if (i > 0)
         {

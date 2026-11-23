@@ -1,21 +1,3 @@
-static void compute_geometries(Animal *animal, f64 standard_mass_g)
-{
-    for (u64 state_index = 0; state_index < animal->body_states.count; ++state_index)
-    {
-        const BodyGeometry geometry = compute_body_geometry(&animal->state_parameters[state_index], standard_mass_g,
-                                                            &animal->body_states.states[state_index]);
-        // the limbs take their area from the exposed skin
-        if (animal->has_limbs &&
-            !(animal->parameters.appendage_area_fraction * geometry.total_area_m2 < geometry.exposed_area_m2))
-        {
-            fail("appendage_area_fraction leaves no exposed skin to the torso in body state %s",
-                 animal->body_states.states[state_index].name);
-            return;
-        }
-        animal->geometries[state_index] = geometry;
-    }
-}
-
 static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
 {
     Animal animal = {};
@@ -53,7 +35,21 @@ static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
 static void set_standard_mass(Animal *animal, f64 standard_mass_g)
 {
     animal->standard_mass_kg = standard_mass_g * kilograms_per_gram;
-    compute_geometries(animal, standard_mass_g);
+    // the geometry of each body state
+    for (u64 state_index = 0; state_index < animal->body_states.count; ++state_index)
+    {
+        const BodyGeometry geometry = compute_body_geometry(&animal->state_parameters[state_index], standard_mass_g,
+                                                            &animal->body_states.states[state_index]);
+        // the limbs take their area from the exposed skin
+        if (animal->has_limbs &&
+            !(animal->parameters.appendage_area_fraction * geometry.total_area_m2 < geometry.exposed_area_m2))
+        {
+            fail("appendage_area_fraction leaves no exposed skin to the torso in body state %s",
+                 animal->body_states.states[state_index].name);
+            return;
+        }
+        animal->geometries[state_index] = geometry;
+    }
 }
 
 static const BodyGeometry *geometry(const Animal *animal, const Posture *posture)

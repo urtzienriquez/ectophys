@@ -77,25 +77,6 @@ static void clean_csv_field(char *text)
     text[end - first] = 0;
 }
 
-// a line that ends with a comma ends with an empty field
-static TextArray split_csv_line(const char *line, Arena *arena)
-{
-    TextArray items = split_text(arena, line, ',');
-    const u64 length = strlen(line);
-    if (length > 0 && line[length - 1] == ',')
-    {
-        const char **texts = push_array(arena, const char *, items.count + 1);
-        memcpy(texts, items.texts, items.count * sizeof(const char *));
-        texts[items.count++] = copy_part(arena, "", 0);
-        items.texts = texts;
-    }
-    for (u64 i = 0; i < items.count; ++i)
-    {
-        clean_csv_field((char *)items.texts[i]);
-    }
-    return items;
-}
-
 // Anything but a plain number is cleaned in a copy; a non-numeric field is NaN and marks the column
 // as text, so only a reader that uses that column fails.
 static f64 read_csv_field(const char *begin, const char *end, const char *what, NamedColumn *column, Arena *arena)
@@ -158,11 +139,22 @@ static NamedColumns read_csv_columns_in(const char *csv_path, const char *what, 
     }
     const char *at = text, *const text_end = text + size;
     const char *header_end = end_of_line(at, text_end, &at);
-    const TextArray header = split_csv_line(copy_part(text_arena, text, (u64)(header_end - text)), text_arena);
+    // the names; a header that ends with a comma ends with an empty name
+    const char *header_line = copy_part(text_arena, text, (u64)(header_end - text));
+    TextArray header = split_text(text_arena, header_line, ',');
+    const u64 header_length = strlen(header_line);
+    if (header_length > 0 && header_line[header_length - 1] == ',')
+    {
+        const char **texts = push_array(text_arena, const char *, header.count + 1);
+        memcpy(texts, header.texts, header.count * sizeof(const char *));
+        texts[header.count++] = copy_part(text_arena, "", 0);
+        header.texts = texts;
+    }
     NamedColumns data = {};
     for (u64 name_index = 0; name_index < header.count; ++name_index)
     {
-        const char *name = header.texts[name_index];
+        char *name = (char *)header.texts[name_index];
+        clean_csv_field(name);
         if (given_column(&data, name))
         {
             fail("%s column given twice: %s", what, name);

@@ -43,8 +43,9 @@ struct ValueLines
 };
 // texts and lists in static memory
 static Parameters default_parameters();
-// fails on unknown keys or bad values; texts and lists go into the arena
-static void set_parameter(Parameters *pars, const char *key, const char *value, Arena *arena);
+// Fails on unknown keys, keys of another group (group not 0) or bad values; texts and lists go into
+// the arena.
+static void set_parameter(Parameters *pars, const char *key, const char *value, const char *group, Arena *arena);
 // Returns the enum value, or fails listing the names; key names the value in the message.
 static u32 to_keyword(const char *key, const char *text, const char *const *names, u64 count);
 // Whether the name is known and, if group is not 0, in that group; the message starts with caller

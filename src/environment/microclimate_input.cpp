@@ -51,31 +51,6 @@ static bool is_climate_table(const char *name)
     return false;
 }
 
-static bool is_climate_value(const char *name)
-{
-    if (name_in_list(name, deb_X_names, array_count(deb_X_names)) ||
-        name_in_list(name, climate_names, array_count(climate_names)) ||
-        name_in_list(name, campbell_soil_names, array_count(campbell_soil_names)))
-    {
-        return true;
-    }
-    for (u64 s = 0; s < array_count(climate_sides); ++s)
-    {
-        const u64 length = strlen(climate_sides[s]);
-        if (strncmp(name, climate_sides[s], length) != 0 || name[length] != '_')
-        {
-            continue;
-        }
-        const char *element = name + length + 1;
-        if (name_in_list(element, side_weather_names, array_count(side_weather_names)) ||
-            name_in_list(element, side_soil_names, array_count(side_soil_names)))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 static const ClimateValue *climate_value(const ClimateValues *given, const char *name)
 {
     for (u64 i = 0; i < given->count; ++i)
@@ -91,7 +66,21 @@ static const ClimateValue *climate_value(const ClimateValues *given, const char 
 static void add_climate_value(ClimateValues *given, const char *name, const f64 *numbers, u64 rows, u64 columns,
                               Arena *arena)
 {
-    if (!is_climate_value(name))
+    // a value's name, or <side>_<element> for a side's weather or soil
+    bool known = name_in_list(name, deb_X_names, array_count(deb_X_names)) ||
+                 name_in_list(name, climate_names, array_count(climate_names)) ||
+                 name_in_list(name, campbell_soil_names, array_count(campbell_soil_names));
+    for (u64 s = 0; s < array_count(climate_sides) && !known; ++s)
+    {
+        const u64 length = strlen(climate_sides[s]);
+        if (strncmp(name, climate_sides[s], length) == 0 && name[length] == '_')
+        {
+            const char *element = name + length + 1;
+            known = name_in_list(element, side_weather_names, array_count(side_weather_names)) ||
+                    name_in_list(element, side_soil_names, array_count(side_soil_names));
+        }
+    }
+    if (!known)
     {
         fail("microclimate: unknown value %s (the names of src/environment/microclimate_input.h, as "
              "write_model_input writes them)",
@@ -189,19 +178,6 @@ static bool check_hourly(const F64Array *values, const char *name, u64 hours, bo
     }
     fail("microclimate: %s needs one value per hour (%s), not %s", name, count_text(hours).chars,
          count_text(values->count).chars);
-    return false;
-}
-
-// one row per hour and one column per depth, or none when not needed
-static bool check_soil_table(const DepthTable *table, const char *name, u64 hours, u64 depths, bool needed)
-{
-    if ((table->hour_count == hours && table->depth_count == depths) || (!needed && table->depth_count == 0))
-    {
-        return true;
-    }
-    fail("microclimate: %s needs one row per hour (%s) and one column per depth of depths_cm (%s), not %s x %s", name,
-         count_text(hours).chars, count_text(depths).chars, count_text(table->hour_count).chars,
-         count_text(table->depth_count).chars);
     return false;
 }
 
@@ -326,9 +302,16 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
         for (u64 i = 0; i < array_count(soil_tables); ++i)
         {
             microclimate_element_name(name, sizeof(name), side, side_soil_names[i]);
+            const DepthTable *table = soil_tables[i];
             *soil_tables[i] = climate_depth_table(given, name);
-            if (!check_soil_table(soil_tables[i], name, hours, depths, needed && i == 0))
+            // one row per hour and one column per depth, or none when not needed
+            if (!((table->hour_count == hours && table->depth_count == depths) ||
+                  (!(needed && i == 0) && table->depth_count == 0)))
             {
+                fail("microclimate: %s needs one row per hour (%s) and one column per depth of depths_cm (%s), "
+                     "not %s x %s",
+                     name, count_text(hours).chars, count_text(depths).chars, count_text(table->hour_count).chars,
+                     count_text(table->depth_count).chars);
                 return {};
             }
         }
