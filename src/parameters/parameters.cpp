@@ -3,15 +3,6 @@ static bool is_food_density(const char *name)
     return strncmp(name, "deb_X", 5) == 0;
 }
 
-// "(0, inf)", "[0, 1]"
-static ShortText range_text(const NumberRange *range)
-{
-    ShortText text = {};
-    snprintf(text.chars, sizeof(text.chars), "%c%g, %g%c", range->lowest_in ? '[' : '(', range->lowest, range->highest,
-             range->highest_in ? ']' : ')');
-    return text;
-}
-
 // missing_allowed: a missing value (is_missing_text) gives NaN
 static f64 to_number(const char *key, const char *value, const NumberRange *range, bool missing_allowed)
 {
@@ -27,9 +18,7 @@ static f64 to_number(const char *key, const char *value, const NumberRange *rang
         fail("parameter %s: not a number: %s", key, value);
         return {};
     }
-    const bool above = range->lowest_in ? number >= range->lowest : number > range->lowest;
-    const bool below = range->highest_in ? number <= range->highest : number < range->highest;
-    if (!(above && below))
+    if (!in_range(number, range))
     {
         fail("%s must be in %s, not %g", key, range_text(range).chars, number);
         return {};

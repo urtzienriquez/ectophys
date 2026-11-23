@@ -5,36 +5,12 @@ struct ColumnDefinition
     f64 Conditions::*conditions_member;
     f64 default_value;
     bool required;
+    NumberRange range;
 };
-#define COLUMN_OF_MEMBER(member, default_value, required) {#member, &Conditions::member, default_value, required},
+#define COLUMN_OF_MEMBER(member, default_value, required, range)                                                       \
+    {#member, &Conditions::member, default_value, required, range},
 const ColumnDefinition column_definitions[] = {CONDITIONS_COLUMNS(COLUMN_OF_MEMBER)};
 #undef COLUMN_OF_MEMBER
-
-struct ConditionsRange
-{
-    f64 Conditions::*conditions_member;
-    const char *name;
-    f64 lowest, highest;
-};
-const ConditionsRange conditions_ranges[] = {
-    {&Conditions::humidity_air_percent, "humidity_air_percent", 0.0, 100.0},
-    {&Conditions::cover_fraction, "cover_fraction", 0.0, 1.0},
-    {&Conditions::cover_transmissivity, "cover_transmissivity", 0.0, 1.0},
-    {&Conditions::ground_reflectivity, "ground_reflectivity", 0.0, 1.0},
-    {&Conditions::drinking_water_available, "drinking_water_available", 0.0, 1.0},
-    {&Conditions::water_depth_fraction, "water_depth_fraction", 0.0, 1.0},
-    {&Conditions::zenith_deg, "zenith_deg", 0.0, 180.0},
-    {&Conditions::day_of_year, "day_of_year", 1.0, 366.0},
-    {&Conditions::wind_speed_m_s, "wind_speed_m_s", 0.0, INFINITY},
-    {&Conditions::solar_direct_W_m2, "solar_direct_W_m2", 0.0, INFINITY},
-    {&Conditions::solar_scattered_W_m2, "solar_scattered_W_m2", 0.0, INFINITY},
-    {&Conditions::longwave_sky_W_m2, "longwave_sky_W_m2", 0.0, INFINITY},
-    {&Conditions::longwave_ground_W_m2, "longwave_ground_W_m2", 0.0, INFINITY},
-    {&Conditions::substrate_conductivity_W_m_K, "substrate_conductivity_W_m_K", 0.0, INFINITY},
-    {&Conditions::submersion_depth_m, "submersion_depth_m", 0.0, INFINITY},
-    {&Conditions::rainfall_mm, "rainfall_mm", 0.0, INFINITY},
-    {&Conditions::dew_mm_h, "dew_mm_h", 0.0, INFINITY},
-};
 
 static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *hint)
 {
@@ -65,33 +41,21 @@ static TimeInterval find_time_interval(const F64Array *times, f64 time_s, u64 *h
 
 static bool check_conditions(const Conditions *conditions)
 {
-    for (u64 i = 0; i < array_count(conditions_ranges); ++i)
+    for (u64 c = 0; c < array_count(column_definitions); ++c)
     {
-        const ConditionsRange *range = &conditions_ranges[i];
-        const f64 value = conditions->*(range->conditions_member);
-        if (value < range->lowest || value > range->highest) // NaN passes
+        const ColumnDefinition *column = &column_definitions[c];
+        const f64 value = conditions->*(column->conditions_member);
+        if (isnan(value) && isnan(column->default_value))
         {
-            fail("%s must be from %g to %g, not %g", range->name, range->lowest, range->highest, value);
+            continue; // not given
+        }
+        if (!in_range(value, &column->range))
+        {
+            fail("%s must be in %s, not %g", column->name, range_text(&column->range).chars, value);
             return false;
         }
     }
-    if (conditions->hour < 0.0 || conditions->hour >= 24.0) // half-hour rows: 23.5
-    {
-        fail("hour must be from 0 to below 24, not %g", conditions->hour);
-        return false;
-    }
-    if (!(conditions->pressure_Pa > 0.0))
-    {
-        fail("pressure_Pa must be positive, not %g", conditions->pressure_Pa);
-        return false;
-    }
-    // hydration m / W, as hydration_initial
-    if (conditions->hydration <= 0.0 || conditions->hydration > 1.0)
-    {
-        fail("hydration must be above 0 and at most 1, not %g", conditions->hydration);
-        return false;
-    }
-    if (!isnan(conditions->foraging) && conditions->foraging != 0.0 && conditions->foraging != 1.0)
+    if (conditions->foraging != 0.0 && conditions->foraging != 1.0)
     {
         fail("foraging must be 0 or 1, not %g", conditions->foraging);
         return false;

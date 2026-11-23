@@ -1,4 +1,5 @@
-// The values a parameter in parameter_list.h may take: a number's range or a keyword family.
+// The values a parameter in parameter_list.h may take: a number's range or a keyword family (the
+// ranges also serve the environment's columns, conditions.h).
 // To add a keyword: add it to its family's list here, and its case where the family is used.
 
 #ifndef ECTOPHYS_PARAMETERS_ALLOWED_H
@@ -19,6 +20,23 @@ struct NumberRange
 #define FRACTION {0.0, 1.0, true, true}            // [0, 1]
 #define UNLIMITED {0.0, INFINITY, true, true}      // [0, inf]: inf allowed
 #define RANGE(lowest, highest, lowest_in, highest_in) {lowest, highest, lowest_in, highest_in}
+
+// false for NaN
+static bool in_range(f64 number, const NumberRange *range)
+{
+    const bool above = range->lowest_in ? number >= range->lowest : number > range->lowest;
+    const bool below = range->highest_in ? number <= range->highest : number < range->highest;
+    return above && below;
+}
+
+// "(0, inf)", "[0, 1]"
+static ShortText range_text(const NumberRange *range)
+{
+    ShortText text = {};
+    snprintf(text.chars, sizeof(text.chars), "%c%g, %g%c", range->lowest_in ? '[' : '(', range->lowest, range->highest,
+             range->highest_in ? ']' : ')');
+    return text;
+}
 
 // ---- a keyword's words ----
 
