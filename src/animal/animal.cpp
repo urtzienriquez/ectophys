@@ -3,7 +3,7 @@ static Animal make_animal(const Parameters *pars, f64 standard_mass_g)
     Animal animal = {};
     animal.parameters = *pars;
     animal.body_states = read_body_states(pars);
-    animal.microhabitat = parse_place_name(pars->microhabitat);
+    animal.microhabitat = parse_microhabitat_name(pars->microhabitat);
     animal.metabolism = pars->metabolism != Metabolism_auto ? pars->metabolism
                         : pars->deb != DebModel_none        ? Metabolism_deb
                                                             : Metabolism_allometric;

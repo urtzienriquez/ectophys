@@ -197,25 +197,25 @@ static f64 retreat_temperature_C(const Microclimate *climate, const Microhabitat
 static bool require_water(const Microclimate *climate, const char *what);
 // Fails when the microclimate has no shaded soil (no shade run).
 static bool require_shaded_ground(const Microclimate *climate);
-// A place as named, before its soil node is found in the microclimate (place_of).
-struct NamedPlace
+// A microhabitat as named, before its soil node is found in the microclimate (place_of).
+struct NamedMicrohabitat
 {
     MicrohabitatKind kind;
     bool shaded_ground;
     f64 depth_cm;
 };
 // "surface", "water", "retreat_open_<d>cm" or "retreat_shade_<d>cm"; fails on another name.
-static NamedPlace parse_place_name(const char *name);
+static NamedMicrohabitat parse_microhabitat_name(const char *name);
 // Fails, naming `what` and the depths, when depth_cm is not in depths_cm.
 static u64 find_soil_depth_index(const Microclimate *climate, f64 depth_cm, const char *what);
 // At most `most` depths into depths; returns how many.
 static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u64 most);
-// The place of that name (parse_place_name) at shade_percent at the surface, water_depth_fraction in
-// water: the surface with its ground at substrate_soil_node, a retreat at its named depth, or the
-// water. Fails when the microclimate lacks that depth, shaded ground or water.
+// The place in the microhabitat of that name (parse_microhabitat_name), at shade_percent at the
+// surface, water_depth_fraction in water: the surface with its ground at substrate_soil_node, a retreat
+// at its named depth, or the water. Fails when the microclimate lacks that depth, shaded ground or water.
 static Place place_of(const char *name, f64 shade_percent, f64 water_depth_fraction, const Parameters *pars,
                       const Microclimate *climate);
-// the name as parse_place_name reads it
+// the name as parse_microhabitat_name reads it
 static ShortText microhabitat_name(const Microhabitat *microhabitat, const Microclimate *climate);
 
 // Fails if the shade is outside the range of every hour (each hour clamps to its own limits).

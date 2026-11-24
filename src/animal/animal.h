@@ -20,8 +20,8 @@ struct Animal
 {
     Parameters parameters;
     BodyStates body_states;
-    NamedPlace microhabitat; // usual place
-    Metabolism metabolism;   // never auto: deb if there is an energy budget, else allometric
+    NamedMicrohabitat microhabitat; // the usual one, as named
+    Metabolism metabolism;          // never auto: deb if there is an energy budget, else allometric
     Posture usual_posture;
     // per body state; the orientation affects only silhouette_area
     Parameters state_parameters[max_body_states]; // [state]

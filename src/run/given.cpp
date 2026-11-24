@@ -57,8 +57,8 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     // to the next; a row's DebOutput is of the hour that ended (moved by hour_rows)
     bool foraging = false;
     f64 food_f = 0.0;
-    const MicrohabitatKind given_place = parse_place_name(pars->microhabitat).kind;
-    MicrohabitatKind kind = given_place; // of the previous row (its hour's spawning place)
+    const MicrohabitatKind usual_kind = parse_microhabitat_name(pars->microhabitat).kind;
+    MicrohabitatKind kind = usual_kind; // of the previous row (its hour's spawning place)
     const DebOutput deb_output = {budget, &state, &deb_step, 0.0, false};
     const bool drinking = with_fluxes && pars->drinking != Drinking_none;
     const DrinkingOutput drank = {NAN};
@@ -80,7 +80,7 @@ static void run_given(const Parameters *pars, const EnvironmentTable *environmen
     for (u64 i = 0; i < rows; ++i)
     {
         Conditions row = environment->rows[i];
-        const MicrohabitatKind kind_now = table_place_kind(given_place, &row);
+        const MicrohabitatKind kind_now = table_place_kind(usual_kind, &row);
         row.drinking_water_available = drinking_water_in(kind_now, row.drinking_water_available);
         const Conditions *conditions = &row;
         if (i > 0)

@@ -239,7 +239,7 @@ static void check_parameters(const Parameters *pars)
     }
     // animal/animal.cpp reads them again and keeps them
     read_body_states(pars);
-    const NamedPlace usual_place = parse_place_name(pars->microhabitat);
+    const NamedMicrohabitat usual_microhabitat = parse_microhabitat_name(pars->microhabitat);
     if (failed())
     {
         return;
@@ -266,7 +266,7 @@ static void check_parameters(const Parameters *pars)
         return;
     }
     if (regulates && !has_keyword(&pars->active_places, ActivePlace_surface) &&
-        usual_place.kind == MicrohabitatKind_surface)
+        usual_microhabitat.kind == MicrohabitatKind_surface)
     {
         fail("an animal that is not active at the surface (active_places) needs another usual place (microhabitat)");
         return;

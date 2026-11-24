@@ -59,9 +59,9 @@ static ShortText retreat_name(bool shaded_ground, f64 depth_cm)
     return name;
 }
 
-static NamedPlace parse_place_name(const char *name)
+static NamedMicrohabitat parse_microhabitat_name(const char *name)
 {
-    NamedPlace place = {};
+    NamedMicrohabitat named = {};
     // retreat_open_<depth>cm or retreat_shade_<depth>cm
     const char *open = "retreat_open_", *shade = "retreat_shade_";
     const bool is_open = strncmp(name, open, strlen(open)) == 0;
@@ -74,18 +74,18 @@ static NamedPlace parse_place_name(const char *name)
         memcpy(depth_text, name + start, length - 2 - start);
     }
     if ((is_open || is_shade) && length > 2 && same_text(name + length - 2, "cm") &&
-        parse_decimal(depth_text, false, &place.depth_cm))
+        parse_decimal(depth_text, false, &named.depth_cm))
     {
-        place.kind = MicrohabitatKind_retreat;
-        place.shaded_ground = is_shade;
-        return place;
+        named.kind = MicrohabitatKind_retreat;
+        named.shaded_ground = is_shade;
+        return named;
     }
     for (u64 kind = 0; kind < MicrohabitatKind_count; ++kind)
     {
         if (kind != MicrohabitatKind_retreat && same_text(name, MicrohabitatKind_names[kind]))
         {
-            place.kind = (MicrohabitatKind)kind;
-            return place;
+            named.kind = (MicrohabitatKind)kind;
+            return named;
         }
     }
     const char *forms[MicrohabitatKind_count];
@@ -134,7 +134,7 @@ static u64 soil_depths_below_surface(const Microclimate *climate, f64 *depths, u
 static Place place_of(const char *name, f64 shade_percent, f64 water_depth_fraction, const Parameters *pars,
                       const Microclimate *climate)
 {
-    const NamedPlace named = parse_place_name(name);
+    const NamedMicrohabitat named = parse_microhabitat_name(name);
     Place place = {};
     place.shade_percent = shade_percent;
     place.water_depth_fraction = water_depth_fraction;
