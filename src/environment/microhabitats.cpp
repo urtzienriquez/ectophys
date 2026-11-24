@@ -11,11 +11,6 @@ static void take_value(f64 *to, const F64Array *values, u64 index)
         *to = values->numbers[index];
     }
 }
-// a table is empty or hours x depths
-static bool has_depth_values(const DepthTable *table)
-{
-    return table->depth_count > 0;
-}
 
 // shaded soil exists only with a shade run (require_shaded_ground)
 static const SoilProfile *soil_under(const Microclimate *climate, bool shaded_ground)
@@ -24,7 +19,7 @@ static const SoilProfile *soil_under(const Microclimate *climate, bool shaded_gr
     {
         return &climate->open_soil;
     }
-    assert(climate->shaded_soil.temperature_C.depth_count > 0);
+    assert(has_depth_values(&climate->shaded_soil.temperature_C));
     return &climate->shaded_soil;
 }
 
@@ -38,13 +33,14 @@ static bool require_water(const Microclimate *climate, const char *what)
     if (!climate_has_water(climate))
     {
         fail("%s needs the water temperature in the microclimate", what);
+        return false;
     }
-    return climate_has_water(climate);
+    return true;
 }
 
 static bool require_shaded_ground(const Microclimate *climate)
 {
-    if (climate->shaded_soil.temperature_C.depth_count == 0)
+    if (!has_depth_values(&climate->shaded_soil.temperature_C))
     {
         fail("a retreat under shaded ground needs a microclimate run with shade");
         return false;
@@ -361,7 +357,7 @@ static void microclimate_conditions(Conditions *conditions, const Microclimate *
             // Places in water exist only where the pond has a temperature every hour
             // (microclimate_from_values, place_of, behaviour).
             const DepthTable *points = &climate->temperature_water_profile_C;
-            assert(points->depth_count > 0 && points->hour_count == climate_hour_count(climate));
+            assert(climate_has_water(climate) && points->hour_count == climate_hour_count(climate));
             // linear between the profile points, at depth fractions j / (n - 1); one point: uniform water
             const f64 depth_fraction = place->water_depth_fraction;
             f64 water = depth_value(points, 0, hour);

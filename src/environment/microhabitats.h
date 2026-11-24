@@ -25,6 +25,10 @@ static f64 depth_value(const DepthTable *table, u64 depth_index, u64 hour)
 {
     return table->values[depth_index * table->hour_count + hour];
 }
+static bool has_depth_values(const DepthTable *table)
+{
+    return table->depth_count > 0;
+}
 
 // Water potential and conductivity may be empty.
 struct SoilProfile
@@ -77,7 +81,7 @@ static u64 climate_hour_count(const Microclimate *climate)
 }
 static bool climate_has_water(const Microclimate *climate)
 {
-    return climate->temperature_water_profile_C.depth_count > 0;
+    return has_depth_values(&climate->temperature_water_profile_C);
 }
 static bool pond_has_water(const Microclimate *climate, u64 hour)
 {

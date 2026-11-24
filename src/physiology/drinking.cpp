@@ -200,7 +200,7 @@ static F64Array surface_drinking_water(const Parameters *pars, const Habitat *ha
     weather.rainfall_mm = climate->rainfall_mm;
     weather.dew_mm_h = climate->dew_mm_h;
     const DepthTable *ground = &climate->open_soil.temperature_C;
-    if (ground->depth_count > 0) // its first depth is the surface
+    if (has_depth_values(ground)) // its first depth is the surface
     {
         weather.temperature_substrate_C.numbers = ground->values;
         weather.temperature_substrate_C.count = ground->hour_count;

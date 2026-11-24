@@ -207,13 +207,13 @@ static Microclimate microclimate_from_values(const ClimateValues *given)
     climate.water_depth_cm = climate_numbers(given, "water_depth_cm");
     climate.water_ice_m = climate_numbers(given, "water_ice_m");
     const DepthTable *pond = &climate.temperature_water_profile_C;
-    if (pond->depth_count > 0 && pond->hour_count != hours)
+    if (climate_has_water(&climate) && pond->hour_count != hours)
     {
         fail("microclimate: temperature_water_profile_C needs one row per hour (%s), not %s", count_text(hours).chars,
              count_text(pond->hour_count).chars);
         return {};
     }
-    if ((climate.water_depth_cm.count > 0 || climate.water_ice_m.count > 0) && pond->depth_count == 0)
+    if ((climate.water_depth_cm.count > 0 || climate.water_ice_m.count > 0) && !climate_has_water(&climate))
     {
         fail("microclimate: water_depth_cm and water_ice_m need the water temperatures of the pond "
              "(temperature_water_profile_C)");
